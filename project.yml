@@ -1,0 +1,66 @@
+name: PhotoToFolder
+options:
+  bundleIdPrefix: com.local.phototofolder
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+packages:
+  FFmpegKit:
+    url: https://github.com/jaywcjlove/ffmpeg-kit
+    exactVersion: 1.7.0
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "3.6.0"
+    CURRENT_PROJECT_VERSION: "34"
+    GENERATE_INFOPLIST_FILE: NO
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: NO
+targets:
+  PhotoToFolder:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Sources
+        excludes:
+          - "Info.plist"
+          - "**/*.md"
+    dependencies:
+      - package: FFmpegKit
+        product: ffmpegkit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.phototofolder.app
+        PRODUCT_NAME: PhotoToFolder
+        INFOPLIST_FILE: Sources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_PREVIEWS: YES
+        CODE_SIGN_STYLE: Automatic
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+          - "/usr/lib/swift"
+  PhotoToFolderTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Tests
+    dependencies:
+      - target: PhotoToFolder
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.phototofolder.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  PhotoToFolder:
+    build:
+      targets:
+        PhotoToFolder: all
+        PhotoToFolderTests: [test]
+    test:
+      targets:
+        - PhotoToFolderTests

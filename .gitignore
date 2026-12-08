@@ -1,0 +1,18 @@
+# Xcode & macOS
+.DS_Store
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# User-specific Xcode state
+xcuserdata/
+*.xcuserstate
+*.moved-aside
+
+# SwiftPM / temporary
+.build/
+.swiftpm/

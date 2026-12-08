@@ -1,0 +1,135 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: |
+          xcodegen generate
+          git diff --exit-code Sources/Info.plist
+
+      - name: Run unit tests on iOS Simulator
+        run: |
+          SIM_ID=$(xcrun simctl list devices available iPhone --json | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)
+          devices = []
+          for runtime, items in data.get('devices', {}).items():
+              if 'iOS' in runtime:
+                  for d in items:
+                      if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
+                          devices.append((runtime, d['udid'], d['name']))
+          devices.sort(reverse=True)
+          print(devices[0][1] if devices else '')
+          ")
+          if [ -n "$SIM_ID" ]; then
+            echo "Running tests on simulator: $SIM_ID"
+            xcodebuild test \
+              -project PhotoToFolder.xcodeproj \
+              -scheme PhotoToFolder \
+              -destination "platform=iOS Simulator,id=$SIM_ID" \
+              CODE_SIGNING_ALLOWED=NO
+          else
+            echo "::error::No available iPhone simulator found"
+            exit 1
+          fi
+
+      - name: Build unsigned Release app for iOS
+        run: |
+          xcodebuild build \
+            -project PhotoToFolder.xcodeproj \
+            -scheme PhotoToFolder \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package IPA
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/PhotoToFolder.app"
+          test -d "$APP_PATH"
+          python3 -c '
+          import plistlib, pathlib
+          p = plistlib.loads(pathlib.Path("build/DerivedData/Build/Products/Release-iphoneos/PhotoToFolder.app/Info.plist").read_bytes())
+          assert p.get("NSPhotoLibraryUsageDescription"), "Missing NSPhotoLibraryUsageDescription"
+          assert p.get("NSPhotoLibraryAddUsageDescription"), "Missing NSPhotoLibraryAddUsageDescription"
+          display = p.get("CFBundleDisplayName")
+          assert display == "媒体魔盒", f"Unexpected display name: {display}"
+          assert "audio" in p.get("UIBackgroundModes", []), "Missing audio background mode"
+          assert p.get("UIFileSharingEnabled") is True, "Missing UIFileSharingEnabled"
+          assert p.get("LSSupportsOpeningDocumentsInPlace") is True, "Missing LSSupportsOpeningDocumentsInPlace"
+          assert "UILaunchScreen" in p, "Missing UILaunchScreen"
+          print("Verified built Info.plist keys successfully:", display, p.get("CFBundleShortVersionString"))
+          '
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          # Normalize embedded prebuilt frameworks (e.g. FFmpegKit built with minos 12.1):
+          # 1. Remove build-time helper scripts that must not live inside signed app bundles.
+          rm -f build/Payload/PhotoToFolder.app/Frameworks/ffmpegkit.framework/strip-frameworks.sh
+          # 2. Thin single-slice FAT binaries to pure arm64 and rewrite legacy @rpath/libswift*.dylib
+          #    references to /usr/lib/swift/libswift*.dylib so real iOS 16+ devices never crash in dyld.
+          for fw in build/Payload/PhotoToFolder.app/Frameworks/*.framework; do
+            [ -d "$fw" ] || continue
+            name=$(basename "$fw" .framework)
+            bin="$fw/$name"
+            [ -f "$bin" ] || continue
+            if lipo -info "$bin" 2>/dev/null | grep -q "Architectures in the fat file"; then
+              lipo "$bin" -thin arm64 -output "$bin"
+            fi
+            for ref in $(otool -L "$bin" | awk '/@rpath\/libswift.*\.dylib/ {print $1}'); do
+              libname=$(basename "$ref")
+              echo "Rewriting $bin: $ref -> /usr/lib/swift/$libname"
+              install_name_tool -change "$ref" "/usr/lib/swift/$libname" "$bin"
+            done
+          done
+          # Hard regression guard: verify zero unresolved @rpath references across app + all embedded frameworks.
+          python3 -c '
+          import pathlib, subprocess, sys
+          app = pathlib.Path("build/Payload/PhotoToFolder.app")
+          bins = [app / "PhotoToFolder"] + [
+              fw / fw.stem for fw in sorted((app / "Frameworks").glob("*.framework")) if (fw / fw.stem).is_file()
+          ]
+          errors = []
+          for b in bins:
+              out = subprocess.check_output(["otool", "-L", str(b)], text=True)
+              for line in out.splitlines()[1:]:
+                  dep = line.strip().split(" ", 1)[0]
+                  if dep.startswith("@rpath/"):
+                      rel = dep[len("@rpath/"):]
+                      if not (app / "Frameworks" / rel).is_file():
+                          errors.append(f"{b.name} -> unresolved {dep}")
+          if errors:
+              print("UNRESOLVED @rpath DEPENDENCIES:\n" + "\n".join(errors), file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified all @rpath dependencies across {len(bins)} binaries: OK")
+          '
+          (cd build && zip -qry PhotoToFolder-unsigned.ipa Payload)
+          ls -lh build/PhotoToFolder-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoToFolder-unsigned-ipa
+          path: build/PhotoToFolder-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

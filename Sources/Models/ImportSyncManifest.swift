@@ -1,0 +1,101 @@
+import Foundation
+
+struct ImportSyncRecord: Codable, Equatable {
+    let fingerprintKey: String
+    let assetLocalIdentifier: String
+    let relativePath: String
+    let fileSize: Int64
+    let importedAt: Date
+}
+
+struct ImportSyncManifest: Codable, Equatable {
+    static let currentVersion = 1
+
+    var version: Int = ImportSyncManifest.currentVersion
+    var updatedAt: Date = Date()
+    var records: [String: ImportSyncRecord] = [:]
+
+    static func fingerprintKey(
+        rootFolderName: String,
+        relativePath: String,
+        fileSize: Int64,
+        modificationDate: Date?
+    ) -> String {
+        let modSec = Int64((modificationDate?.timeIntervalSince1970 ?? 0).rounded())
+        return "\(rootFolderName)::\(relativePath)::\(fileSize)::\(modSec)"
+    }
+
+    static func normalizedFileNameSizeKey(fileName: String, fileSize: Int64) -> String {
+        let normalizedName = fileName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return "\(normalizedName)::\(fileSize)"
+    }
+
+    func existingAssetIdentifier(
+        forKey key: String,
+        assetExists: (String) -> Bool
+    ) -> String? {
+        guard let record = records[key] else { return nil }
+        return assetExists(record.assetLocalIdentifier) ? record.assetLocalIdentifier : nil
+    }
+
+    /// Builds a fast O(1) lookup set of `(lowercasedFileName::fileSize)` for records whose
+    /// Apple Photos assets still exist, resilient to USB drive rename or FAT32/exFAT mtime drift.
+    func activeNameSizeKeys(existingAssetIds: Set<String>) -> Set<String> {
+        var result = Set<String>()
+        result.reserveCapacity(records.count)
+        for record in records.values where record.fileSize > 0 {
+            guard existingAssetIds.contains(record.assetLocalIdentifier) else { continue }
+            let fileName = (record.relativePath as NSString).lastPathComponent
+            result.insert(Self.normalizedFileNameSizeKey(fileName: fileName, fileSize: record.fileSize))
+        }
+        return result
+    }
+
+    mutating func upsert(_ record: ImportSyncRecord) {
+        records[record.fingerprintKey] = record
+        updatedAt = Date()
+    }
+}
+
+enum ImportSyncManifestStore {
+    static let fileName = "import-sync-manifest.json"
+
+    static func defaultStorageURL(fileManager: FileManager = .default) -> URL {
+        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fileManager.temporaryDirectory
+        let dir = appSupport.appendingPathComponent("PhotoToFolder", isDirectory: true)
+        try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent(fileName)
+    }
+
+    static func load(from url: URL? = nil, fileManager: FileManager = .default) -> ImportSyncManifest {
+        let fileURL = url ?? defaultStorageURL(fileManager: fileManager)
+        guard fileManager.fileExists(atPath: fileURL.path),
+              let data = try? Data(contentsOf: fileURL) else {
+            return ImportSyncManifest()
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode(ImportSyncManifest.self, from: data)) ?? ImportSyncManifest()
+    }
+
+    static func save(
+        _ manifest: ImportSyncManifest,
+        to url: URL? = nil,
+        fileManager: FileManager = .default
+    ) throws {
+        let fileURL = url ?? defaultStorageURL(fileManager: fileManager)
+        let parent = fileURL.deletingLastPathComponent()
+        if !fileManager.fileExists(atPath: parent.path) {
+            try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
+        }
+        var updated = manifest
+        updated.updatedAt = Date()
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(updated)
+        try data.write(to: fileURL, options: .atomic)
+    }
+}
