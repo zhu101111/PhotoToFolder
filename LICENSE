@@ -1,0 +1,102 @@
+PhotoToFolder (媒体魔盒) — 个人学习与非商业研究专用协议
+Personal Learning & Non-Commercial Source-Available License
+
+Copyright (c) 2026 zhu101111. All Rights Reserved.
+
+================================================================================
+一、核心声明（中文正本）
+================================================================================
+
+本项目（包括全部源代码、图标资源、构建配置、文档及预编译 `.ipa` 产物，以下统称“本软件”）
+仅出于个人技术交流、iOS 开发学习与离线媒体管理原理研究之目的开源展示。
+
+本协议**不属于** OSI 定义的自由/开放源代码商业许可（非 MIT / Apache / GPL），
+原作者保留除以下明确列举范围之外的一切权利。任何下载、克隆、Fork、编译、安装或
+使用本软件的行为，即视为您已完整阅读、理解并无条件接受本协议全部条款与限制；
+如您不同意以下任一条款，请立即停止使用并删除本软件全部副本。
+
+### 1. 许可范围（仅限以下行为）
+在严格遵守本协议全部限制的前提下，原作者授予您一项个人的、不可转让的、
+非排他性的、可随时撤销的有限许可，仅限于：
+  (a) 下载、阅读、学习、编译本软件源代码，用于个人 SwiftUI / iOS 开发技术研究；
+  (b) 将本软件编译后安装至您本人合法拥有的个人设备上进行非商业性的自用体验与测试；
+  (c) 在保留完整原作者署名、版权声明及本协议全文的前提下，出于个人学习备份目的
+      Fork 本仓库（不得用于公开镜像分发或商业引流）。
+
+### 2. 明确禁止事项（Strict Prohibitions）
+未经原作者事前书面授权，**严禁**任何个人、团队或组织实施以下任何行为：
+  (a) **严禁任何商业用途**：禁止将本软件（含源码、修改版或编译后的 `.ipa`）直接或间接
+      用于任何营利性活动、商业产品/SDK 集成、企业内部生产环境、商业技术服务、付费
+      会员功能、广告变现、私域引流或任何形式的商业变现。
+  (b) **严禁转售、收费打包与代签分发**：禁止以任何形式出售本软件源码或安装包，禁止
+      提供付费代编译、付费代签名、VIP 群付费下载、付费教程捆绑销售等行为。
+  (c) **严禁上架应用商店与公开二次分发**：禁止将本软件或其衍生作品提交至 Apple App Store、
+      TestFlight 公开分发或任何第三方应用市场；禁止以网盘链接、镜像站、聚合下载站、
+      公众号/自媒体资源包等形式对外二次打包分发本软件。
+  (d) **严禁移除版权与声明**：禁止删除、篡改或隐藏本软件中的版权声明、原作者署名、
+      协议文件及免责提示。
+  (e) **严禁违法、侵权及违规自动化采集**：本软件仅作为个人离线媒体整理与格式工具的
+      技术学习示例。严禁使用本软件从事大规模自动化爬取、绕过付费墙或访问控制、侵犯
+      他人著作权/肖像权/隐私权，或违反您所在地法律法规及任何第三方平台服务条款（ToS）
+      的行为。
+
+### 3. 第三方依赖说明
+本项目集成的第三方开源组件（如 `jaywcjlove/ffmpeg-kit` 及其底层 FFmpeg 库）仍受其
+各自原有开源许可协议（如 LGPL / GPL 相关条款）约束，本协议不改变或替代任何第三方
+组件的原有许可要求。
+
+### 4. 免责声明与风险自担（AS IS）
+本软件按“现状”（AS IS）提供，不附带任何明示或暗示的担保，包括但不限于适销性、
+特定用途适用性、稳定性、兼容性或不侵权担保。
+  - 使用第三方侧载工具（如 Sideloadly / AltStore / SideStore / TrollStore）安装
+    无签名 `.ipa` 存在设备兼容性、系统更新失效或账号风控等固有风险，均由使用者自行承担。
+  - 内置网页浏览、链接解析、本地存储与媒体处理功能仅在用户设备本地沙盒内运行；因用户
+    自行导入 Cookie、访问第三方网站或处理下载内容所引发的一切法律责任、账号风险、
+    版权争议、数据丢失或直接/间接损失，均由使用者本人独自承担，与原作者无关。
+  - 若第三方平台因技术或规则变更导致相关解析功能失效，原作者不承担任何维护、修复或
+    赔偿义务。
+
+### 5. 违约终止
+如您违反本协议任何条款，本协议授予您的全部有限许可将自动立即终止，您必须立即停止
+使用并销毁您所控制的一切本软件副本及衍生产物；原作者保留依法追究责任的权利。
+
+================================================================================
+二、English Summary & Legal Terms
+================================================================================
+
+This project (including all source code, assets, build scripts, documentation,
+and compiled `.ipa` artifacts, collectively the "Software") is made publicly
+available strictly for **personal learning, academic study, and technical
+research** (Reference: non-commercial source-available terms).
+
+1. **Permitted Use**:
+   You may view, study, and compile the Software solely for personal educational
+   research and non-commercial testing on devices you personally own.
+
+2. **Prohibited Use**:
+   - **No Commercial Use**: You may NOT use the Software (in whole or in part)
+     for any commercial, revenue-generating, enterprise, SaaS, or promotional
+     purpose.
+   - **No Resale or Paid Distribution**: You may NOT sell, rent, sublicense,
+     bundle for sale, or charge fees for signing/packaging/distributing the
+     Software.
+   - **No Store Submission or Public Redistribution**: You may NOT submit the
+     Software or any derivative work to the Apple App Store or any third-party
+     app store, nor redistribute compiled binaries or modified packages publicly.
+   - **No Unlawful or Infringing Use**: You must strictly comply with all
+     applicable laws, copyright regulations, and the Terms of Service of any
+     third-party platforms. Automated scraping, bypassing paywalls/access
+     controls, or infringing third-party rights is strictly prohibited.
+   - **Attribution Preservation**: You may NOT remove or alter copyright notices,
+     attribution, or this License.
+
+3. **Third-Party Components**:
+   Third-party dependencies (such as `jaywcjlove/ffmpeg-kit` / FFmpeg) remain
+   governed by their own respective licenses.
+
+4. **Disclaimer of Warranty & Limitation of Liability**:
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
+   DAMAGES, ACCOUNT SUSPENSION, DATA LOSS, COPYRIGHT DISPUTE, OR OTHER LIABILITY
+   ARISING FROM OR IN CONNECTION WITH THE SOFTWARE OR THE USE THEREOF.
+   ALL RISKS REST SOLELY WITH THE USER.
