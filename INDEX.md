@@ -6,10 +6,10 @@ iOS 16+ 原生 SwiftUI 全能离线媒体管家（v3.0，桌面名「媒体魔�
 
 ## 源码与构建入口
 
-- 工程配置：`project.yml`（XcodeGen 配置，当前版本 `3.6.0` / Build `34`，桌面显示名「媒体魔盒」，集成 Swift Package `jaywcjlove/ffmpeg-kit` `v1.7.0`，含全新磨砂玻璃立体风 1024×1024 `AppIcon.png`）
-- 云编译工作流：`.github/workflows/build-ipa.yml`（GitHub Actions `macos-15` 跑 85 项单测、强制校验 `Info.plist` 显示名与内嵌框架 `@rpath` 依赖并产出 `PhotoToFolder-unsigned.ipa`）
+- 工程配置：`project.yml`（XcodeGen 配置，当前版本 `3.7.0` / Build `35`，桌面显示名「媒体魔盒」，集成 Swift Package `jaywcjlove/ffmpeg-kit` `v1.7.0`，含全新磨砂玻璃立体风 1024×1024 `AppIcon.png`）
+- 云编译工作流：`.github/workflows/build-ipa.yml`（GitHub Actions `macos-15` 跑 90 项单测、强制校验 `Info.plist` 显示名与内嵌框架 `@rpath` 依赖并产出 `PhotoToFolder-unsigned.ipa`）
 - 应用入口：`Sources/PhotoToFolderApp.swift`、`Sources/Info.plist`
-- 数据与索引：`Sources/Models/AlbumItem.swift`、`Sources/Models/ExportModels.swift`、`Sources/Models/SyncManifest.swift`（正向主索引 + `.bak` + 逐文件 `.jsonl` WAL）、`Sources/Models/ImportModels.swift`（导入目标双模式、目录布局、同名冲突策略与逐项增量状态）、`Sources/Models/ImportSyncManifest.swift`（反向导入沙盒去重索引 + 文件名/大小抗漂移查重）、`Sources/Models/DownloadModels.swift`（直链/实况下载队列与选项）、`Sources/Models/BrowserMediaModels.swift`（内置浏览器平台与嗅探媒体模型）
+- 数据与索引：`Sources/Models/AlbumItem.swift`、`Sources/Models/ExportModels.swift`、`Sources/Models/SyncManifest.swift`（正向主索引 + `.bak` + 逐文件 `.jsonl` WAL）、`Sources/Models/ImportModels.swift`（导入目标双模式、目录布局、同名冲突策略与逐项增量状态）、`Sources/Models/ImportSyncManifest.swift`（反向导入沙盒去重索引 + 文件名/大小抗漂移查重）、`Sources/Models/DownloadModels.swift`（直链/实况下载队列与选项）、`Sources/Models/BrowserMediaModels.swift`（内置浏览器平台与嗅探媒体模型）、`Sources/Models/VideoPlayerModels.swift`（本地文件夹视频播放器条目、排序/布局与断点续播记录）
 - 核心服务：
   - `Sources/Services/PhotoExportService.swift`（正向：`requestData` 分片流式直写、秒级取消、单文件进度、速度/ETA、预扫描、磁盘满熔断）
   - `Sources/Services/LivePhotoStudioService.swift`（实况工坊核心引擎：任意视频截取片段+自定义封面帧制作苹果原生 Live Photo（写入 `still-image-time` 封面时间轨）、实况照片无损批量拆出静态原图与 `.mov` 视频、FFmpeg 双通调色板 `palettegen/paletteuse` 高质量 GIF 生成）
@@ -22,10 +22,11 @@ iOS 16+ 原生 SwiftUI 全能离线媒体管家（v3.0，桌面名「媒体魔�
   - `Sources/Services/AppPreferencesStore.swift`（偏好记忆与 `PendingExportSession` 断点持久化）
   - `Sources/Services/FilenameSanitizer.swift`（路径清洗、年月目录、编号命名、`.tmp_p2f_*` 残片清扫）
   - `Sources/Services/PhotoLibraryService.swift`、`Sources/Services/FolderBookmarkStore.swift`
+  - `Sources/Services/FolderVideoLibraryService.swift`（本地视频播放器核心：选整个文件夹递归扫描全格式视频、自然剧集/日期/体积排序与 200 条断点续播进度持久化）
 - 界面与状态：
-  - `Sources/ViewModels/MainViewModel.swift`、`Sources/ViewModels/FolderImportViewModel.swift`、`Sources/ViewModels/DirectDownloadViewModel.swift`
-  - `Sources/Views/RootTabView.swift`、`Sources/Views/ToolboxView.swift`、`Sources/Views/LivePhotoStudioView.swift`、`Sources/Views/VideoConverterView.swift`、`Sources/Views/DuplicatePhotosCleanerView.swift`、`Sources/Views/UIStyleComponents.swift`、`Sources/Views/ContentView.swift`、`Sources/Views/FolderImportView.swift`、`Sources/Views/FolderMediaBrowserView.swift`、`Sources/Views/DirectDownloadView.swift`、`Sources/Views/DownloadRecordDetailSheet.swift`、`Sources/Views/XPostPreviewSheet.swift`、`Sources/Views/WebBrowserExtractorView.swift`、`Sources/Views/PlatformCookieImportSheet.swift`、`Sources/Views/CapturedMediaPickerSheet.swift`、`Sources/Views/RecentlySavedPickerView.swift`、`Sources/Views/ExportProgressSheet.swift`、`Sources/Views/ImportProgressSheet.swift`、`Sources/Views/AlbumRowView.swift`、`Sources/Views/FolderPicker.swift`、`Sources/Views/AssetPicker.swift`、`Sources/Views/PermissionView.swift`
-- 单元测试：`Tests/PhotoToFolderTests.swift`（85 项核心逻辑、跨标签引用计数后台保活与升级迁移、新版通知摘要、多任务动态队列/并发/插队/单任务取消、虚假/钓鱼视频链接静态与运行时拦截、双源+队列重复下载提醒、实况工坊、外链视频多模式提取/魔数嗅探、重复照片分组策略与真实 FFmpeg 换壳/强制重编/实时进度/缩略图单测）
+  - `Sources/ViewModels/MainViewModel.swift`、`Sources/ViewModels/FolderImportViewModel.swift`、`Sources/ViewModels/DirectDownloadViewModel.swift`、`Sources/ViewModels/FolderVideoPlayerViewModel.swift`
+  - `Sources/Views/RootTabView.swift`、`Sources/Views/ToolboxView.swift`、`Sources/Views/FolderVideoPlayerView.swift`、`Sources/Views/FolderVideoPlaybackSheet.swift`、`Sources/Views/LivePhotoStudioView.swift`、`Sources/Views/VideoConverterView.swift`、`Sources/Views/DuplicatePhotosCleanerView.swift`、`Sources/Views/UIStyleComponents.swift`、`Sources/Views/ContentView.swift`、`Sources/Views/FolderImportView.swift`、`Sources/Views/FolderMediaBrowserView.swift`、`Sources/Views/DirectDownloadView.swift`、`Sources/Views/DownloadRecordDetailSheet.swift`、`Sources/Views/XPostPreviewSheet.swift`、`Sources/Views/WebBrowserExtractorView.swift`、`Sources/Views/PlatformCookieImportSheet.swift`、`Sources/Views/CapturedMediaPickerSheet.swift`、`Sources/Views/RecentlySavedPickerView.swift`、`Sources/Views/ExportProgressSheet.swift`、`Sources/Views/ImportProgressSheet.swift`、`Sources/Views/AlbumRowView.swift`、`Sources/Views/FolderPicker.swift`、`Sources/Views/AssetPicker.swift`、`Sources/Views/PermissionView.swift`
+- 单元测试：`Tests/PhotoToFolderTests.swift`（90 项核心逻辑、文件夹视频扫描/排序/断点续播/筛选与转码缓存清理单测、跨标签引用计数后台保活与升级迁移、新版通知摘要、多任务动态队列/并发/插队/单任务取消、虚假/钓鱼视频链接静态与运行时拦截、双源+队列重复下载提醒、实况工坊、外链视频多模式提取/魔数嗅探、重复照片分组策略与真实 FFmpeg 换壳/强制重编/实时进度/缩略图单测）
 
 ## 原件与不可改名文件
 

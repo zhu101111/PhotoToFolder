@@ -3257,4 +3257,130 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertEqual(partial.title, "下载完成（成功 3 · 失败 1）")
         XCTAssertTrue(partial.body.contains("相册「链接下载」"))
     }
+
+    func testFolderVideoLibraryScansNestedAndExtendedVideosAndIgnoresPhotos() throws {
+        let root = tempRoot.appendingPathComponent("VideoRoot", isDirectory: true)
+        let season1 = root.appendingPathComponent("Season 1", isDirectory: true)
+        try FileManager.default.createDirectory(at: season1, withIntermediateDirectories: true)
+
+        try Data("mp4".utf8).write(to: root.appendingPathComponent("intro.mp4"))
+        try Data("mkv".utf8).write(to: season1.appendingPathComponent("ep10.mkv"))
+        try Data("avi".utf8).write(to: season1.appendingPathComponent("ep2.avi"))
+        try Data("jpg".utf8).write(to: season1.appendingPathComponent("poster.jpg"))
+        try Data("hidden".utf8).write(to: root.appendingPathComponent(".DS_Store.mp4"))
+        try Data().write(to: root.appendingPathComponent("broken_empty.mp4"))
+
+        // Recursive scan picks all 3 videos sorted naturally (ep2 before ep10, intro first or subfolder order).
+        let recursive = FolderVideoLibraryService.scanVideos(in: root, includeSubfolders: true, sortMode: .nameAscending)
+        XCTAssertEqual(recursive.count, 3)
+        XCTAssertEqual(recursive.map(\.relativePath), ["intro.mp4", "Season 1/ep2.avi", "Season 1/ep10.mkv"])
+        XCTAssertFalse(recursive[0].isExtendedFormat)
+        XCTAssertTrue(recursive[1].isExtendedFormat)
+        XCTAssertTrue(recursive[2].isExtendedFormat)
+        XCTAssertEqual(recursive[1].subfolderName, "Season 1")
+
+        // Non-recursive scan only returns root-level intro.mp4.
+        let flatOnly = FolderVideoLibraryService.scanVideos(in: root, includeSubfolders: false, sortMode: .nameAscending)
+        XCTAssertEqual(flatOnly.map(\.fileName), ["intro.mp4"])
+    }
+
+    func testFolderVideoLibrarySortsByDateAndSizeAndFormatsDuration() throws {
+        let root = tempRoot.appendingPathComponent("SortRoot", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let smallOld = root.appendingPathComponent("a_small.mp4")
+        let largeNew = root.appendingPathComponent("b_large.mp4")
+        try Data(repeating: 0x11, count: 100).write(to: smallOld)
+        try Data(repeating: 0x22, count: 500).write(to: largeNew)
+
+        let oldDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let newDate = Date(timeIntervalSince1970: 1_700_000_500)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: smallOld.path)
+        try FileManager.default.setAttributes([.modificationDate: newDate], ofItemAtPath: largeNew.path)
+
+        let byDate = FolderVideoLibraryService.scanVideos(in: root, sortMode: .dateDescending)
+        XCTAssertEqual(byDate.map(\.fileName), ["b_large.mp4", "a_small.mp4"])
+
+        let bySize = FolderVideoLibraryService.scanVideos(in: root, sortMode: .sizeDescending)
+        XCTAssertEqual(bySize.map(\.fileName), ["b_large.mp4", "a_small.mp4"])
+
+        XCTAssertEqual(FolderVideoLibraryService.formatDuration(65), "1:05")
+        XCTAssertEqual(FolderVideoLibraryService.formatDuration(3661), "1:01:01")
+    }
+
+    func testVideoPlaybackProgressStoreSavesResumesAndClearsNearCompletion() {
+        let suiteName = "PhotoToFolderTests.PlaybackProgress.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = VideoPlaybackProgressStore(defaults: defaults)
+        let item = FolderVideoItem(
+            id: "Season 1/ep1.mkv",
+            fileURL: tempRoot.appendingPathComponent("ep1.mkv"),
+            fileName: "ep1.mkv",
+            relativePath: "Season 1/ep1.mkv",
+            subfolderName: "Season 1",
+            fileSize: 12_345_678,
+            modificationDate: nil,
+            isExtendedFormat: true
+        )
+
+        // Short position (< 3s) does not store a resume marker.
+        store.savePosition(for: item, positionSeconds: 1.5, durationSeconds: 600)
+        XCTAssertNil(store.position(for: item))
+
+        // Mid-playback position saves cleanly.
+        store.savePosition(for: item, positionSeconds: 185, durationSeconds: 600)
+        XCTAssertEqual(store.position(for: item)?.positionSeconds, 185)
+
+        // Near-end (>= 96% or within 5s) clears resume marker automatically.
+        store.savePosition(for: item, positionSeconds: 590, durationSeconds: 600)
+        XCTAssertNil(store.position(for: item))
+    }
+
+    @MainActor
+    func testFolderVideoPlayerViewModelFiltersSubfoldersAndSearchQuery() throws {
+        let root = tempRoot.appendingPathComponent("VMRoot", isDirectory: true)
+        let dirA = root.appendingPathComponent("DirA", isDirectory: true)
+        let dirB = root.appendingPathComponent("DirB", isDirectory: true)
+        try FileManager.default.createDirectory(at: dirA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
+
+        try Data("a".utf8).write(to: dirA.appendingPathComponent("movie_alpha.mp4"))
+        try Data("b".utf8).write(to: dirB.appendingPathComponent("movie_beta.mkv"))
+
+        let suiteName = "PhotoToFolderTests.VM.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let vm = FolderVideoPlayerViewModel(
+            bookmarkStore: FolderBookmarkStore(defaults: defaults, bookmarkKey: "test.bm"),
+            progressStore: VideoPlaybackProgressStore(defaults: defaults, storageKey: "test.prog")
+        )
+        vm.videos = FolderVideoLibraryService.scanVideos(in: root, includeSubfolders: true, sortMode: .nameAscending)
+        XCTAssertEqual(vm.availableSubfolders, ["DirA", "DirB"])
+        XCTAssertEqual(vm.filteredVideos.count, 2)
+
+        vm.selectedSubfolder = "DirB"
+        XCTAssertEqual(vm.filteredVideos.map(\.fileName), ["movie_beta.mkv"])
+
+        vm.selectedSubfolder = nil
+        vm.searchText = "alpha"
+        XCTAssertEqual(vm.filteredVideos.map(\.fileName), ["movie_alpha.mp4"])
+    }
+
+    func testVideoTranscoderPreviewCacheSizeAndClear() throws {
+        VideoTranscoderService.clearPreviewCache()
+        XCTAssertEqual(VideoTranscoderService.previewCacheSizeBytes(), 0)
+
+        let cacheDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PhotoToFolderPreviewCache", isDirectory: true)
+        try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+        let dummy = cacheDir.appendingPathComponent("sample_cached_preview.mp4")
+        try Data(repeating: 0x5A, count: 2048).write(to: dummy)
+
+        XCTAssertGreaterThanOrEqual(VideoTranscoderService.previewCacheSizeBytes(), 2048)
+        VideoTranscoderService.clearPreviewCache()
+        XCTAssertEqual(VideoTranscoderService.previewCacheSizeBytes(), 0)
+    }
 }

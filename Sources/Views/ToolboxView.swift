@@ -6,6 +6,32 @@ struct ToolboxView: View {
             List {
                 Section {
                     NavigationLink {
+                        FolderVideoPlayerView()
+                    } label: {
+                        HStack(spacing: 14) {
+                            AppIconBadge(systemName: "play.rectangle.fill", tint: .blue)
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text("本地视频播放器")
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text("选文件夹连播")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.blue)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.blue.opacity(0.14), in: Capsule())
+                                }
+                                Text("选择「文件」App 或 U 盘里的整个文件夹，直接扫描并播放全格式视频（MP4 / MKV / AVI / WebM 等），支持倍速、连播与断点续播")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+
+                    NavigationLink {
                         LivePhotoStudioView()
                     } label: {
                         HStack(spacing: 14) {

@@ -522,6 +522,7 @@ enum VideoTranscoderService {
 
         if fileManager.fileExists(atPath: cachedURL.path),
            await verifyPlayableOutput(at: cachedURL, fileManager: fileManager) {
+            try? fileManager.setAttributes([.modificationDate: Date()], ofItemAtPath: cachedURL.path)
             return cachedURL
         }
 
@@ -537,9 +538,80 @@ enum VideoTranscoderService {
         try? fileManager.removeItem(at: cachedURL)
         do {
             try fileManager.moveItem(at: convertedURL, to: cachedURL)
+            prunePreviewCache(in: cacheDir, keepingURL: cachedURL, maxBytes: 512 * 1024 * 1024, fileManager: fileManager)
             return cachedURL
         } catch {
             return convertedURL
+        }
+    }
+
+    static func previewCacheSizeBytes(fileManager: FileManager = .default) -> Int64 {
+        let cacheDir = fileManager.temporaryDirectory
+            .appendingPathComponent("PhotoToFolderPreviewCache", isDirectory: true)
+        guard let urls = try? fileManager.contentsOfDirectory(
+            at: cacheDir,
+            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return 0
+        }
+        var total: Int64 = 0
+        for url in urls {
+            let vals = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            if vals?.isRegularFile == true {
+                total += Int64(vals?.fileSize ?? 0)
+            }
+        }
+        return total
+    }
+
+    static func clearPreviewCache(fileManager: FileManager = .default) {
+        let cacheDir = fileManager.temporaryDirectory
+            .appendingPathComponent("PhotoToFolderPreviewCache", isDirectory: true)
+        try? fileManager.removeItem(at: cacheDir)
+    }
+
+    private static func prunePreviewCache(
+        in cacheDir: URL,
+        keepingURL: URL,
+        maxBytes: Int64,
+        fileManager: FileManager
+    ) {
+        guard let urls = try? fileManager.contentsOfDirectory(
+            at: cacheDir,
+            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return
+        }
+
+        struct Entry {
+            let url: URL
+            let size: Int64
+            let modified: Date
+        }
+
+        var entries: [Entry] = []
+        var totalBytes: Int64 = 0
+        let keepPath = keepingURL.resolvingSymlinksInPath().path
+
+        for url in urls {
+            let vals = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey])
+            guard vals?.isRegularFile == true else { continue }
+            let size = Int64(vals?.fileSize ?? 0)
+            totalBytes += size
+            if url.resolvingSymlinksInPath().path != keepPath {
+                entries.append(Entry(url: url, size: size, modified: vals?.contentModificationDate ?? .distantPast))
+            }
+        }
+
+        guard totalBytes > maxBytes else { return }
+        entries.sort { $0.modified < $1.modified }
+        for entry in entries {
+            guard totalBytes > maxBytes else { break }
+            if (try? fileManager.removeItem(at: entry.url)) != nil {
+                totalBytes -= entry.size
+            }
         }
     }
 
