@@ -22,7 +22,7 @@ struct ToolboxView: View {
                                         .padding(.vertical, 2)
                                         .background(Color.blue.opacity(0.14), in: Capsule())
                                 }
-                                Text("选择「文件」App 或 U 盘里的整个文件夹，直接扫描并播放全格式视频（MP4 / MKV / AVI / WebM 等），支持倍速、连播与断点续播")
+                                Text("添加「文件」App 或 U 盘里的整个文件夹组建媒体库，展示继续观看与每部视频的历史播放进度（已看 % / 已看完），支持全格式转码播放、倍速与自动连播")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)

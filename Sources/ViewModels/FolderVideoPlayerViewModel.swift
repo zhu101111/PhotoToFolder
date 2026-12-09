@@ -2,8 +2,8 @@ import Foundation
 
 @MainActor
 final class FolderVideoPlayerViewModel: ObservableObject {
-    @Published var selectedFolderURL: URL?
-    @Published var selectedFolderName: String = ""
+    @Published var folders: [VideoLibraryFolderEntry] = []
+    @Published var selectedFolderId: String? = nil
     @Published var videos: [FolderVideoItem] = []
     @Published var includeSubfolders: Bool = true
     @Published var sortMode: VideoLibrarySortMode = .nameAscending
@@ -17,24 +17,27 @@ final class FolderVideoPlayerViewModel: ObservableObject {
 
     @Published var activePlaybackSession: VideoPlayerLaunchSession?
 
-    private let bookmarkStore: FolderBookmarkStore
+    private let folderStore: VideoLibraryFolderStore
     private let progressStore: VideoPlaybackProgressStore
     private var hasRestoredOnce = false
 
     init(
-        bookmarkStore: FolderBookmarkStore? = nil,
+        folderStore: VideoLibraryFolderStore? = nil,
         progressStore: VideoPlaybackProgressStore? = nil
     ) {
-        self.bookmarkStore = bookmarkStore ?? FolderBookmarkStore(
-            bookmarkKey: "com.local.phototofolder.videoPlayerFolderBookmark.v1"
-        )
+        self.folderStore = folderStore ?? VideoLibraryFolderStore()
         self.progressStore = progressStore ?? VideoPlaybackProgressStore()
+    }
+
+    var scopedVideos: [FolderVideoItem] {
+        guard let selectedFolderId else { return videos }
+        return videos.filter { $0.folderId == selectedFolderId }
     }
 
     var availableSubfolders: [String] {
         var seen = Set<String>()
         var list: [String] = []
-        for item in videos {
+        for item in scopedVideos {
             if let sub = item.subfolderName, !seen.contains(sub) {
                 seen.insert(sub)
                 list.append(sub)
@@ -44,7 +47,7 @@ final class FolderVideoPlayerViewModel: ObservableObject {
     }
 
     var filteredVideos: [FolderVideoItem] {
-        var result = videos
+        var result = scopedVideos
         if let selectedSubfolder, !selectedSubfolder.isEmpty {
             result = result.filter { $0.subfolderName == selectedSubfolder }
         }
@@ -55,7 +58,7 @@ final class FolderVideoPlayerViewModel: ObservableObject {
                     || $0.relativePath.localizedCaseInsensitiveContains(query)
             }
         }
-        return FolderVideoLibraryService.sortVideos(result, by: sortMode)
+        return FolderVideoLibraryService.sortVideos(result, by: sortMode, progressMap: playbackProgressMap)
     }
 
     var totalBytes: Int64 {
@@ -66,57 +69,126 @@ final class FolderVideoPlayerViewModel: ObservableObject {
         ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
     }
 
+    var selectedFolderEntry: VideoLibraryFolderEntry? {
+        guard let selectedFolderId else { return nil }
+        return folders.first(where: { $0.id == selectedFolderId })
+    }
+
+    /// Picks the best "Continue Watching" hero item for the current library scope:
+    /// 1) Most recently watched incomplete video
+    /// 2) Otherwise most recently watched video
+    /// 3) Otherwise nil (caller can optionally show first video as quick start)
+    var continueWatchingEntry: (item: FolderVideoItem, record: VideoPlaybackPositionRecord)? {
+        let candidates = scopedVideos.compactMap { item -> (item: FolderVideoItem, record: VideoPlaybackPositionRecord)? in
+            guard let rec = savedProgress(for: item) else { return nil }
+            return (item, rec)
+        }
+        if let latestIncomplete = candidates
+            .filter({ !$0.record.isCompleted && $0.record.positionSeconds >= 3 })
+            .max(by: { $0.record.updatedAt < $1.record.updatedAt }) {
+            return latestIncomplete
+        }
+        return candidates.max(by: { $0.record.updatedAt < $1.record.updatedAt })
+    }
+
     func restoreIfNeeded() {
         guard !hasRestoredOnce else {
             reloadProgressOnly()
             return
         }
         hasRestoredOnce = true
-        let bStore = bookmarkStore
+        rescanLibrary(showIndicator: true)
+    }
+
+    func addFolder(_ folderURL: URL) {
+        errorMessage = nil
+        do {
+            try folderStore.addFolder(folderURL)
+        } catch {
+            // Non-fatal
+        }
+        let newFolderId = folderURL.resolvingSymlinksInPath().path
+        selectedFolderId = newFolderId
+        selectedSubfolder = nil
+        rescanLibrary(showIndicator: true)
+    }
+
+    func removeFolder(_ folder: VideoLibraryFolderEntry) {
+        folderStore.removeFolder(matchingPath: folder.folderURL.path)
+        if selectedFolderId == folder.id {
+            selectedFolderId = nil
+            selectedSubfolder = nil
+        }
+        rescanLibrary(showIndicator: false)
+    }
+
+    func clearLibrary() {
+        folderStore.clearAll()
+        folders = []
+        videos = []
+        selectedFolderId = nil
+        selectedSubfolder = nil
+        errorMessage = nil
+    }
+
+    func rescanLibrary(showIndicator: Bool = true) {
+        let fStore = folderStore
         let pStore = progressStore
         let includeSub = includeSubfolders
         let sort = sortMode
 
-        isScanning = true
+        if showIndicator {
+            isScanning = true
+        }
+        errorMessage = nil
+
         Task.detached(priority: .userInitiated) {
-            let restoredURL = bStore.restoreFolderURL()
+            let folderURLs = fStore.restoreFolders()
             let progress = pStore.loadAll()
             let cacheBytes = VideoTranscoderService.previewCacheSizeBytes()
-            let scanned: [FolderVideoItem] = if let restoredURL {
-                FolderVideoLibraryService.scanVideos(
-                    in: restoredURL,
+
+            var builtFolders: [VideoLibraryFolderEntry] = []
+            var allVideos: [FolderVideoItem] = []
+
+            for folderURL in folderURLs {
+                let folderId = folderURL.resolvingSymlinksInPath().path
+                let scanned = FolderVideoLibraryService.scanVideos(
+                    in: folderURL,
+                    folderId: folderId,
                     includeSubfolders: includeSub,
-                    sortMode: sort
+                    sortMode: sort,
+                    progressMap: progress
                 )
-            } else {
-                []
+                let folderBytes = scanned.reduce(0) { $0 + $1.fileSize }
+                builtFolders.append(
+                    VideoLibraryFolderEntry(
+                        id: folderId,
+                        folderURL: folderURL,
+                        folderName: folderURL.lastPathComponent,
+                        videoCount: scanned.count,
+                        totalBytes: folderBytes
+                    )
+                )
+                allVideos.append(contentsOf: scanned)
             }
 
-            await MainActor.run { [weak self, restoredURL, progress, cacheBytes, scanned] in
+            let sortedAll = FolderVideoLibraryService.sortVideos(allVideos, by: sort, progressMap: progress)
+
+            await MainActor.run { [weak self, builtFolders, sortedAll, progress, cacheBytes] in
                 guard let self else { return }
+                self.folders = builtFolders
+                self.videos = sortedAll
                 self.playbackProgressMap = progress
                 self.previewCacheBytes = cacheBytes
-                if let restoredURL {
-                    self.selectedFolderURL = restoredURL
-                    self.selectedFolderName = restoredURL.lastPathComponent
-                    self.videos = scanned
+                if let selId = self.selectedFolderId, !builtFolders.contains(where: { $0.id == selId }) {
+                    self.selectedFolderId = nil
+                }
+                if let sub = self.selectedSubfolder, !self.availableSubfolders.contains(sub) {
+                    self.selectedSubfolder = nil
                 }
                 self.isScanning = false
             }
         }
-    }
-
-    func selectFolder(_ folderURL: URL) {
-        errorMessage = nil
-        selectedSubfolder = nil
-        do {
-            try bookmarkStore.saveFolderURL(folderURL)
-        } catch {
-            // Non-fatal: still scan current session even if bookmark persistence fails.
-        }
-        selectedFolderURL = folderURL
-        selectedFolderName = folderURL.lastPathComponent
-        rescanCurrentFolder()
     }
 
     func openPickedVideoFiles(_ urls: [URL]) {
@@ -136,6 +208,8 @@ final class FolderVideoPlayerViewModel: ObservableObject {
             let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
             return FolderVideoItem(
                 id: url.path,
+                folderId: url.deletingLastPathComponent().path,
+                rootFolderURL: url,
                 fileURL: url,
                 fileName: url.lastPathComponent,
                 relativePath: url.lastPathComponent,
@@ -149,61 +223,29 @@ final class FolderVideoPlayerViewModel: ObservableObject {
         activePlaybackSession = VideoPlayerLaunchSession(
             playlist: items,
             initialIndex: 0,
-            rootFolderURL: nil,
             isAdHocFileSelection: true
         )
     }
 
-    func rescanCurrentFolder() {
-        guard let folderURL = selectedFolderURL else { return }
-        let includeSub = includeSubfolders
-        let sort = sortMode
-        let pStore = progressStore
-
-        isScanning = true
-        errorMessage = nil
-
-        Task.detached(priority: .userInitiated) {
-            let scanned = FolderVideoLibraryService.scanVideos(
-                in: folderURL,
-                includeSubfolders: includeSub,
-                sortMode: sort
-            )
-            let progress = pStore.loadAll()
-            let cacheBytes = VideoTranscoderService.previewCacheSizeBytes()
-
-            await MainActor.run { [weak self, scanned, progress, cacheBytes] in
-                guard let self else { return }
-                self.videos = scanned
-                self.playbackProgressMap = progress
-                self.previewCacheBytes = cacheBytes
-                if let sub = self.selectedSubfolder, !self.availableSubfolders.contains(sub) {
-                    self.selectedSubfolder = nil
-                }
-                self.isScanning = false
-            }
-        }
-    }
-
-    func clearFolder() {
-        bookmarkStore.clear()
-        selectedFolderURL = nil
-        selectedFolderName = ""
-        selectedSubfolder = nil
-        videos = []
-        errorMessage = nil
-    }
-
     func playVideo(_ item: FolderVideoItem) {
         let list = filteredVideos
-        guard let idx = list.firstIndex(where: { $0.id == item.id }) else { return }
-        reloadProgressOnly()
-        activePlaybackSession = VideoPlayerLaunchSession(
-            playlist: list,
-            initialIndex: idx,
-            rootFolderURL: selectedFolderURL,
-            isAdHocFileSelection: false
-        )
+        if let idx = list.firstIndex(where: { $0.id == item.id }) {
+            reloadProgressOnly()
+            activePlaybackSession = VideoPlayerLaunchSession(
+                playlist: list,
+                initialIndex: idx,
+                isAdHocFileSelection: false
+            )
+            return
+        }
+        if let idx = scopedVideos.firstIndex(where: { $0.id == item.id }) {
+            reloadProgressOnly()
+            activePlaybackSession = VideoPlayerLaunchSession(
+                playlist: scopedVideos,
+                initialIndex: idx,
+                isAdHocFileSelection: false
+            )
+        }
     }
 
     func playAllFromStart() {
@@ -213,13 +255,12 @@ final class FolderVideoPlayerViewModel: ObservableObject {
         activePlaybackSession = VideoPlayerLaunchSession(
             playlist: list,
             initialIndex: 0,
-            rootFolderURL: selectedFolderURL,
             isAdHocFileSelection: false
         )
     }
 
     func savedProgress(for item: FolderVideoItem) -> VideoPlaybackPositionRecord? {
-        playbackProgressMap[VideoPlaybackProgressStore.progressKey(for: item)]
+        VideoPlaybackProgressStore.lookup(for: item, in: playbackProgressMap)
     }
 
     func savePlaybackPosition(
@@ -232,6 +273,16 @@ final class FolderVideoPlayerViewModel: ObservableObject {
             positionSeconds: positionSeconds,
             durationSeconds: durationSeconds
         )
+        playbackProgressMap = progressStore.loadAll()
+    }
+
+    func markCompleted(for item: FolderVideoItem, durationSeconds: Double) {
+        progressStore.markCompleted(for: item, durationSeconds: durationSeconds)
+        playbackProgressMap = progressStore.loadAll()
+    }
+
+    func clearProgress(for item: FolderVideoItem) {
+        progressStore.clearPosition(for: item)
         playbackProgressMap = progressStore.loadAll()
     }
 
@@ -259,6 +310,5 @@ struct VideoPlayerLaunchSession: Identifiable {
     let id = UUID()
     let playlist: [FolderVideoItem]
     let initialIndex: Int
-    let rootFolderURL: URL?
     let isAdHocFileSelection: Bool
 }

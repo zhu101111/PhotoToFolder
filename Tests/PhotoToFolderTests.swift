@@ -3308,14 +3308,16 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertEqual(FolderVideoLibraryService.formatDuration(3661), "1:01:01")
     }
 
-    func testVideoPlaybackProgressStoreSavesResumesAndClearsNearCompletion() {
+    func testVideoPlaybackProgressStoreRetainsPercentageCompletedAndLegacyCompatibility() throws {
         let suiteName = "PhotoToFolderTests.PlaybackProgress.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let store = VideoPlaybackProgressStore(defaults: defaults)
         let item = FolderVideoItem(
-            id: "Season 1/ep1.mkv",
+            id: "folderA::Season 1/ep1.mkv",
+            folderId: "folderA",
+            rootFolderURL: tempRoot,
             fileURL: tempRoot.appendingPathComponent("ep1.mkv"),
             fileName: "ep1.mkv",
             relativePath: "Season 1/ep1.mkv",
@@ -3325,24 +3327,46 @@ final class PhotoToFolderTests: XCTestCase {
             isExtendedFormat: true
         )
 
-        // Short position (< 3s) does not store a resume marker.
+        // Short position (< 3s) does not create or overwrite saved progress.
         store.savePosition(for: item, positionSeconds: 1.5, durationSeconds: 600)
         XCTAssertNil(store.position(for: item))
 
-        // Mid-playback position saves cleanly.
-        store.savePosition(for: item, positionSeconds: 185, durationSeconds: 600)
-        XCTAssertEqual(store.position(for: item)?.positionSeconds, 185)
+        // Mid-playback position saves percentage (`已看 42%`).
+        store.savePosition(for: item, positionSeconds: 252, durationSeconds: 600)
+        let mid = store.position(for: item)
+        XCTAssertEqual(mid?.positionSeconds, 252)
+        XCTAssertEqual(mid?.isCompleted, false)
+        XCTAssertEqual(mid?.percentWatched, 42)
+        XCTAssertEqual(mid?.shortProgressLabel, "已看 42%")
 
-        // Near-end (>= 96% or within 5s) clears resume marker automatically.
+        // Accidental <3s open later must NOT wipe out the 42% progress!
+        store.savePosition(for: item, positionSeconds: 0.8, durationSeconds: 600)
+        XCTAssertEqual(store.position(for: item)?.percentWatched, 42)
+
+        // Near-end (>= 96% or within 5s) retains completion marker (`已看完`).
         store.savePosition(for: item, positionSeconds: 590, durationSeconds: 600)
+        let completed = store.position(for: item)
+        XCTAssertEqual(completed?.isCompleted, true)
+        XCTAssertEqual(completed?.percentWatched, 100)
+        XCTAssertEqual(completed?.shortProgressLabel, "已看完")
+
+        // Explicit clear removes progress.
+        store.clearPosition(for: item)
         XCTAssertNil(store.position(for: item))
+
+        // Legacy JSON without `isCompleted` decodes cleanly.
+        let legacyJSON = #"{"positionSeconds":120,"durationSeconds":300,"updatedAt":0}"#.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(VideoPlaybackPositionRecord.self, from: legacyJSON)
+        XCTAssertFalse(decoded.isCompleted)
+        XCTAssertEqual(decoded.percentWatched, 40)
     }
 
     @MainActor
-    func testFolderVideoPlayerViewModelFiltersSubfoldersAndSearchQuery() throws {
-        let root = tempRoot.appendingPathComponent("VMRoot", isDirectory: true)
-        let dirA = root.appendingPathComponent("DirA", isDirectory: true)
-        let dirB = root.appendingPathComponent("DirB", isDirectory: true)
+    func testFolderVideoPlayerViewModelFiltersFoldersSubfoldersContinueWatchingAndSearch() throws {
+        let rootA = tempRoot.appendingPathComponent("LibraryA", isDirectory: true)
+        let rootB = tempRoot.appendingPathComponent("LibraryB", isDirectory: true)
+        let dirA = rootA.appendingPathComponent("DirA", isDirectory: true)
+        let dirB = rootB.appendingPathComponent("DirB", isDirectory: true)
         try FileManager.default.createDirectory(at: dirA, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
 
@@ -3354,19 +3378,33 @@ final class PhotoToFolderTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let vm = FolderVideoPlayerViewModel(
-            bookmarkStore: FolderBookmarkStore(defaults: defaults, bookmarkKey: "test.bm"),
+            folderStore: VideoLibraryFolderStore(defaults: defaults, storageKey: "test.folders", legacySingleKey: "test.bm"),
             progressStore: VideoPlaybackProgressStore(defaults: defaults, storageKey: "test.prog")
         )
-        vm.videos = FolderVideoLibraryService.scanVideos(in: root, includeSubfolders: true, sortMode: .nameAscending)
+        let itemsA = FolderVideoLibraryService.scanVideos(in: rootA, folderId: "A", includeSubfolders: true, sortMode: .nameAscending)
+        let itemsB = FolderVideoLibraryService.scanVideos(in: rootB, folderId: "B", includeSubfolders: true, sortMode: .nameAscending)
+        vm.videos = itemsA + itemsB
+
         XCTAssertEqual(vm.availableSubfolders, ["DirA", "DirB"])
         XCTAssertEqual(vm.filteredVideos.count, 2)
 
-        vm.selectedSubfolder = "DirB"
+        // Folder scope + subfolder filter + search
+        vm.selectedFolderId = "B"
         XCTAssertEqual(vm.filteredVideos.map(\.fileName), ["movie_beta.mkv"])
 
-        vm.selectedSubfolder = nil
-        vm.searchText = "alpha"
+        vm.selectedFolderId = nil
+        vm.selectedSubfolder = "DirA"
         XCTAssertEqual(vm.filteredVideos.map(\.fileName), ["movie_alpha.mp4"])
+
+        vm.selectedSubfolder = nil
+        vm.searchText = "beta"
+        XCTAssertEqual(vm.filteredVideos.map(\.fileName), ["movie_beta.mkv"])
+
+        // Continue Watching selects most recently watched incomplete video.
+        vm.searchText = ""
+        vm.savePlaybackPosition(for: itemsA[0], positionSeconds: 90, durationSeconds: 300)
+        XCTAssertEqual(vm.continueWatchingEntry?.item.fileName, "movie_alpha.mp4")
+        XCTAssertEqual(vm.continueWatchingEntry?.record.shortProgressLabel, "已看 30%")
     }
 
     func testVideoTranscoderPreviewCacheSizeAndClear() throws {

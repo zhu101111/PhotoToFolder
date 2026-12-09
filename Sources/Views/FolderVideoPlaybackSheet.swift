@@ -6,6 +6,8 @@ struct FolderVideoPlaybackSheet: View {
     let session: VideoPlayerLaunchSession
     let savedProgressProvider: (FolderVideoItem) -> VideoPlaybackPositionRecord?
     let onSaveProgress: (FolderVideoItem, Double, Double) -> Void
+    let onMarkCompleted: (FolderVideoItem, Double) -> Void
+    let onClearProgress: (FolderVideoItem) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -23,10 +25,10 @@ struct FolderVideoPlaybackSheet: View {
     @State private var retryToken: Int = 0
     @State private var resumeBannerText: String?
 
-    @State private var hasSecurityAccess: Bool = false
-    @State private var activeAdHocScopedURL: URL?
+    @State private var activeScopedURL: URL?
     @State private var loadedItemId: String?
     @State private var isPreparingPlayback: Bool = false
+    @State private var didFinishInitialSeek: Bool = false
 
     private let progressTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
     private static let availableRates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
@@ -34,11 +36,15 @@ struct FolderVideoPlaybackSheet: View {
     init(
         session: VideoPlayerLaunchSession,
         savedProgressProvider: @escaping (FolderVideoItem) -> VideoPlaybackPositionRecord?,
-        onSaveProgress: @escaping (FolderVideoItem, Double, Double) -> Void
+        onSaveProgress: @escaping (FolderVideoItem, Double, Double) -> Void,
+        onMarkCompleted: @escaping (FolderVideoItem, Double) -> Void,
+        onClearProgress: @escaping (FolderVideoItem) -> Void
     ) {
         self.session = session
         self.savedProgressProvider = savedProgressProvider
         self.onSaveProgress = onSaveProgress
+        self.onMarkCompleted = onMarkCompleted
+        self.onClearProgress = onClearProgress
         self._currentIndex = State(initialValue: min(max(0, session.initialIndex), max(0, session.playlist.count - 1)))
     }
 
@@ -215,9 +221,6 @@ struct FolderVideoPlaybackSheet: View {
         }
         .onAppear {
             configureAudioSession()
-            if let root = session.rootFolderURL {
-                hasSecurityAccess = root.startAccessingSecurityScopedResource()
-            }
         }
         .onDisappear {
             persistCurrentPosition()
@@ -226,14 +229,7 @@ struct FolderVideoPlaybackSheet: View {
                 isPreparingPlayback = false
             }
             teardownCurrentPlayer()
-            if let adHoc = activeAdHocScopedURL {
-                adHoc.stopAccessingSecurityScopedResource()
-                activeAdHocScopedURL = nil
-            }
-            if hasSecurityAccess, let root = session.rootFolderURL {
-                root.stopAccessingSecurityScopedResource()
-                hasSecurityAccess = false
-            }
+            releaseActiveSecurityScope()
             if !BackgroundKeepAliveCoordinator.shared.isKeepAliveAudioActive {
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
@@ -254,7 +250,8 @@ struct FolderVideoPlaybackSheet: View {
                   let videoItem = currentItem else {
                 return
             }
-            onSaveProgress(videoItem, 0, 100)
+            let duration = endedItem.duration.isNumeric ? CMTimeGetSeconds(endedItem.duration) : 0
+            onMarkCompleted(videoItem, duration)
             if autoPlayNext && hasNext {
                 currentIndex += 1
             }
@@ -285,6 +282,18 @@ struct FolderVideoPlaybackSheet: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(Color.indigo.opacity(0.88), in: Capsule())
+                    }
+
+                    if let saved = savedProgressProvider(currentItem) {
+                        Text(saved.shortProgressLabel)
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(
+                                (saved.isCompleted ? Color.green : Color.teal).opacity(0.85),
+                                in: Capsule()
+                            )
                     }
 
                     if let sub = currentItem.subfolderName {
@@ -393,13 +402,26 @@ struct FolderVideoPlaybackSheet: View {
 
                             Spacer()
 
-                            if let saved = savedProgressProvider(item), saved.positionSeconds >= 3 {
-                                Text("续播 \(FolderVideoLibraryService.formatDuration(saved.positionSeconds))")
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.teal)
+                            if let saved = savedProgressProvider(item) {
+                                Text(
+                                    saved.isCompleted
+                                        ? "已看完"
+                                        : "\(saved.shortProgressLabel) · \(FolderVideoLibraryService.formatDuration(saved.positionSeconds))"
+                                )
+                                .font(.caption2.weight(.medium).monospacedDigit())
+                                .foregroundStyle(saved.isCompleted ? Color.green : Color.teal)
                             }
                         }
                         .padding(.vertical, 2)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        if savedProgressProvider(item) != nil {
+                            Button(role: .destructive) {
+                                onClearProgress(item)
+                            } label: {
+                                Label("清除进度", systemImage: "arrow.counterclockwise")
+                            }
+                        }
                     }
                 }
             }
@@ -425,6 +447,7 @@ struct FolderVideoPlaybackSheet: View {
 
         loadedItemId = item.id
         isPreparingPlayback = true
+        didFinishInitialSeek = false
         errorMessage = nil
         transcodeProgress = nil
         didConvertForPreview = false
@@ -433,13 +456,11 @@ struct FolderVideoPlaybackSheet: View {
             ? "正在用内置 FFmpeg 转换 \(item.fileExtensionBadge) 以便播放…"
             : "正在加载视频…"
 
-        if session.isAdHocFileSelection {
-            if let oldAdHoc = activeAdHocScopedURL {
-                oldAdHoc.stopAccessingSecurityScopedResource()
-                activeAdHocScopedURL = nil
-            }
-            if item.fileURL.startAccessingSecurityScopedResource() {
-                activeAdHocScopedURL = item.fileURL
+        let scopeTarget = session.isAdHocFileSelection ? item.fileURL : item.rootFolderURL
+        if activeScopedURL != scopeTarget {
+            releaseActiveSecurityScope()
+            if scopeTarget.startAccessingSecurityScopedResource() {
+                activeScopedURL = scopeTarget
             }
         }
 
@@ -464,10 +485,12 @@ struct FolderVideoPlaybackSheet: View {
             newPlayer.defaultRate = playbackRate
             player = newPlayer
 
-            if let saved = savedProgressProvider(item), saved.positionSeconds >= 3 {
+            if let saved = savedProgressProvider(item),
+               !saved.isCompleted,
+               saved.positionSeconds >= 3 {
                 let targetTime = CMTime(seconds: saved.positionSeconds, preferredTimescale: 600)
                 await newPlayer.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero)
-                resumeBannerText = "已从 \(FolderVideoLibraryService.formatDuration(saved.positionSeconds)) 续播"
+                resumeBannerText = "已从 \(FolderVideoLibraryService.formatDuration(saved.positionSeconds)) 续播（\(saved.shortProgressLabel)）"
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 4_500_000_000)
                     if loadedItemId == item.id {
@@ -475,6 +498,7 @@ struct FolderVideoPlaybackSheet: View {
                     }
                 }
             }
+            didFinishInitialSeek = true
 
             newPlayer.play()
             if abs(playbackRate - 1.0) > 0.01 {
@@ -488,17 +512,25 @@ struct FolderVideoPlaybackSheet: View {
         }
     }
 
+    private func releaseActiveSecurityScope() {
+        if let scoped = activeScopedURL {
+            scoped.stopAccessingSecurityScopedResource()
+            activeScopedURL = nil
+        }
+    }
+
     private func teardownCurrentPlayer() {
+        didFinishInitialSeek = false
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil
     }
 
     private func persistCurrentPosition() {
-        guard let item = currentItem, let player, let avItem = player.currentItem else { return }
+        guard didFinishInitialSeek, let item = currentItem, let player, let avItem = player.currentItem else { return }
         let seconds = CMTimeGetSeconds(player.currentTime())
         let duration = avItem.duration.isNumeric ? CMTimeGetSeconds(avItem.duration) : 0
-        if seconds.isFinite && duration.isFinite && duration > 10 {
+        if seconds.isFinite && duration.isFinite && duration > 5 {
             onSaveProgress(item, seconds, duration)
         }
     }

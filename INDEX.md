@@ -22,7 +22,7 @@ iOS 16+ 原生 SwiftUI 全能离线媒体管家（v3.0，桌面名「媒体魔�
   - `Sources/Services/AppPreferencesStore.swift`（偏好记忆与 `PendingExportSession` 断点持久化）
   - `Sources/Services/FilenameSanitizer.swift`（路径清洗、年月目录、编号命名、`.tmp_p2f_*` 残片清扫）
   - `Sources/Services/PhotoLibraryService.swift`、`Sources/Services/FolderBookmarkStore.swift`
-  - `Sources/Services/FolderVideoLibraryService.swift`（本地视频播放器核心：选整个文件夹递归扫描全格式视频、自然剧集/日期/体积排序与 200 条断点续播进度持久化）
+  - `Sources/Services/FolderVideoLibraryService.swift`（本地视频播放器核心：多文件夹书签管理、递归扫描全格式视频、自然剧集/时间/体积/最近观看排序与 300 条断点/已看完进度保留持久化）
 - 界面与状态：
   - `Sources/ViewModels/MainViewModel.swift`、`Sources/ViewModels/FolderImportViewModel.swift`、`Sources/ViewModels/DirectDownloadViewModel.swift`、`Sources/ViewModels/FolderVideoPlayerViewModel.swift`
   - `Sources/Views/RootTabView.swift`、`Sources/Views/ToolboxView.swift`、`Sources/Views/FolderVideoPlayerView.swift`、`Sources/Views/FolderVideoPlaybackSheet.swift`、`Sources/Views/LivePhotoStudioView.swift`、`Sources/Views/VideoConverterView.swift`、`Sources/Views/DuplicatePhotosCleanerView.swift`、`Sources/Views/UIStyleComponents.swift`、`Sources/Views/ContentView.swift`、`Sources/Views/FolderImportView.swift`、`Sources/Views/FolderMediaBrowserView.swift`、`Sources/Views/DirectDownloadView.swift`、`Sources/Views/DownloadRecordDetailSheet.swift`、`Sources/Views/XPostPreviewSheet.swift`、`Sources/Views/WebBrowserExtractorView.swift`、`Sources/Views/PlatformCookieImportSheet.swift`、`Sources/Views/CapturedMediaPickerSheet.swift`、`Sources/Views/RecentlySavedPickerView.swift`、`Sources/Views/ExportProgressSheet.swift`、`Sources/Views/ImportProgressSheet.swift`、`Sources/Views/AlbumRowView.swift`、`Sources/Views/FolderPicker.swift`、`Sources/Views/AssetPicker.swift`、`Sources/Views/PermissionView.swift`
