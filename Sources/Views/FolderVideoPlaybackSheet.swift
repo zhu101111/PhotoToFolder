@@ -3,310 +3,448 @@ import AVKit
 import SwiftUI
 import UIKit
 
-enum FolderVideoSwipeDecision: Equatable, Sendable {
-    case next
-    case previous
-    case stay
-
-    static func evaluate(
-        translationY: CGFloat,
-        velocityY: CGFloat,
-        hasPrevious: Bool,
-        hasNext: Bool,
-        distanceThreshold: CGFloat = 70,
-        velocityThreshold: CGFloat = 480
-    ) -> FolderVideoSwipeDecision {
-        // Swiping UP (negative Y) -> next episode (Douyin style)
-        if (translationY <= -distanceThreshold || velocityY <= -velocityThreshold), hasNext {
-            return .next
-        }
-        // Swiping DOWN (positive Y) -> previous episode
-        if (translationY >= distanceThreshold || velocityY >= velocityThreshold), hasPrevious {
-            return .previous
-        }
-        return .stay
+enum FolderVideoFeedPagingMath {
+    static func settledPage(contentOffsetY: CGFloat, pageHeight: CGFloat, pageCount: Int) -> Int {
+        guard pageCount > 0, pageHeight > 0 else { return 0 }
+        let raw = Int(round(contentOffsetY / pageHeight))
+        return min(max(0, raw), pageCount - 1)
     }
 
-    static func visualOffset(
-        for rawY: CGFloat,
-        hasPrevious: Bool,
-        hasNext: Bool,
-        maxTravel: CGFloat = 240,
-        maxEdgeTravel: CGFloat = 52
-    ) -> CGFloat {
-        let canMove = (rawY < 0 && hasNext) || (rawY > 0 && hasPrevious)
-        if canMove {
-            // Smooth 1:1 tracking near center with gentle resistance only past maxTravel.
-            let sign: CGFloat = rawY >= 0 ? 1 : -1
-            let absY = abs(rawY)
-            if absY <= maxTravel {
-                return rawY * 0.92
-            }
-            let extra = absY - maxTravel
-            return sign * (maxTravel * 0.92 + extra * 0.25)
-        } else {
-            // Soft rubber-band at first/last episode boundaries.
-            let clamped = max(-maxEdgeTravel, min(maxEdgeTravel, rawY * 0.22))
-            return clamped
+    static func prefetchIndices(around index: Int, pageCount: Int) -> [Int] {
+        guard pageCount > 0 else { return [] }
+        let candidates = [index - 1, index, index + 1, index + 2]
+        var result: [Int] = []
+        for idx in candidates where idx >= 0 && idx < pageCount && !result.contains(idx) {
+            result.append(idx)
         }
-    }
-
-    static func hintState(
-        for rawY: CGFloat,
-        hasPrevious: Bool,
-        hasNext: Bool,
-        distanceThreshold: CGFloat = 70
-    ) -> FolderVideoSwipeHintState {
-        guard abs(rawY) > 14 else { return .idle }
-        if rawY < 0 {
-            guard hasNext else { return .atLastEdge }
-            return rawY <= -distanceThreshold ? .readyNext : .pullingNext
-        } else {
-            guard hasPrevious else { return .atFirstEdge }
-            return rawY >= distanceThreshold ? .readyPrevious : .pullingPrevious
-        }
+        return result
     }
 }
 
-enum FolderVideoSwipeHintState: Equatable, Sendable {
-    case idle
-    case pullingNext
-    case readyNext
-    case atLastEdge
-    case pullingPrevious
-    case readyPrevious
-    case atFirstEdge
+private final class VideoFeedPreviewFrameCache {
+    static let shared = VideoFeedPreviewFrameCache()
+    private let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 48
+        return c
+    }()
+
+    private init() {}
+
+    func cachedImage(for key: String) -> UIImage? {
+        cache.object(forKey: key as NSString)
+    }
+
+    func store(_ image: UIImage, for key: String) {
+        cache.setObject(image, forKey: key as NSString)
+    }
+
+    static func generateFrame(for url: URL) -> UIImage? {
+        let asset = AVURLAsset(url: url)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 1080, height: 1080)
+        // Nearest-keyframe tolerance makes local MP4/MOV preview frames decode in ~15ms.
+        generator.requestedTimeToleranceBefore = .positiveInfinity
+        generator.requestedTimeToleranceAfter = .positiveInfinity
+
+        let probeTime = CMTime(seconds: 0.25, preferredTimescale: 600)
+        if let cgImage = try? generator.copyCGImage(at: probeTime, actualTime: nil) {
+            return UIImage(cgImage: cgImage)
+        }
+        if let cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil) {
+            return UIImage(cgImage: cgImage)
+        }
+        return nil
+    }
 }
 
-private struct NativeAVPlayerControllerView: UIViewControllerRepresentable {
-    let player: AVPlayer
-    let isAspectFill: Bool
-    let enableVerticalSwipe: Bool
-    let hasPrevious: Bool
-    let hasNext: Bool
-    let onHintStateChanged: (FolderVideoSwipeHintState) -> Void
-    let onCommitSwitch: (FolderVideoSwipeDecision) -> Void
+private final class VideoFeedPreviewCardView: UIView {
+    private let imageView = UIImageView()
+    private let badgeContainer = UIView()
+    private let badgeLabel = UILabel()
+    private var loadTask: Task<Void, Never>?
+    private(set) var boundItemId: String?
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(
-            enableVerticalSwipe: enableVerticalSwipe,
-            hasPrevious: hasPrevious,
-            hasNext: hasNext,
-            onHintStateChanged: onHintStateChanged,
-            onCommitSwitch: onCommitSwitch
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        clipsToBounds = true
+
+        imageView.contentMode = .scaleAspectFit
+        imageView.clipsToBounds = true
+        imageView.backgroundColor = .black
+        addSubview(imageView)
+
+        badgeContainer.backgroundColor = UIColor.black.withAlphaComponent(0.56)
+        badgeContainer.layer.cornerRadius = 12
+        badgeContainer.layer.masksToBounds = true
+
+        badgeLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        badgeLabel.textColor = .white.withAlphaComponent(0.92)
+        badgeLabel.lineBreakMode = .byTruncatingMiddle
+        badgeLabel.numberOfLines = 1
+        badgeContainer.addSubview(badgeLabel)
+        addSubview(badgeContainer)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        imageView.frame = bounds
+        let maxBadgeWidth = max(120, bounds.width - 36)
+        let textSize = badgeLabel.sizeThatFits(CGSize(width: maxBadgeWidth - 24, height: 24))
+        let badgeWidth = min(maxBadgeWidth, textSize.width + 24)
+        let badgeHeight: CGFloat = 28
+        let bottomOffset: CGFloat = min(132, max(88, bounds.height * 0.16))
+        badgeContainer.frame = CGRect(
+            x: 16,
+            y: bounds.height - bottomOffset - badgeHeight,
+            width: badgeWidth,
+            height: badgeHeight
         )
+        badgeLabel.frame = CGRect(x: 12, y: 0, width: badgeWidth - 24, height: badgeHeight)
     }
 
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let vc = AVPlayerViewController()
-        vc.player = player
-        vc.showsPlaybackControls = true
-        vc.allowsPictureInPicturePlayback = false
-        vc.entersFullScreenWhenPlaybackBegins = false
-        vc.exitsFullScreenWhenPlaybackEnds = false
-        vc.videoGravity = isAspectFill ? .resizeAspectFill : .resizeAspect
-        vc.view.backgroundColor = .black
+    func setAspectFill(_ isAspectFill: Bool) {
+        imageView.contentMode = isAspectFill ? .scaleAspectFill : .scaleAspectFit
+    }
 
-        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleVerticalPan(_:)))
-        pan.maximumNumberOfTouches = 1
-        pan.cancelsTouchesInView = true
-        pan.delegate = context.coordinator
-        vc.view.addGestureRecognizer(pan)
+    func configure(with item: FolderVideoItem?, index: Int, totalCount: Int) {
+        guard let item else {
+            loadTask?.cancel()
+            loadTask = nil
+            boundItemId = nil
+            imageView.image = nil
+            isHidden = true
+            return
+        }
 
+        isHidden = false
+        badgeLabel.text = "\(index + 1)/\(totalCount) · \(item.fileName)"
+        setNeedsLayout()
+
+        guard boundItemId != item.id else { return }
+        boundItemId = item.id
+        loadTask?.cancel()
+
+        let cacheKey = "\(item.id)#\(item.fileSize)"
+        if let cached = VideoFeedPreviewFrameCache.shared.cachedImage(for: cacheKey) {
+            imageView.image = cached
+            return
+        }
+
+        imageView.image = nil
+        let targetId = item.id
+        let fileURL = item.fileURL
+        loadTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let image = VideoFeedPreviewFrameCache.generateFrame(for: fileURL)
+            if let image {
+                VideoFeedPreviewFrameCache.shared.store(image, for: cacheKey)
+            }
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.boundItemId == targetId else { return }
+                self.imageView.image = image
+            }
+        }
+    }
+
+    override func willMove(toSuperview newSuperview: UIView?) {
+        super.willMove(toSuperview: newSuperview)
+        if newSuperview == nil {
+            loadTask?.cancel()
+            loadTask = nil
+        }
+    }
+}
+
+private final class VerticalVideoFeedScrollView: UIScrollView {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === panGestureRecognizer {
+            let refView = superview ?? self
+            let location = panGestureRecognizer.location(in: refView)
+            let height = refView.bounds.height
+            // Keep top bar and bottom native AVPlayerViewController scrubber completely untouched.
+            let topExclusion: CGFloat = 72
+            let bottomExclusion: CGFloat = 105
+            if location.y <= topExclusion || location.y >= max(topExclusion + 40, height - bottomExclusion) {
+                return false
+            }
+            let velocity = panGestureRecognizer.velocity(in: refView)
+            if abs(velocity.x) > abs(velocity.y) * 1.15 {
+                return false
+            }
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+}
+
+private final class VerticalVideoFeedViewController: UIViewController, UIScrollViewDelegate {
+    private let scrollView = VerticalVideoFeedScrollView()
+    private let playerVC = AVPlayerViewController()
+    private let prevCard = VideoFeedPreviewCardView()
+    private let currentBackdropCard = VideoFeedPreviewCardView()
+    private let nextCard = VideoFeedPreviewCardView()
+
+    private var playlist: [FolderVideoItem] = []
+    private var currentIndex: Int = 0
+    private var previewAnchorIndex: Int = 0
+    private var isAspectFill: Bool = false
+    private var lastLayoutSize: CGSize = .zero
+    private var prefetchTasks: [String: Task<Void, Never>] = [:]
+    var onPageSelected: ((Int) -> Void)?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+
+        scrollView.backgroundColor = .black
+        scrollView.isPagingEnabled = true
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.bounces = true
+        scrollView.alwaysBounceVertical = true
+        scrollView.isDirectionalLockEnabled = true
+        scrollView.delaysContentTouches = false
+        scrollView.canCancelContentTouches = true
+        scrollView.delegate = self
+        view.addSubview(scrollView)
+
+        scrollView.addSubview(prevCard)
+        scrollView.addSubview(currentBackdropCard)
+        scrollView.addSubview(nextCard)
+
+        playerVC.showsPlaybackControls = true
+        playerVC.allowsPictureInPicturePlayback = false
+        playerVC.entersFullScreenWhenPlaybackBegins = false
+        playerVC.exitsFullScreenWhenPlaybackEnds = false
+        playerVC.view.backgroundColor = .black
+
+        addChild(playerVC)
+        scrollView.addSubview(playerVC.view)
+        playerVC.didMove(toParent: self)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let size = view.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+
+        if size != lastLayoutSize {
+            lastLayoutSize = size
+            scrollView.frame = view.bounds
+            scrollView.contentSize = CGSize(
+                width: size.width,
+                height: size.height * CGFloat(max(1, playlist.count))
+            )
+            let targetOffsetY = CGFloat(currentIndex) * size.height
+            if abs(scrollView.contentOffset.y - targetOffsetY) > 0.5 {
+                scrollView.setContentOffset(CGPoint(x: 0, y: targetOffsetY), animated: false)
+            }
+            layoutSlots(anchorIndex: currentIndex, playerIndex: currentIndex)
+        }
+    }
+
+    func configure(
+        player: AVPlayer,
+        playlist: [FolderVideoItem],
+        currentIndex: Int,
+        isAspectFill: Bool
+    ) {
+        if playerVC.player !== player {
+            playerVC.player = player
+        }
+
+        let desiredGravity: AVLayerVideoGravity = isAspectFill ? .resizeAspectFill : .resizeAspect
+        if playerVC.videoGravity != desiredGravity {
+            playerVC.videoGravity = desiredGravity
+        }
+        if self.isAspectFill != isAspectFill {
+            self.isAspectFill = isAspectFill
+            prevCard.setAspectFill(isAspectFill)
+            currentBackdropCard.setAspectFill(isAspectFill)
+            nextCard.setAspectFill(isAspectFill)
+        }
+
+        let playlistChanged = self.playlist.count != playlist.count
+        self.playlist = playlist
+        scrollView.isScrollEnabled = playlist.count > 1
+
+        let clampedIndex = min(max(0, currentIndex), max(0, playlist.count - 1))
+        let indexChanged = (self.currentIndex != clampedIndex)
+        self.currentIndex = clampedIndex
+
+        let size = view.bounds.size
+        if size.width > 0, size.height > 0 {
+            if playlistChanged {
+                scrollView.contentSize = CGSize(
+                    width: size.width,
+                    height: size.height * CGFloat(max(1, playlist.count))
+                )
+            }
+
+            if indexChanged || playlistChanged {
+                let targetOffsetY = CGFloat(clampedIndex) * size.height
+                let distancePages = abs(scrollView.contentOffset.y - targetOffsetY) / size.height
+                let shouldAnimate = indexChanged && !playlistChanged && distancePages <= 1.1 && !scrollView.isDragging && !scrollView.isDecelerating
+                if abs(scrollView.contentOffset.y - targetOffsetY) > 1.0 {
+                    scrollView.setContentOffset(CGPoint(x: 0, y: targetOffsetY), animated: shouldAnimate)
+                }
+                previewAnchorIndex = clampedIndex
+                layoutSlots(anchorIndex: clampedIndex, playerIndex: clampedIndex)
+                prefetchNeighborFrames(around: clampedIndex)
+            } else if prevCard.boundItemId == nil && nextCard.boundItemId == nil {
+                layoutSlots(anchorIndex: clampedIndex, playerIndex: clampedIndex)
+                prefetchNeighborFrames(around: clampedIndex)
+            }
+        }
+    }
+
+    private func pageFrame(for index: Int) -> CGRect {
+        let size = view.bounds.size
+        return CGRect(x: 0, y: CGFloat(index) * size.height, width: size.width, height: size.height)
+    }
+
+    private func layoutSlots(anchorIndex: Int, playerIndex: Int) {
+        let size = view.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+
+        playerVC.view.frame = pageFrame(for: playerIndex)
+
+        let prevIndex = anchorIndex - 1
+        if playlist.indices.contains(prevIndex) {
+            prevCard.frame = pageFrame(for: prevIndex)
+            prevCard.configure(with: playlist[prevIndex], index: prevIndex, totalCount: playlist.count)
+        } else {
+            prevCard.configure(with: nil, index: prevIndex, totalCount: playlist.count)
+        }
+
+        if playlist.indices.contains(anchorIndex) {
+            currentBackdropCard.frame = pageFrame(for: anchorIndex)
+            currentBackdropCard.configure(with: playlist[anchorIndex], index: anchorIndex, totalCount: playlist.count)
+        } else {
+            currentBackdropCard.configure(with: nil, index: anchorIndex, totalCount: playlist.count)
+        }
+
+        let nextIndex = anchorIndex + 1
+        if playlist.indices.contains(nextIndex) {
+            nextCard.frame = pageFrame(for: nextIndex)
+            nextCard.configure(with: playlist[nextIndex], index: nextIndex, totalCount: playlist.count)
+        } else {
+            nextCard.configure(with: nil, index: nextIndex, totalCount: playlist.count)
+        }
+    }
+
+    private func prefetchNeighborFrames(around index: Int) {
+        let indices = FolderVideoFeedPagingMath.prefetchIndices(around: index, pageCount: playlist.count)
+        for idx in indices {
+            let item = playlist[idx]
+            let cacheKey = "\(item.id)#\(item.fileSize)"
+            guard VideoFeedPreviewFrameCache.shared.cachedImage(for: cacheKey) == nil,
+                  prefetchTasks[cacheKey] == nil else {
+                continue
+            }
+            let fileURL = item.fileURL
+            prefetchTasks[cacheKey] = Task.detached(priority: .utility) { [weak self] in
+                if let image = VideoFeedPreviewFrameCache.generateFrame(for: fileURL) {
+                    VideoFeedPreviewFrameCache.shared.store(image, for: cacheKey)
+                }
+                await MainActor.run { [weak self] in
+                    self?.prefetchTasks.removeValue(forKey: cacheKey)
+                }
+            }
+        }
+    }
+
+    // MARK: - UIScrollViewDelegate
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        let pageHeight = view.bounds.height
+        guard pageHeight > 0, playlist.count > 1 else { return }
+        let anchor = FolderVideoFeedPagingMath.settledPage(
+            contentOffsetY: scrollView.contentOffset.y,
+            pageHeight: pageHeight,
+            pageCount: playlist.count
+        )
+        if anchor != previewAnchorIndex {
+            previewAnchorIndex = anchor
+            layoutSlots(anchorIndex: anchor, playerIndex: currentIndex)
+            prefetchNeighborFrames(around: anchor)
+        }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        commitSettledPageIfNeeded()
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate {
+            commitSettledPageIfNeeded()
+        }
+    }
+
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        commitSettledPageIfNeeded()
+    }
+
+    private func commitSettledPageIfNeeded() {
+        let pageHeight = view.bounds.height
+        guard pageHeight > 0, !playlist.isEmpty else { return }
+        let settled = FolderVideoFeedPagingMath.settledPage(
+            contentOffsetY: scrollView.contentOffset.y,
+            pageHeight: pageHeight,
+            pageCount: playlist.count
+        )
+        guard settled != currentIndex else { return }
+        currentIndex = settled
+        previewAnchorIndex = settled
+        layoutSlots(anchorIndex: settled, playerIndex: settled)
+        prefetchNeighborFrames(around: settled)
+        onPageSelected?(settled)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        for task in prefetchTasks.values {
+            task.cancel()
+        }
+        prefetchTasks.removeAll()
+    }
+}
+
+private struct NativeVerticalVideoFeedView: UIViewControllerRepresentable {
+    let player: AVPlayer
+    let playlist: [FolderVideoItem]
+    let currentIndex: Int
+    let isAspectFill: Bool
+    let onPageSelected: (Int) -> Void
+
+    func makeUIViewController(context: Context) -> VerticalVideoFeedViewController {
+        let vc = VerticalVideoFeedViewController()
+        vc.onPageSelected = onPageSelected
+        vc.configure(
+            player: player,
+            playlist: playlist,
+            currentIndex: currentIndex,
+            isAspectFill: isAspectFill
+        )
         return vc
     }
 
-    func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {
-        if uiViewController.player !== player {
-            uiViewController.player = player
-        }
-        let desiredGravity: AVLayerVideoGravity = isAspectFill ? .resizeAspectFill : .resizeAspect
-        if uiViewController.videoGravity != desiredGravity {
-            uiViewController.videoGravity = desiredGravity
-        }
-        context.coordinator.enableVerticalSwipe = enableVerticalSwipe
-        context.coordinator.hasPrevious = hasPrevious
-        context.coordinator.hasNext = hasNext
-        context.coordinator.onHintStateChanged = onHintStateChanged
-        context.coordinator.onCommitSwitch = onCommitSwitch
-    }
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var enableVerticalSwipe: Bool
-        var hasPrevious: Bool
-        var hasNext: Bool
-        var onHintStateChanged: (FolderVideoSwipeHintState) -> Void
-        var onCommitSwitch: (FolderVideoSwipeDecision) -> Void
-
-        private var lastHintState: FolderVideoSwipeHintState = .idle
-        private var isTransitionAnimating: Bool = false
-
-        init(
-            enableVerticalSwipe: Bool,
-            hasPrevious: Bool,
-            hasNext: Bool,
-            onHintStateChanged: @escaping (FolderVideoSwipeHintState) -> Void,
-            onCommitSwitch: @escaping (FolderVideoSwipeDecision) -> Void
-        ) {
-            self.enableVerticalSwipe = enableVerticalSwipe
-            self.hasPrevious = hasPrevious
-            self.hasNext = hasNext
-            self.onHintStateChanged = onHintStateChanged
-            self.onCommitSwitch = onCommitSwitch
-        }
-
-        private func referenceView(for view: UIView) -> UIView {
-            // CRITICAL: Never measure pan translation inside `view` itself while `view.transform` is changing,
-            // otherwise each frame creates a coordinate feedback loop and causes visible stutter.
-            view.superview ?? view.window ?? view
-        }
-
-        private func updateHintStateIfNeeded(_ nextState: FolderVideoSwipeHintState) {
-            guard nextState != lastHintState else { return }
-            lastHintState = nextState
-            onHintStateChanged(nextState)
-        }
-
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard enableVerticalSwipe,
-                  !isTransitionAnimating,
-                  let pan = gestureRecognizer as? UIPanGestureRecognizer,
-                  let view = pan.view else {
-                return false
-            }
-
-            let ref = referenceView(for: view)
-            let location = pan.location(in: ref)
-            let height = ref.bounds.height
-            // Keep top bar / status bar and bottom native scrubber bar completely untouched.
-            let topExclusion: CGFloat = 72
-            let bottomExclusion: CGFloat = 105
-            guard location.y > topExclusion && location.y < max(topExclusion + 40, height - bottomExclusion) else {
-                return false
-            }
-
-            let velocity = pan.velocity(in: ref)
-            return abs(velocity.y) > abs(velocity.x) * 1.25 && abs(velocity.y) > 10
-        }
-
-        func gestureRecognizer(
-            _ gestureRecognizer: UIGestureRecognizer,
-            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
-        ) -> Bool {
-            false
-        }
-
-        @objc func handleVerticalPan(_ pan: UIPanGestureRecognizer) {
-            guard let view = pan.view else { return }
-            let ref = referenceView(for: view)
-            let rawY = pan.translation(in: ref).y
-            let velocityY = pan.velocity(in: ref).y
-
-            switch pan.state {
-            case .began:
-                view.layer.removeAllAnimations()
-                let offset = FolderVideoSwipeDecision.visualOffset(
-                    for: rawY,
-                    hasPrevious: hasPrevious,
-                    hasNext: hasNext
-                )
-                view.transform = CGAffineTransform(translationX: 0, y: offset)
-                updateHintStateIfNeeded(
-                    FolderVideoSwipeDecision.hintState(
-                        for: rawY,
-                        hasPrevious: hasPrevious,
-                        hasNext: hasNext
-                    )
-                )
-
-            case .changed:
-                // Direct GPU-composited transform on UIView -> native 60/120fps with zero SwiftUI re-renders.
-                let offset = FolderVideoSwipeDecision.visualOffset(
-                    for: rawY,
-                    hasPrevious: hasPrevious,
-                    hasNext: hasNext
-                )
-                view.transform = CGAffineTransform(translationX: 0, y: offset)
-                updateHintStateIfNeeded(
-                    FolderVideoSwipeDecision.hintState(
-                        for: rawY,
-                        hasPrevious: hasPrevious,
-                        hasNext: hasNext
-                    )
-                )
-
-            case .ended:
-                let decision = FolderVideoSwipeDecision.evaluate(
-                    translationY: rawY,
-                    velocityY: velocityY,
-                    hasPrevious: hasPrevious,
-                    hasNext: hasNext
-                )
-                updateHintStateIfNeeded(.idle)
-
-                switch decision {
-                case .next, .previous:
-                    isTransitionAnimating = true
-                    let travelHeight = max(ref.bounds.height, 420)
-                    let exitY: CGFloat = (decision == .next) ? -travelHeight * 0.85 : travelHeight * 0.85
-                    let enterY: CGFloat = (decision == .next) ? min(travelHeight * 0.24, 150) : -min(travelHeight * 0.24, 150)
-
-                    UIView.animate(
-                        withDuration: 0.16,
-                        delay: 0,
-                        options: [.curveEaseOut, .allowUserInteraction]
-                    ) {
-                        view.transform = CGAffineTransform(translationX: 0, y: exitY)
-                        view.alpha = 0.25
-                    } completion: { [weak self] _ in
-                        guard let self else { return }
-                        self.onCommitSwitch(decision)
-                        view.transform = CGAffineTransform(translationX: 0, y: enterY)
-                        view.alpha = 0.0
-                        UIView.animate(
-                            withDuration: 0.26,
-                            delay: 0,
-                            usingSpringWithDamping: 0.88,
-                            initialSpringVelocity: 0.35,
-                            options: [.curveEaseOut, .allowUserInteraction]
-                        ) {
-                            view.transform = .identity
-                            view.alpha = 1.0
-                        } completion: { [weak self] _ in
-                            self?.isTransitionAnimating = false
-                        }
-                    }
-
-                case .stay:
-                    UIView.animate(
-                        withDuration: 0.28,
-                        delay: 0,
-                        usingSpringWithDamping: 0.86,
-                        initialSpringVelocity: 0.3,
-                        options: [.curveEaseOut, .allowUserInteraction]
-                    ) {
-                        view.transform = .identity
-                        view.alpha = 1.0
-                    }
-                }
-
-            case .cancelled, .failed:
-                updateHintStateIfNeeded(.idle)
-                UIView.animate(
-                    withDuration: 0.24,
-                    delay: 0,
-                    usingSpringWithDamping: 0.88,
-                    initialSpringVelocity: 0.2,
-                    options: [.curveEaseOut, .allowUserInteraction]
-                ) {
-                    view.transform = .identity
-                    view.alpha = 1.0
-                }
-
-            default:
-                break
-            }
-        }
+    func updateUIViewController(_ uiViewController: VerticalVideoFeedViewController, context: Context) {
+        uiViewController.onPageSelected = onPageSelected
+        uiViewController.configure(
+            player: player,
+            playlist: playlist,
+            currentIndex: currentIndex,
+            isAspectFill: isAspectFill
+        )
     }
 }
 
@@ -328,7 +466,6 @@ struct FolderVideoPlaybackSheet: View {
     @State private var showPlaylistSheet: Bool = false
     @State private var isPureFullScreen: Bool = false
     @State private var isAspectFill: Bool = false
-    @State private var swipeHintState: FolderVideoSwipeHintState = .idle
     @State private var hasLoadedPlayerItem: Bool = false
 
     @State private var transcodeProgress: VideoTranscodeProgress?
@@ -382,26 +519,17 @@ struct FolderVideoPlaybackSheet: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            // Persistent full-bleed native AVPlayerViewController: never torn down between episodes.
-            NativeAVPlayerControllerView(
+            // Native Douyin-style vertical paging UIScrollView: adjacent video frames slide 1:1 with zero black gap.
+            NativeVerticalVideoFeedView(
                 player: player,
+                playlist: session.playlist,
+                currentIndex: currentIndex,
                 isAspectFill: isAspectFill,
-                enableVerticalSwipe: session.playlist.count > 1,
-                hasPrevious: hasPrevious,
-                hasNext: hasNext,
-                onHintStateChanged: { nextState in
-                    let crossedIntoReady =
-                        (swipeHintState == .pullingNext && nextState == .readyNext) ||
-                        (swipeHintState == .pullingPrevious && nextState == .readyPrevious)
-                    if crossedIntoReady {
-                        AppHaptics.lightTap()
-                    }
-                    withAnimation(.easeOut(duration: 0.14)) {
-                        swipeHintState = nextState
-                    }
-                },
-                onCommitSwitch: { decision in
-                    commitVerticalSwipeSwitch(decision)
+                onPageSelected: { newIndex in
+                    guard newIndex != currentIndex, session.playlist.indices.contains(newIndex) else { return }
+                    AppHaptics.selection()
+                    persistCurrentPosition()
+                    currentIndex = newIndex
                 }
             )
             .ignoresSafeArea()
@@ -472,22 +600,6 @@ struct FolderVideoPlaybackSheet: View {
             }
 
             // Overlay HUD layer (never shrinks the video frame!)
-            if swipeHintState != .idle, let hintText = verticalSwipeHintText {
-                VStack {
-                    if swipeHintState == .pullingPrevious || swipeHintState == .readyPrevious || swipeHintState == .atFirstEdge {
-                        swipeHintPill(text: hintText, systemImage: hasPrevious ? "chevron.down.circle.fill" : "nosign")
-                            .padding(.top, isPureFullScreen ? 54 : 84)
-                        Spacer()
-                    } else {
-                        Spacer()
-                        swipeHintPill(text: hintText, systemImage: hasNext ? "chevron.up.circle.fill" : "nosign")
-                            .padding(.bottom, isPureFullScreen ? 44 : 112)
-                    }
-                }
-                .allowsHitTesting(false)
-                .transition(.opacity)
-            }
-
             if isPureFullScreen {
                 pureFullScreenFloatingControls
             } else {
@@ -1161,73 +1273,6 @@ struct FolderVideoPlaybackSheet: View {
             : []
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: options)
         try? AVAudioSession.sharedInstance().setActive(true)
-    }
-
-    private var verticalSwipeHintText: String? {
-        switch swipeHintState {
-        case .idle:
-            return nil
-        case .pullingNext:
-            if hasNext, session.playlist.indices.contains(currentIndex + 1) {
-                return "上滑切换下一集：\(session.playlist[currentIndex + 1].fileName)"
-            }
-            return "已是本目录最后一集"
-        case .readyNext:
-            if hasNext, session.playlist.indices.contains(currentIndex + 1) {
-                return "松手切换下一集：\(session.playlist[currentIndex + 1].fileName)"
-            }
-            return "已是本目录最后一集"
-        case .atLastEdge:
-            return "已是本目录最后一集"
-        case .pullingPrevious:
-            if hasPrevious, session.playlist.indices.contains(currentIndex - 1) {
-                return "下滑切换上一集：\(session.playlist[currentIndex - 1].fileName)"
-            }
-            return "已是本目录第一集"
-        case .readyPrevious:
-            if hasPrevious, session.playlist.indices.contains(currentIndex - 1) {
-                return "松手切换上一集：\(session.playlist[currentIndex - 1].fileName)"
-            }
-            return "已是本目录第一集"
-        case .atFirstEdge:
-            return "已是本目录第一集"
-        }
-    }
-
-    private func swipeHintPill(text: String, systemImage: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: systemImage)
-                .font(.caption)
-            Text(text)
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Color.black.opacity(0.68), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
-        .padding(.horizontal, 24)
-    }
-
-    private func commitVerticalSwipeSwitch(_ decision: FolderVideoSwipeDecision) {
-        switch decision {
-        case .next:
-            guard hasNext else { return }
-            AppHaptics.selection()
-            persistCurrentPosition()
-            swipeHintState = .idle
-            currentIndex += 1
-        case .previous:
-            guard hasPrevious else { return }
-            AppHaptics.selection()
-            persistCurrentPosition()
-            swipeHintState = .idle
-            currentIndex -= 1
-        case .stay:
-            swipeHintState = .idle
-        }
     }
 
     private func formatRate(_ rate: Float) -> String {

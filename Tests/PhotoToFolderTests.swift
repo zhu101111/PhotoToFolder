@@ -3521,55 +3521,22 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertEqual(sortedParts, ["番剧（上）.mp4", "番剧（中）.mp4", "番剧（下）.mp4"])
     }
 
-    func testFolderVideoSwipeDecisionMatchesDouyinVerticalSwitchThresholds() {
-        // Swipe UP -> next episode (distance or fast flick)
-        XCTAssertEqual(
-            FolderVideoSwipeDecision.evaluate(translationY: -85, velocityY: -100, hasPrevious: true, hasNext: true),
-            .next
-        )
-        XCTAssertEqual(
-            FolderVideoSwipeDecision.evaluate(translationY: -20, velocityY: -620, hasPrevious: true, hasNext: true),
-            .next
-        )
-        // At last episode -> stay
-        XCTAssertEqual(
-            FolderVideoSwipeDecision.evaluate(translationY: -120, velocityY: -800, hasPrevious: true, hasNext: false),
-            .stay
-        )
-        // Swipe DOWN -> previous episode
-        XCTAssertEqual(
-            FolderVideoSwipeDecision.evaluate(translationY: 90, velocityY: 120, hasPrevious: true, hasNext: true),
-            .previous
-        )
-        // At first episode -> stay
-        XCTAssertEqual(
-            FolderVideoSwipeDecision.evaluate(translationY: 120, velocityY: 800, hasPrevious: false, hasNext: true),
-            .stay
-        )
-        // Small accidental vertical jitter -> stay
-        XCTAssertEqual(
-            FolderVideoSwipeDecision.evaluate(translationY: -25, velocityY: -120, hasPrevious: true, hasNext: true),
-            .stay
-        )
+    func testFolderVideoFeedPagingMathCalculatesSettledPageAndPrefetchWindow() {
+        // Rounding and clamping across page boundaries
+        XCTAssertEqual(FolderVideoFeedPagingMath.settledPage(contentOffsetY: -60, pageHeight: 800, pageCount: 5), 0)
+        XCTAssertEqual(FolderVideoFeedPagingMath.settledPage(contentOffsetY: 390, pageHeight: 800, pageCount: 5), 0)
+        XCTAssertEqual(FolderVideoFeedPagingMath.settledPage(contentOffsetY: 410, pageHeight: 800, pageCount: 5), 1)
+        XCTAssertEqual(FolderVideoFeedPagingMath.settledPage(contentOffsetY: 1620, pageHeight: 800, pageCount: 5), 2)
+        XCTAssertEqual(FolderVideoFeedPagingMath.settledPage(contentOffsetY: 5000, pageHeight: 800, pageCount: 5), 4)
+        XCTAssertEqual(FolderVideoFeedPagingMath.settledPage(contentOffsetY: 100, pageHeight: 0, pageCount: 5), 0)
+        XCTAssertEqual(FolderVideoFeedPagingMath.settledPage(contentOffsetY: 100, pageHeight: 800, pageCount: 0), 0)
 
-        // Visual offset tracks smoothly when sibling exists, and rubber-bands at boundaries
-        XCTAssertLessThan(
-            FolderVideoSwipeDecision.visualOffset(for: -100, hasPrevious: true, hasNext: true),
-            -80
-        )
-        XCTAssertGreaterThan(
-            FolderVideoSwipeDecision.visualOffset(for: -100, hasPrevious: true, hasNext: false),
-            -30
-        )
-
-        // Discrete hint states avoid per-frame SwiftUI churn
-        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: -8, hasPrevious: true, hasNext: true), .idle)
-        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: -35, hasPrevious: true, hasNext: true), .pullingNext)
-        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: -85, hasPrevious: true, hasNext: true), .readyNext)
-        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: -85, hasPrevious: true, hasNext: false), .atLastEdge)
-        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: 35, hasPrevious: true, hasNext: true), .pullingPrevious)
-        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: 85, hasPrevious: true, hasNext: true), .readyPrevious)
-        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: 85, hasPrevious: false, hasNext: true), .atFirstEdge)
+        // Neighbor prefetch window around current index
+        XCTAssertEqual(FolderVideoFeedPagingMath.prefetchIndices(around: 0, pageCount: 5), [0, 1, 2])
+        XCTAssertEqual(FolderVideoFeedPagingMath.prefetchIndices(around: 2, pageCount: 5), [1, 2, 3, 4])
+        XCTAssertEqual(FolderVideoFeedPagingMath.prefetchIndices(around: 4, pageCount: 5), [3, 4])
+        XCTAssertEqual(FolderVideoFeedPagingMath.prefetchIndices(around: 0, pageCount: 1), [0])
+        XCTAssertEqual(FolderVideoFeedPagingMath.prefetchIndices(around: 0, pageCount: 0), [])
     }
 
     func testVideoTranscoderPreviewCacheSizeAndClear() throws {
