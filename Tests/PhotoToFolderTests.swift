@@ -3521,6 +3521,38 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertEqual(sortedParts, ["番剧（上）.mp4", "番剧（中）.mp4", "番剧（下）.mp4"])
     }
 
+    func testFolderVideoSwipeDecisionMatchesDouyinVerticalSwitchThresholds() {
+        // Swipe UP -> next episode (distance or fast flick)
+        XCTAssertEqual(
+            FolderVideoSwipeDecision.evaluate(translationY: -85, velocityY: -100, hasPrevious: true, hasNext: true),
+            .next
+        )
+        XCTAssertEqual(
+            FolderVideoSwipeDecision.evaluate(translationY: -20, velocityY: -620, hasPrevious: true, hasNext: true),
+            .next
+        )
+        // At last episode -> stay
+        XCTAssertEqual(
+            FolderVideoSwipeDecision.evaluate(translationY: -120, velocityY: -800, hasPrevious: true, hasNext: false),
+            .stay
+        )
+        // Swipe DOWN -> previous episode
+        XCTAssertEqual(
+            FolderVideoSwipeDecision.evaluate(translationY: 90, velocityY: 120, hasPrevious: true, hasNext: true),
+            .previous
+        )
+        // At first episode -> stay
+        XCTAssertEqual(
+            FolderVideoSwipeDecision.evaluate(translationY: 120, velocityY: 800, hasPrevious: false, hasNext: true),
+            .stay
+        )
+        // Small accidental vertical jitter -> stay
+        XCTAssertEqual(
+            FolderVideoSwipeDecision.evaluate(translationY: -25, velocityY: -120, hasPrevious: true, hasNext: true),
+            .stay
+        )
+    }
+
     func testVideoTranscoderPreviewCacheSizeAndClear() throws {
         VideoTranscoderService.clearPreviewCache()
         XCTAssertEqual(VideoTranscoderService.previewCacheSizeBytes(), 0)

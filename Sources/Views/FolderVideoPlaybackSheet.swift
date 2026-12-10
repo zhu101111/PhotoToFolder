@@ -3,9 +3,45 @@ import AVKit
 import SwiftUI
 import UIKit
 
+enum FolderVideoSwipeDecision: Equatable, Sendable {
+    case next
+    case previous
+    case stay
+
+    static func evaluate(
+        translationY: CGFloat,
+        velocityY: CGFloat,
+        hasPrevious: Bool,
+        hasNext: Bool,
+        distanceThreshold: CGFloat = 70,
+        velocityThreshold: CGFloat = 480
+    ) -> FolderVideoSwipeDecision {
+        // Swiping UP (negative Y) -> next episode (Douyin style)
+        if (translationY <= -distanceThreshold || velocityY <= -velocityThreshold), hasNext {
+            return .next
+        }
+        // Swiping DOWN (positive Y) -> previous episode
+        if (translationY >= distanceThreshold || velocityY >= velocityThreshold), hasPrevious {
+            return .previous
+        }
+        return .stay
+    }
+}
+
 private struct NativeAVPlayerControllerView: UIViewControllerRepresentable {
     let player: AVPlayer
     let isAspectFill: Bool
+    let enableVerticalSwipe: Bool
+    let onVerticalDragChanged: (CGFloat) -> Void
+    let onVerticalDragEnded: (CGFloat, CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(
+            enableVerticalSwipe: enableVerticalSwipe,
+            onVerticalDragChanged: onVerticalDragChanged,
+            onVerticalDragEnded: onVerticalDragEnded
+        )
+    }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
@@ -16,6 +52,13 @@ private struct NativeAVPlayerControllerView: UIViewControllerRepresentable {
         vc.exitsFullScreenWhenPlaybackEnds = false
         vc.videoGravity = isAspectFill ? .resizeAspectFill : .resizeAspect
         vc.view.backgroundColor = .black
+
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleVerticalPan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = true
+        pan.delegate = context.coordinator
+        vc.view.addGestureRecognizer(pan)
+
         return vc
     }
 
@@ -26,6 +69,69 @@ private struct NativeAVPlayerControllerView: UIViewControllerRepresentable {
         let desiredGravity: AVLayerVideoGravity = isAspectFill ? .resizeAspectFill : .resizeAspect
         if uiViewController.videoGravity != desiredGravity {
             uiViewController.videoGravity = desiredGravity
+        }
+        context.coordinator.enableVerticalSwipe = enableVerticalSwipe
+        context.coordinator.onVerticalDragChanged = onVerticalDragChanged
+        context.coordinator.onVerticalDragEnded = onVerticalDragEnded
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var enableVerticalSwipe: Bool
+        var onVerticalDragChanged: (CGFloat) -> Void
+        var onVerticalDragEnded: (CGFloat, CGFloat) -> Void
+
+        init(
+            enableVerticalSwipe: Bool,
+            onVerticalDragChanged: @escaping (CGFloat) -> Void,
+            onVerticalDragEnded: @escaping (CGFloat, CGFloat) -> Void
+        ) {
+            self.enableVerticalSwipe = enableVerticalSwipe
+            self.onVerticalDragChanged = onVerticalDragChanged
+            self.onVerticalDragEnded = onVerticalDragEnded
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard enableVerticalSwipe,
+                  let pan = gestureRecognizer as? UIPanGestureRecognizer,
+                  let view = pan.view else {
+                return false
+            }
+
+            let location = pan.location(in: view)
+            let height = view.bounds.height
+            // Keep top bar / status bar and bottom native scrubber bar completely untouched.
+            let topExclusion: CGFloat = 72
+            let bottomExclusion: CGFloat = 105
+            guard location.y > topExclusion && location.y < max(topExclusion + 40, height - bottomExclusion) else {
+                return false
+            }
+
+            let velocity = pan.velocity(in: view)
+            return abs(velocity.y) > abs(velocity.x) * 1.4 && abs(velocity.y) > 20
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            false
+        }
+
+        @objc func handleVerticalPan(_ pan: UIPanGestureRecognizer) {
+            guard let view = pan.view else { return }
+            let translationY = pan.translation(in: view).y
+            let velocityY = pan.velocity(in: view).y
+
+            switch pan.state {
+            case .began, .changed:
+                onVerticalDragChanged(translationY)
+            case .ended:
+                onVerticalDragEnded(translationY, velocityY)
+            case .cancelled, .failed:
+                onVerticalDragEnded(0, 0)
+            default:
+                break
+            }
         }
     }
 }
@@ -48,6 +154,8 @@ struct FolderVideoPlaybackSheet: View {
     @State private var showPlaylistSheet: Bool = false
     @State private var isPureFullScreen: Bool = false
     @State private var isAspectFill: Bool = false
+    @State private var verticalDragOffset: CGFloat = 0
+    @State private var isVerticalDragging: Bool = false
 
     @State private var transcodeProgress: VideoTranscodeProgress?
     @State private var didConvertForPreview: Bool = false
@@ -101,9 +209,20 @@ struct FolderVideoPlaybackSheet: View {
             Color.black.ignoresSafeArea()
 
             if let player {
-                // Full-bleed native AVPlayerViewController: 100% screen space, real native fullscreen & zoom.
-                NativeAVPlayerControllerView(player: player, isAspectFill: isAspectFill)
-                    .ignoresSafeArea()
+                // Full-bleed native AVPlayerViewController: 100% screen space, real native fullscreen & Douyin-style vertical swipe.
+                NativeAVPlayerControllerView(
+                    player: player,
+                    isAspectFill: isAspectFill,
+                    enableVerticalSwipe: session.playlist.count > 1,
+                    onVerticalDragChanged: { rawY in
+                        handleVerticalDragChanged(rawY)
+                    },
+                    onVerticalDragEnded: { rawY, velocityY in
+                        handleVerticalDragEnded(translationY: rawY, velocityY: velocityY)
+                    }
+                )
+                .offset(y: verticalDragOffset)
+                .ignoresSafeArea()
             } else if let errorMessage {
                 VStack(spacing: 14) {
                     Image(systemName: "film.stack")
@@ -167,6 +286,22 @@ struct FolderVideoPlaybackSheet: View {
             }
 
             // Overlay HUD layer (never shrinks the video frame!)
+            if isVerticalDragging, let hintText = verticalSwipeHintText {
+                VStack {
+                    if verticalDragOffset > 0 {
+                        swipeHintPill(text: hintText, systemImage: hasPrevious ? "chevron.down.circle.fill" : "nosign")
+                            .padding(.top, isPureFullScreen ? 54 : 84)
+                        Spacer()
+                    } else {
+                        Spacer()
+                        swipeHintPill(text: hintText, systemImage: hasNext ? "chevron.up.circle.fill" : "nosign")
+                            .padding(.bottom, isPureFullScreen ? 44 : 112)
+                    }
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
+
             if isPureFullScreen {
                 pureFullScreenFloatingControls
             } else {
@@ -841,6 +976,80 @@ struct FolderVideoPlaybackSheet: View {
             : []
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: options)
         try? AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    private var verticalSwipeHintText: String? {
+        guard abs(verticalDragOffset) > 12 else { return nil }
+        if verticalDragOffset < 0 {
+            if hasNext, session.playlist.indices.contains(currentIndex + 1) {
+                let nextName = session.playlist[currentIndex + 1].fileName
+                return verticalDragOffset <= -70 ? "松手切换下一集：\(nextName)" : "上滑切换下一集：\(nextName)"
+            }
+            return "已是本目录最后一集"
+        } else {
+            if hasPrevious, session.playlist.indices.contains(currentIndex - 1) {
+                let prevName = session.playlist[currentIndex - 1].fileName
+                return verticalDragOffset >= 70 ? "松手切换上一集：\(prevName)" : "下滑切换上一集：\(prevName)"
+            }
+            return "已是本目录第一集"
+        }
+    }
+
+    private func swipeHintPill(text: String, systemImage: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage)
+                .font(.caption)
+            Text(text)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Color.black.opacity(0.68), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+        .padding(.horizontal, 24)
+    }
+
+    private func handleVerticalDragChanged(_ rawY: CGFloat) {
+        isVerticalDragging = true
+        let canMove = (rawY < 0 && hasNext) || (rawY > 0 && hasPrevious)
+        // Rubber-band softly at edges; follow finger smoothly up to 160pt when a sibling exists.
+        if canMove {
+            verticalDragOffset = max(-160, min(160, rawY * 0.72))
+        } else {
+            verticalDragOffset = max(-46, min(46, rawY * 0.22))
+        }
+    }
+
+    private func handleVerticalDragEnded(translationY: CGFloat, velocityY: CGFloat) {
+        let decision = FolderVideoSwipeDecision.evaluate(
+            translationY: translationY,
+            velocityY: velocityY,
+            hasPrevious: hasPrevious,
+            hasNext: hasNext
+        )
+
+        switch decision {
+        case .next:
+            AppHaptics.selection()
+            persistCurrentPosition()
+            verticalDragOffset = 0
+            isVerticalDragging = false
+            currentIndex += 1
+        case .previous:
+            AppHaptics.selection()
+            persistCurrentPosition()
+            verticalDragOffset = 0
+            isVerticalDragging = false
+            currentIndex -= 1
+        case .stay:
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                verticalDragOffset = 0
+                isVerticalDragging = false
+            }
+        }
     }
 
     private func formatRate(_ rate: Float) -> String {
