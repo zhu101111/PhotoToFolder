@@ -1,6 +1,34 @@
 import AVFoundation
 import AVKit
 import SwiftUI
+import UIKit
+
+private struct NativeAVPlayerControllerView: UIViewControllerRepresentable {
+    let player: AVPlayer
+    let isAspectFill: Bool
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let vc = AVPlayerViewController()
+        vc.player = player
+        vc.showsPlaybackControls = true
+        vc.allowsPictureInPicturePlayback = false
+        vc.entersFullScreenWhenPlaybackBegins = false
+        vc.exitsFullScreenWhenPlaybackEnds = false
+        vc.videoGravity = isAspectFill ? .resizeAspectFill : .resizeAspect
+        vc.view.backgroundColor = .black
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {
+        if uiViewController.player !== player {
+            uiViewController.player = player
+        }
+        let desiredGravity: AVLayerVideoGravity = isAspectFill ? .resizeAspectFill : .resizeAspect
+        if uiViewController.videoGravity != desiredGravity {
+            uiViewController.videoGravity = desiredGravity
+        }
+    }
+}
 
 struct FolderVideoPlaybackSheet: View {
     let session: VideoPlayerLaunchSession
@@ -11,12 +39,15 @@ struct FolderVideoPlaybackSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     @State private var currentIndex: Int
     @State private var player: AVPlayer?
     @State private var playbackRate: Float = 1.0
     @State private var autoPlayNext: Bool = true
     @State private var showPlaylistSheet: Bool = false
+    @State private var isPureFullScreen: Bool = false
+    @State private var isAspectFill: Bool = false
 
     @State private var transcodeProgress: VideoTranscodeProgress?
     @State private var didConvertForPreview: Bool = false
@@ -61,166 +92,106 @@ struct FolderVideoPlaybackSheet: View {
         currentIndex + 1 < session.playlist.count
     }
 
+    private var isLandscape: Bool {
+        verticalSizeClass == .compact
+    }
+
     var body: some View {
-        NavigationStack {
-            ZStack(alignment: .top) {
-                Color.black.ignoresSafeArea()
+        ZStack {
+            Color.black.ignoresSafeArea()
 
-                if let player {
-                    VideoPlayer(player: player)
-                        .ignoresSafeArea(edges: .horizontal)
-
-                    VStack(spacing: 8) {
-                        if didConvertForPreview {
-                            HStack(spacing: 5) {
-                                Image(systemName: "wand.and.stars")
-                                    .font(.caption2)
-                                Text("已通过内置 FFmpeg 转换兼容播放")
-                                    .font(.caption2.weight(.medium))
-                            }
-                            .foregroundStyle(.white.opacity(0.92))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Color.indigo.opacity(0.84), in: Capsule())
-                        }
-
-                        if let resumeBannerText {
-                            HStack(spacing: 8) {
-                                Text(resumeBannerText)
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(.white)
-                                Button("从头播放") {
-                                    AppHaptics.lightTap()
-                                    restartFromBeginning()
-                                }
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.teal)
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .environment(\.colorScheme, .dark)
-                        }
-                    }
-                    .padding(.top, 10)
-                } else if let errorMessage {
-                    VStack(spacing: 14) {
-                        Image(systemName: "film.stack")
-                            .font(.system(size: 44))
-                            .foregroundStyle(.white.opacity(0.78))
-                        Text("无法播放该视频")
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                        Text(errorMessage)
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.74))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 28)
-                        HStack(spacing: 12) {
-                            Button("重试") {
-                                AppHaptics.lightTap()
-                                retryToken += 1
-                            }
-                            .buttonStyle(.borderedProminent)
-                            if hasNext {
-                                Button("播放下一个") {
-                                    AppHaptics.lightTap()
-                                    currentIndex += 1
-                                }
-                                .buttonStyle(.bordered)
-                                .tint(.white)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    VStack(spacing: 14) {
-                        if let tp = transcodeProgress, let fraction = tp.fraction {
-                            Image(systemName: "film.stack")
-                                .font(.system(size: 36))
-                                .foregroundStyle(.indigo)
-                            Text(tp.phase.rawValue)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                            ProgressView(value: fraction)
-                                .progressViewStyle(.linear)
-                                .tint(.indigo)
-                                .frame(maxWidth: 240)
-                            Text(tp.formattedSummary)
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.82))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                        } else {
-                            ProgressView()
-                                .tint(.white)
-                                .scaleEffect(1.15)
-                            Text(transcodeProgress?.phase.rawValue ?? statusHint)
-                                .font(.caption)
-                                .foregroundStyle(.white.opacity(0.85))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
-            .navigationTitle(currentItem?.fileName ?? "视频播放器")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("关闭") {
-                        AppHaptics.lightTap()
-                        persistCurrentPosition()
-                        dismiss()
-                    }
-                }
-
-                ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    Menu {
-                        ForEach(Self.availableRates, id: \.self) { rate in
-                            Button {
-                                AppHaptics.selection()
-                                playbackRate = rate
-                                player?.defaultRate = rate
-                                if let player, player.timeControlStatus != .paused {
-                                    player.rate = rate
-                                }
-                            } label: {
-                                HStack {
-                                    Text(formatRate(rate))
-                                    if abs(playbackRate - rate) < 0.01 {
-                                        Image(systemName: "checkmark")
-                                    }
-                                }
-                            }
-                        }
-                    } label: {
-                        Text(formatRate(playbackRate))
-                            .font(.caption.weight(.bold).monospacedDigit())
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.white.opacity(0.16), in: Capsule())
-                    }
-
-                    if session.playlist.count > 1 {
-                        Button {
+            if let player {
+                // Full-bleed native AVPlayerViewController: 100% screen space, real native fullscreen & zoom.
+                NativeAVPlayerControllerView(player: player, isAspectFill: isAspectFill)
+                    .ignoresSafeArea()
+            } else if let errorMessage {
+                VStack(spacing: 14) {
+                    Image(systemName: "film.stack")
+                        .font(.system(size: 44))
+                        .foregroundStyle(.white.opacity(0.78))
+                    Text("无法播放该视频")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.74))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
+                    HStack(spacing: 12) {
+                        Button("重试") {
                             AppHaptics.lightTap()
-                            showPlaylistSheet = true
-                        } label: {
-                            Image(systemName: "list.bullet")
+                            retryToken += 1
+                        }
+                        .buttonStyle(.borderedProminent)
+                        if hasNext {
+                            Button("播放下一个") {
+                                AppHaptics.lightTap()
+                                currentIndex += 1
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.white)
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 14) {
+                    if let tp = transcodeProgress, let fraction = tp.fraction {
+                        Image(systemName: "film.stack")
+                            .font(.system(size: 36))
+                            .foregroundStyle(.indigo)
+                        Text(tp.phase.rawValue)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                        ProgressView(value: fraction)
+                            .progressViewStyle(.linear)
+                            .tint(.indigo)
+                            .frame(maxWidth: 240)
+                        Text(tp.formattedSummary)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.82))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                    } else {
+                        ProgressView()
+                            .tint(.white)
+                            .scaleEffect(1.15)
+                        Text(transcodeProgress?.phase.rawValue ?? statusHint)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.85))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .safeAreaInset(edge: .bottom) {
-                bottomControlBar
+
+            // Overlay HUD layer (never shrinks the video frame!)
+            if isPureFullScreen {
+                pureFullScreenFloatingControls
+            } else {
+                VStack(spacing: 0) {
+                    topOverlayBar
+                    if didConvertForPreview || resumeBannerText != nil {
+                        statusBadgesOverlay
+                            .padding(.top, 8)
+                    }
+                    Spacer()
+                    bottomOverlayBar
+                }
             }
         }
+        .statusBarHidden(isPureFullScreen)
         .onAppear {
             configureAudioSession()
+            if verticalSizeClass == .compact {
+                isPureFullScreen = true
+            }
+        }
+        .onChange(of: verticalSizeClass) { newClass in
+            withAnimation(.easeInOut(duration: 0.2)) {
+                isPureFullScreen = (newClass == .compact)
+            }
         }
         .onDisappear {
             persistCurrentPosition()
@@ -230,6 +201,7 @@ struct FolderVideoPlaybackSheet: View {
             }
             teardownCurrentPlayer()
             releaseActiveSecurityScope()
+            requestOrientation(.portrait)
             if !BackgroundKeepAliveCoordinator.shared.isKeepAliveAudioActive {
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
@@ -264,7 +236,276 @@ struct FolderVideoPlaybackSheet: View {
         }
     }
 
-    private var bottomControlBar: some View {
+    // MARK: - Pure Full-Screen Floating Pill (Landscape / Immersive Mode)
+
+    private var pureFullScreenFloatingControls: some View {
+        VStack {
+            HStack {
+                if let resumeBannerText {
+                    HStack(spacing: 8) {
+                        Text(resumeBannerText)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.white)
+                        Button("从头播放") {
+                            AppHaptics.lightTap()
+                            restartFromBeginning()
+                        }
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.teal)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.black.opacity(0.62), in: Capsule())
+                }
+
+                Spacer()
+
+                HStack(spacing: 6) {
+                    if session.playlist.count > 1 {
+                        Button {
+                            AppHaptics.lightTap()
+                            showPlaylistSheet = true
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "list.bullet")
+                                Text("\(currentIndex + 1)/\(session.playlist.count)")
+                                    .monospacedDigit()
+                            }
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                        }
+                    }
+
+                    Menu {
+                        Section("倍速播放") {
+                            ForEach(Self.availableRates, id: \.self) { rate in
+                                Button {
+                                    applyRate(rate)
+                                } label: {
+                                    HStack {
+                                        Text(formatRate(rate))
+                                        if abs(playbackRate - rate) < 0.01 {
+                                            Image(systemName: "checkmark")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Section("画面与剧集") {
+                            Button {
+                                AppHaptics.selection()
+                                isAspectFill.toggle()
+                            } label: {
+                                Label(isAspectFill ? "恢复适应画面" : "铺满全屏（去黑边）", systemImage: isAspectFill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                            }
+
+                            if hasPrevious {
+                                Button {
+                                    persistCurrentPosition()
+                                    currentIndex -= 1
+                                } label: {
+                                    Label("上一集", systemImage: "backward.end.fill")
+                                }
+                            }
+                            if hasNext {
+                                Button {
+                                    persistCurrentPosition()
+                                    currentIndex += 1
+                                } label: {
+                                    Label("下一集", systemImage: "forward.end.fill")
+                                }
+                            }
+                            if session.playlist.count > 1 {
+                                Button {
+                                    autoPlayNext.toggle()
+                                } label: {
+                                    Label(autoPlayNext ? "关闭自动连播" : "开启自动连播", systemImage: "repeat.circle")
+                                }
+                            }
+                        }
+
+                        Divider()
+
+                        Button {
+                            AppHaptics.lightTap()
+                            exitPureFullScreen()
+                        } label: {
+                            Label("显示控制栏", systemImage: "rectangle.bottomthird.inset.filled")
+                        }
+
+                        Button(role: .destructive) {
+                            persistCurrentPosition()
+                            dismiss()
+                        } label: {
+                            Label("关闭播放器", systemImage: "xmark.circle")
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(formatRate(playbackRate))
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                            Image(systemName: "ellipsis")
+                                .font(.caption2.weight(.bold))
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                    }
+
+                    Button {
+                        AppHaptics.lightTap()
+                        if isLandscape {
+                            exitPureFullScreen()
+                        } else {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isPureFullScreen = false
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .font(.caption2.weight(.bold))
+                            .padding(7)
+                    }
+
+                    Button {
+                        AppHaptics.lightTap()
+                        persistCurrentPosition()
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption2.weight(.bold))
+                            .padding(7)
+                    }
+                }
+                .foregroundStyle(.white.opacity(0.9))
+                .background(Color.black.opacity(0.5), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+
+            Spacer()
+        }
+    }
+
+    // MARK: - Portrait Overlay Bars
+
+    private var topOverlayBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                AppHaptics.lightTap()
+                persistCurrentPosition()
+                dismiss()
+            } label: {
+                Text("关闭")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.14), in: Capsule())
+            }
+
+            Text(currentItem?.fileName ?? "视频播放器")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .center)
+
+            Menu {
+                ForEach(Self.availableRates, id: \.self) { rate in
+                    Button {
+                        applyRate(rate)
+                    } label: {
+                        HStack {
+                            Text(formatRate(rate))
+                            if abs(playbackRate - rate) < 0.01 {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Text(formatRate(playbackRate))
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(Color.white.opacity(0.16), in: Capsule())
+            }
+
+            Button {
+                AppHaptics.selection()
+                enterLandscapeFullScreen()
+            } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(7)
+                    .background(Color.white.opacity(0.14), in: Circle())
+            }
+
+            if session.playlist.count > 1 {
+                Button {
+                    AppHaptics.lightTap()
+                    showPlaylistSheet = true
+                } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(7)
+                        .background(Color.white.opacity(0.14), in: Circle())
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(
+            LinearGradient(
+                colors: [Color.black.opacity(0.78), Color.black.opacity(0.0)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(edges: .top)
+        )
+    }
+
+    private var statusBadgesOverlay: some View {
+        VStack(spacing: 6) {
+            if didConvertForPreview {
+                HStack(spacing: 5) {
+                    Image(systemName: "wand.and.stars")
+                        .font(.caption2)
+                    Text("已通过内置 FFmpeg 转换兼容播放")
+                        .font(.caption2.weight(.medium))
+                }
+                .foregroundStyle(.white.opacity(0.92))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.indigo.opacity(0.84), in: Capsule())
+            }
+
+            if let resumeBannerText {
+                HStack(spacing: 8) {
+                    Text(resumeBannerText)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white)
+                    Button("从头播放") {
+                        AppHaptics.lightTap()
+                        restartFromBeginning()
+                    }
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.teal)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+                .environment(\.colorScheme, .dark)
+            }
+        }
+    }
+
+    private var bottomOverlayBar: some View {
         VStack(spacing: 8) {
             if let currentItem {
                 HStack(spacing: 6) {
@@ -296,14 +537,24 @@ struct FolderVideoPlaybackSheet: View {
                             )
                     }
 
-                    if let sub = currentItem.subfolderName {
-                        Text(sub)
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.75))
-                            .lineLimit(1)
-                    }
+                    Text(currentItem.immediateParentFolderName)
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(1)
 
                     Spacer()
+
+                    Button {
+                        AppHaptics.selection()
+                        isAspectFill.toggle()
+                    } label: {
+                        Text(isAspectFill ? "适应" : "铺满")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.9))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.white.opacity(0.16), in: Capsule())
+                    }
 
                     Text(currentItem.formattedSize)
                         .font(.caption2.monospacedDigit())
@@ -311,7 +562,7 @@ struct FolderVideoPlaybackSheet: View {
                 }
             }
 
-            HStack(spacing: 20) {
+            HStack(spacing: 16) {
                 Button {
                     AppHaptics.lightTap()
                     if hasPrevious {
@@ -361,8 +612,14 @@ struct FolderVideoPlaybackSheet: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
-        .background(.ultraThinMaterial)
-        .environment(\.colorScheme, .dark)
+        .background(
+            LinearGradient(
+                colors: [Color.black.opacity(0.0), Color.black.opacity(0.84)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(edges: .bottom)
+        )
     }
 
     private var playlistSheet: some View {
@@ -388,12 +645,10 @@ struct FolderVideoPlaybackSheet: View {
                                     .foregroundStyle(idx == currentIndex ? Color.blue : Color.primary)
                                     .lineLimit(1)
                                 HStack(spacing: 6) {
-                                    if let sub = item.subfolderName {
-                                        Text(sub)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
+                                    Text(item.immediateParentFolderName)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
                                     Text(item.formattedSize)
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(.secondary)
@@ -425,7 +680,7 @@ struct FolderVideoPlaybackSheet: View {
                     }
                 }
             }
-            .navigationTitle("播放列表（\(session.playlist.count)）")
+            .navigationTitle("本目录选集（\(session.playlist.count)）")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -434,6 +689,39 @@ struct FolderVideoPlaybackSheet: View {
                     }
                 }
             }
+        }
+    }
+
+    // MARK: - Orientation & Playback Helpers
+
+    private func enterLandscapeFullScreen() {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isPureFullScreen = true
+        }
+        requestOrientation(.landscapeRight)
+    }
+
+    private func exitPureFullScreen() {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isPureFullScreen = false
+        }
+        requestOrientation(.portrait)
+    }
+
+    private func requestOrientation(_ mask: UIInterfaceOrientationMask) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let windowScene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else {
+            return
+        }
+        windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+    }
+
+    private func applyRate(_ rate: Float) {
+        AppHaptics.selection()
+        playbackRate = rate
+        player?.defaultRate = rate
+        if let player, player.timeControlStatus != .paused {
+            player.rate = rate
         }
     }
 

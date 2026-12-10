@@ -3313,7 +3313,10 @@ final class PhotoToFolderTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        let store = VideoPlaybackProgressStore(defaults: defaults)
+        let store = VideoPlaybackProgressStore(
+            defaults: defaults,
+            fileURL: tempRoot.appendingPathComponent("progress/store-test.json")
+        )
         let item = FolderVideoItem(
             id: "folderA::Season 1/ep1.mkv",
             folderId: "folderA",
@@ -3377,34 +3380,108 @@ final class PhotoToFolderTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
+        let progressFile = tempRoot.appendingPathComponent("progress/vm-progress.json")
         let vm = FolderVideoPlayerViewModel(
-            folderStore: VideoLibraryFolderStore(defaults: defaults, storageKey: "test.folders", legacySingleKey: "test.bm"),
-            progressStore: VideoPlaybackProgressStore(defaults: defaults, storageKey: "test.prog")
+            folderStore: VideoLibraryFolderStore(defaults: defaults, storageKey: "test.folders", legacyArrayKey: "test.v1", legacySingleKey: "test.bm"),
+            progressStore: VideoPlaybackProgressStore(defaults: defaults, storageKey: "test.prog", fileURL: progressFile)
         )
         let itemsA = FolderVideoLibraryService.scanVideos(in: rootA, folderId: "A", includeSubfolders: true, sortMode: .nameAscending)
         let itemsB = FolderVideoLibraryService.scanVideos(in: rootB, folderId: "B", includeSubfolders: true, sortMode: .nameAscending)
         vm.videos = itemsA + itemsB
 
-        XCTAssertEqual(vm.availableSubfolders, ["DirA", "DirB"])
-        XCTAssertEqual(vm.filteredVideos.count, 2)
+        // At folder A root -> shows ONLY DirA child directory and 0 direct videos
+        vm.enterFolder("A")
+        let rootAListing = vm.currentLevelListing
+        XCTAssertEqual(rootAListing.subdirectories.map(\.name), ["DirA"])
+        XCTAssertEqual(rootAListing.subdirectories[0].videoCount, 1)
+        XCTAssertTrue(rootAListing.directVideos.isEmpty)
 
-        // Folder scope + subfolder filter + search
-        vm.selectedFolderId = "B"
-        XCTAssertEqual(vm.filteredVideos.map(\.fileName), ["movie_beta.mkv"])
+        // Drill into DirA -> shows movie_alpha.mp4 directly and 0 deeper subdirectories
+        vm.enterSubdirectory(rootAListing.subdirectories[0])
+        XCTAssertEqual(vm.currentSubpath, "DirA")
+        XCTAssertEqual(vm.currentLevelListing.directVideos.map(\.fileName), ["movie_alpha.mp4"])
 
-        vm.selectedFolderId = nil
-        vm.selectedSubfolder = "DirA"
-        XCTAssertEqual(vm.filteredVideos.map(\.fileName), ["movie_alpha.mp4"])
+        // Navigate up returns to folder A root, then root library
+        vm.navigateUp()
+        XCTAssertEqual(vm.currentSubpath, "")
+        XCTAssertEqual(vm.selectedFolderId, "A")
+        vm.navigateUp()
+        XCTAssertNil(vm.selectedFolderId)
 
-        vm.selectedSubfolder = nil
+        // Search across entire library finds movie_beta.mkv
         vm.searchText = "beta"
-        XCTAssertEqual(vm.filteredVideos.map(\.fileName), ["movie_beta.mkv"])
+        XCTAssertEqual(vm.searchResults.map(\.fileName), ["movie_beta.mkv"])
 
-        // Continue Watching selects most recently watched incomplete video.
+        // Continue Watching selects most recently watched incomplete video
         vm.searchText = ""
         vm.savePlaybackPosition(for: itemsA[0], positionSeconds: 90, durationSeconds: 300)
         XCTAssertEqual(vm.continueWatchingEntry?.item.fileName, "movie_alpha.mp4")
         XCTAssertEqual(vm.continueWatchingEntry?.record.shortProgressLabel, "已看 30%")
+    }
+
+    func testFolderVideoLibraryHierarchicalDrillDownAndSiblingPlaylistIsolation() throws {
+        let root = tempRoot.appendingPathComponent("AnimeRoot", isDirectory: true)
+        let seriesA = root.appendingPathComponent("番剧A/Season 1", isDirectory: true)
+        let seriesB = root.appendingPathComponent("番剧B", isDirectory: true)
+        try FileManager.default.createDirectory(at: seriesA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: seriesB, withIntermediateDirectories: true)
+
+        try Data("root".utf8).write(to: root.appendingPathComponent("pv.mp4"))
+        try Data("a1".utf8).write(to: seriesA.appendingPathComponent("ep1.mp4"))
+        try Data("a2".utf8).write(to: seriesA.appendingPathComponent("ep2.mp4"))
+        try Data("b1".utf8).write(to: seriesB.appendingPathComponent("ep1.mp4"))
+
+        let all = FolderVideoLibraryService.scanVideos(in: root, folderId: "anime", includeSubfolders: true)
+        XCTAssertEqual(all.count, 4)
+
+        // Level 0 (root): ONLY immediate folders ("番剧A", "番剧B") and direct video ("pv.mp4")
+        let level0 = FolderVideoLibraryService.directoryListing(from: all, folderId: "anime", currentSubpath: "")
+        XCTAssertEqual(level0.subdirectories.map(\.name), ["番剧A", "番剧B"])
+        XCTAssertEqual(level0.subdirectories[0].videoCount, 2)
+        XCTAssertEqual(level0.subdirectories[0].directSubfolderCount, 1)
+        XCTAssertEqual(level0.directVideos.map(\.fileName), ["pv.mp4"])
+
+        // Level 1 ("番剧A"): ONLY "Season 1" child folder, NO videos from Season 1 or 番剧B
+        let level1 = FolderVideoLibraryService.directoryListing(from: all, folderId: "anime", currentSubpath: "番剧A")
+        XCTAssertEqual(level1.subdirectories.map(\.name), ["Season 1"])
+        XCTAssertTrue(level1.directVideos.isEmpty)
+
+        // Level 2 ("番剧A/Season 1"): ONLY ep1.mp4 & ep2.mp4
+        let level2 = FolderVideoLibraryService.directoryListing(from: all, folderId: "anime", currentSubpath: "番剧A/Season 1")
+        XCTAssertTrue(level2.subdirectories.isEmpty)
+        XCTAssertEqual(level2.directVideos.map(\.fileName), ["ep1.mp4", "ep2.mp4"])
+
+        // Sibling playlist for 番剧A/Season 1/ep1.mp4 must NOT include 番剧B/ep1.mp4 or pv.mp4!
+        let playlist = FolderVideoLibraryService.siblingPlaylist(for: level2.directVideos[0], in: all)
+        XCTAssertEqual(playlist.map(\.relativePath), ["番剧A/Season 1/ep1.mp4", "番剧A/Season 1/ep2.mp4"])
+    }
+
+    func testVideoPlaybackProgressSurvivesFolderRemovalReAddAndStoreRestart() throws {
+        let suiteName = "PhotoToFolderTests.ProgressPersist.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let jsonFile = tempRoot.appendingPathComponent("AppSupport/video-progress.json")
+        let root = tempRoot.appendingPathComponent("番剧", isDirectory: true)
+        let sub = root.appendingPathComponent("某部番剧", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        try Data(repeating: 0x33, count: 4096).write(to: sub.appendingPathComponent("第四集.mp4"))
+
+        // 1. Watch to 27% inside parent folder `番剧`
+        let store1 = VideoPlaybackProgressStore(defaults: defaults, storageKey: "persist.prog", fileURL: jsonFile)
+        let scanned1 = FolderVideoLibraryService.scanVideos(in: root, folderId: "run1")
+        XCTAssertEqual(scanned1.count, 1)
+        store1.savePosition(for: scanned1[0], positionSeconds: 270, durationSeconds: 1000)
+
+        // 2. Simulate removing folder, clearing UserDefaults cache, restarting store, and re-adding either `番剧` OR child `某部番剧` directly!
+        defaults.removeObject(forKey: "persist.prog")
+        let store2 = VideoPlaybackProgressStore(defaults: defaults, storageKey: "persist.prog", fileURL: jsonFile)
+        let rescannedRoot = FolderVideoLibraryService.scanVideos(in: root, folderId: "run2")
+        let rescannedChild = FolderVideoLibraryService.scanVideos(in: sub, folderId: "run3")
+
+        XCTAssertEqual(store2.position(for: rescannedRoot[0])?.percentWatched, 27)
+        XCTAssertEqual(store2.position(for: rescannedChild[0])?.percentWatched, 27)
+        XCTAssertEqual(store2.position(for: rescannedChild[0])?.shortProgressLabel, "已看 27%")
     }
 
     func testVideoTranscoderPreviewCacheSizeAndClear() throws {

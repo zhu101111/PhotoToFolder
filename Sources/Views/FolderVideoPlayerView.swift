@@ -21,7 +21,7 @@ struct FolderVideoPlayerView: View {
                 libraryContent
             }
         }
-        .navigationTitle("本地视频播放器")
+        .navigationTitle(viewModel.selectedFolderId == nil ? "本地视频播放器" : viewModel.currentDirectoryTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -62,10 +62,6 @@ struct FolderVideoPlayerView: View {
                             }
                         }
 
-                        Toggle(isOn: $viewModel.includeSubfolders) {
-                            Label("包含子文件夹", systemImage: "square.stack.3d.up")
-                        }
-
                         Divider()
 
                         Button {
@@ -99,11 +95,6 @@ struct FolderVideoPlayerView: View {
         .onAppear {
             viewModel.restoreIfNeeded()
         }
-        .onChange(of: viewModel.includeSubfolders) { _ in
-            if !viewModel.folders.isEmpty {
-                viewModel.rescanLibrary(showIndicator: true)
-            }
-        }
         .onChange(of: scenePhase) { phase in
             if phase == .active, !viewModel.folders.isEmpty, viewModel.activePlaybackSession == nil {
                 viewModel.rescanLibrary(showIndicator: false)
@@ -115,7 +106,7 @@ struct FolderVideoPlayerView: View {
                 viewModel.clearLibrary()
             }
         } message: {
-            Text("仅从播放器列表中移除已添加的文件夹，不会删除「文件」App 或 U 盘中的原视频文件，历史播放进度也会为您保留。")
+            Text("仅从播放器列表中移除已添加的文件夹，不会删除「文件」App 或 U 盘中的原视频文件，历史播放进度也会永久保留。")
         }
         .sheet(isPresented: $showFolderPicker) {
             FolderPicker { url in
@@ -130,7 +121,13 @@ struct FolderVideoPlayerView: View {
         .sheet(isPresented: $showFolderManagerSheet) {
             FolderLibraryManagerSheet(
                 folders: viewModel.folders,
-                selectedFolderId: $viewModel.selectedFolderId,
+                selectedFolderId: viewModel.selectedFolderId,
+                onSelectRoot: {
+                    viewModel.enterRootLibrary()
+                },
+                onSelectFolder: { folderId in
+                    viewModel.enterFolder(folderId)
+                },
                 onAddFolder: {
                     showFolderManagerSheet = false
                     showFolderPicker = true
@@ -179,7 +176,7 @@ struct FolderVideoPlayerView: View {
                     Text("本地媒体库 · 视频播放器")
                         .font(.title3.weight(.bold))
 
-                    Text("无需导入苹果相册，可同时添加「文件」App、iCloud 或外接 U 盘里的多个视频文件夹，自动扫描全部视频（MP4 / MOV / MKV / AVI / WebM / FLV / TS 等），保留每次观看进度并随时继续观看。")
+                    Text("无需导入苹果相册，可添加「文件」App、iCloud 或外接 U 盘中的多个文件夹，逐级展开多级目录清晰浏览，支持横屏真全屏播放、倍速连播并永久保留每部视频的观看进度。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -227,7 +224,7 @@ struct FolderVideoPlayerView: View {
 
     private var libraryContent: some View {
         VStack(spacing: 0) {
-            headerBar
+            navigationHeaderBar
 
             if viewModel.isScanning && viewModel.videos.isEmpty {
                 VStack(spacing: 12) {
@@ -239,174 +236,50 @@ struct FolderVideoPlayerView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(.systemGroupedBackground))
-            } else if viewModel.filteredVideos.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "film.stack")
-                        .font(.system(size: 40))
-                        .foregroundStyle(.secondary)
-                    Text(viewModel.scopedVideos.isEmpty ? "当前文件夹下未找到视频文件" : "没有符合筛选条件的视频")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 10) {
-                        Button("添加文件夹") {
-                            AppHaptics.lightTap()
-                            showFolderPicker = true
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.blue)
-
-                        if !viewModel.includeSubfolders {
-                            Button("包含子文件夹") {
-                                viewModel.includeSubfolders = true
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(.systemGroupedBackground))
+            } else if viewModel.isSearching {
+                searchResultsContent
+            } else if viewModel.selectedFolderId == nil {
+                rootFoldersContent
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        if viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                           let hero = continueWatchingHeroItem {
-                            ContinueWatchingBanner(
-                                item: hero.item,
-                                progressRecord: hero.record,
-                                onPlay: {
-                                    AppHaptics.mediumAction()
-                                    viewModel.playVideo(hero.item)
-                                }
-                            )
-                        }
-
-                        HStack {
-                            Text("全部视频（\(viewModel.filteredVideos.count)）")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-
-                            Spacer()
-
-                            Menu {
-                                ForEach(VideoLibrarySortMode.allCases) { mode in
-                                    Button {
-                                        AppHaptics.selection()
-                                        viewModel.sortMode = mode
-                                    } label: {
-                                        HStack {
-                                            Text(mode.displayName)
-                                            if viewModel.sortMode == mode {
-                                                Image(systemName: "checkmark")
-                                            }
-                                        }
-                                    }
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "arrow.up.arrow.down")
-                                        .font(.caption2)
-                                    Text(viewModel.sortMode.displayName)
-                                        .font(.caption.weight(.medium))
-                                }
-                                .foregroundStyle(.blue)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Color.blue.opacity(0.12), in: Capsule())
-                            }
-
-                            Picker("视图", selection: $viewModel.layoutMode) {
-                                Image(systemName: "square.grid.2x2").tag(VideoLibraryLayoutMode.grid)
-                                Image(systemName: "list.bullet").tag(VideoLibraryLayoutMode.list)
-                            }
-                            .pickerStyle(.segmented)
-                            .frame(width: 88)
-                        }
-
-                        if viewModel.layoutMode == .grid {
-                            LazyVGrid(columns: gridColumns, spacing: 12) {
-                                ForEach(viewModel.filteredVideos) { item in
-                                    Button {
-                                        AppHaptics.mediumAction()
-                                        viewModel.playVideo(item)
-                                    } label: {
-                                        FolderVideoGridCard(
-                                            item: item,
-                                            savedProgress: viewModel.savedProgress(for: item)
-                                        )
-                                    }
-                                    .buttonStyle(SubtlePressButtonStyle())
-                                    .contextMenu {
-                                        videoContextMenu(for: item)
-                                    }
-                                }
-                            }
-                        } else {
-                            LazyVStack(spacing: 8) {
-                                ForEach(viewModel.filteredVideos) { item in
-                                    Button {
-                                        AppHaptics.mediumAction()
-                                        viewModel.playVideo(item)
-                                    } label: {
-                                        FolderVideoListRow(
-                                            item: item,
-                                            savedProgress: viewModel.savedProgress(for: item)
-                                        )
-                                    }
-                                    .buttonStyle(SubtleRowButtonStyle())
-                                    .contextMenu {
-                                        videoContextMenu(for: item)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .padding(14)
-                }
-                .background(Color(.systemGroupedBackground))
-                .refreshable {
-                    viewModel.rescanLibrary(showIndicator: true)
-                }
+                directoryLevelContent
             }
         }
-        .searchable(text: $viewModel.searchText, prompt: "搜索视频文件名或文件夹")
+        .searchable(text: $viewModel.searchText, prompt: "搜索当前目录下视频或文件夹")
     }
 
-    private var continueWatchingHeroItem: (item: FolderVideoItem, record: VideoPlaybackPositionRecord?)? {
-        if let entry = viewModel.continueWatchingEntry {
-            return (entry.item, entry.record)
-        }
-        if let first = viewModel.filteredVideos.first {
-            return (first, nil)
-        }
-        return nil
-    }
+    // MARK: - Top Navigation & Breadcrumb Bar
 
-    @ViewBuilder
-    private func videoContextMenu(for item: FolderVideoItem) -> some View {
-        Button {
-            viewModel.playVideo(item)
-        } label: {
-            Label("播放", systemImage: "play.fill")
-        }
-        if viewModel.savedProgress(for: item) != nil {
-            Button(role: .destructive) {
-                viewModel.clearProgress(for: item)
-            } label: {
-                Label("清除此视频播放进度", systemImage: "arrow.counterclockwise")
-            }
-        }
-    }
-
-    private var headerBar: some View {
+    private var navigationHeaderBar: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
-                AppIconBadge(systemName: "folder.fill", tint: .blue, size: 32, iconSize: 14)
+                if viewModel.selectedFolderId != nil {
+                    Button {
+                        AppHaptics.lightTap()
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            viewModel.navigateUp()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                                .font(.caption.weight(.bold))
+                            Text("上一级")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(.blue)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.blue.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    AppIconBadge(systemName: "folder.fill", tint: .blue, size: 30, iconSize: 13)
+                }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(viewModel.selectedFolderEntry?.folderName ?? "全部视频库")
+                    Text(viewModel.selectedFolderId == nil ? "媒体库根目录" : viewModel.currentDirectoryTitle)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
-                    Text("\(viewModel.filteredVideos.count) 个视频 · \(viewModel.formattedTotalBytes) · \(viewModel.folders.count) 个文件夹")
+                    Text("\(viewModel.scopedSubtreeVideos.count) 个视频 · \(viewModel.formattedTotalBytesInScope)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -417,7 +290,7 @@ struct FolderVideoPlayerView: View {
                     AppHaptics.lightTap()
                     showFolderManagerSheet = true
                 } label: {
-                    Label("按文件夹", systemImage: "folder")
+                    Label("管理", systemImage: "folder")
                         .font(.caption.weight(.semibold))
                 }
                 .buttonStyle(.bordered)
@@ -436,47 +309,49 @@ struct FolderVideoPlayerView: View {
                 .tint(.blue)
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    FilterChip(
-                        title: "全部文件夹 (\(viewModel.videos.count))",
-                        isSelected: viewModel.selectedFolderId == nil
-                    ) {
-                        viewModel.selectedFolderId = nil
-                        viewModel.selectedSubfolder = nil
-                    }
-
-                    ForEach(viewModel.folders) { folder in
-                        FilterChip(
-                            title: "\(folder.folderName) (\(folder.videoCount))",
-                            isSelected: viewModel.selectedFolderId == folder.id
-                        ) {
-                            viewModel.selectedFolderId = (viewModel.selectedFolderId == folder.id) ? nil : folder.id
-                            viewModel.selectedSubfolder = nil
-                        }
-                    }
-                }
-            }
-
-            if viewModel.availableSubfolders.count >= 2 {
+            if viewModel.selectedFolderId != nil {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        FilterChip(
-                            title: "全部子目录",
-                            isSelected: viewModel.selectedSubfolder == nil,
-                            tint: .indigo
-                        ) {
-                            viewModel.selectedSubfolder = nil
-                        }
-
-                        ForEach(viewModel.availableSubfolders, id: \.self) { sub in
-                            FilterChip(
-                                title: sub,
-                                isSelected: viewModel.selectedSubfolder == sub,
-                                tint: .indigo
-                            ) {
-                                viewModel.selectedSubfolder = (viewModel.selectedSubfolder == sub) ? nil : sub
+                    HStack(spacing: 5) {
+                        Button {
+                            AppHaptics.selection()
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                viewModel.enterRootLibrary()
                             }
+                        } label: {
+                            Label("媒体库", systemImage: "tray.full.fill")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Color(.tertiarySystemFill), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+
+                        ForEach(Array(viewModel.breadcrumbs.enumerated()), id: \.element.id) { idx, crumb in
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+
+                            let isCurrent = (idx == viewModel.breadcrumbs.count - 1)
+                            Button {
+                                if !isCurrent {
+                                    AppHaptics.selection()
+                                    withAnimation(.easeInOut(duration: 0.16)) {
+                                        viewModel.navigateToBreadcrumb(subpath: crumb.subpath)
+                                    }
+                                }
+                            } label: {
+                                Text(crumb.title)
+                                    .font(.caption.weight(isCurrent ? .semibold : .medium))
+                                    .foregroundStyle(isCurrent ? .white : .primary)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        isCurrent ? Color.blue : Color(.tertiarySystemFill),
+                                        in: Capsule()
+                                    )
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -486,15 +361,346 @@ struct FolderVideoPlayerView: View {
         .padding(.vertical, 10)
         .background(Color(.secondarySystemGroupedBackground))
     }
+
+    // MARK: - Root Library Level (Added Folders)
+
+    private var rootFoldersContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let entry = viewModel.continueWatchingEntry {
+                    ContinueWatchingBanner(
+                        item: entry.item,
+                        progressRecord: entry.record,
+                        onPlay: {
+                            AppHaptics.mediumAction()
+                            viewModel.playVideo(entry.item)
+                        }
+                    )
+                }
+
+                HStack {
+                    Text("已添加文件夹（\(viewModel.folders.count)）")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        AppHaptics.lightTap()
+                        showFolderPicker = true
+                    } label: {
+                        Label("添加文件夹", systemImage: "plus")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .tint(.blue)
+                }
+
+                LazyVStack(spacing: 10) {
+                    ForEach(viewModel.folders) { folder in
+                        let watched = viewModel.watchedCountInFolder(folder.id)
+                        Button {
+                            AppHaptics.lightTap()
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                viewModel.enterFolder(folder.id)
+                            }
+                        } label: {
+                            DirectoryCardRow(
+                                title: folder.folderName,
+                                videoCount: folder.videoCount,
+                                subfolderCount: folder.subfolderCount,
+                                formattedSize: folder.formattedSize,
+                                watchedCount: watched
+                            )
+                        }
+                        .buttonStyle(SubtleRowButtonStyle())
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                viewModel.removeFolder(folder)
+                            } label: {
+                                Label("从媒体库移除此文件夹", systemImage: "trash")
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(14)
+        }
+        .background(Color(.systemGroupedBackground))
+        .refreshable {
+            viewModel.rescanLibrary(showIndicator: true)
+        }
+    }
+
+    // MARK: - Single Directory Level (Subfolders + Direct Videos ONLY)
+
+    private var directoryLevelContent: some View {
+        let listing = viewModel.currentLevelListing
+        return Group {
+            if listing.subdirectories.isEmpty && listing.directVideos.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "folder.badge.questionmark")
+                        .font(.system(size: 40))
+                        .foregroundStyle(.secondary)
+                    Text("此目录下没有视频或子文件夹")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Button("返回上一级") {
+                        viewModel.navigateUp()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.blue)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(.systemGroupedBackground))
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let entry = viewModel.continueWatchingEntry {
+                            ContinueWatchingBanner(
+                                item: entry.item,
+                                progressRecord: entry.record,
+                                onPlay: {
+                                    AppHaptics.mediumAction()
+                                    viewModel.playVideo(entry.item)
+                                }
+                            )
+                        }
+
+                        if !listing.subdirectories.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("文件夹（\(listing.subdirectories.count)）")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+
+                                LazyVStack(spacing: 8) {
+                                    ForEach(listing.subdirectories) { node in
+                                        Button {
+                                            AppHaptics.lightTap()
+                                            withAnimation(.easeInOut(duration: 0.16)) {
+                                                viewModel.enterSubdirectory(node)
+                                            }
+                                        } label: {
+                                            DirectoryCardRow(
+                                                title: node.name,
+                                                videoCount: node.videoCount,
+                                                subfolderCount: node.directSubfolderCount,
+                                                formattedSize: node.formattedSize,
+                                                watchedCount: node.watchedCount
+                                            )
+                                        }
+                                        .buttonStyle(SubtleRowButtonStyle())
+                                    }
+                                }
+                            }
+                        }
+
+                        if !listing.directVideos.isEmpty {
+                            VStack(alignment: .leading, spacing: 10) {
+                                videoListControlsHeader(title: "视频（\(listing.directVideos.count)）")
+                                videoCollectionView(items: listing.directVideos, showSubfolderPath: false)
+                            }
+                        }
+                    }
+                    .padding(14)
+                }
+                .background(Color(.systemGroupedBackground))
+                .refreshable {
+                    viewModel.rescanLibrary(showIndicator: true)
+                }
+            }
+        }
+    }
+
+    // MARK: - Search Results Content
+
+    private var searchResultsContent: some View {
+        let results = viewModel.searchResults
+        return Group {
+            if results.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 36))
+                        .foregroundStyle(.secondary)
+                    Text("没有匹配的视频")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(.systemGroupedBackground))
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        videoListControlsHeader(title: "搜索结果（\(results.count)）")
+                        videoCollectionView(items: results, showSubfolderPath: true)
+                    }
+                    .padding(14)
+                }
+                .background(Color(.systemGroupedBackground))
+            }
+        }
+    }
+
+    private func videoListControlsHeader(title: String) -> some View {
+        HStack {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            Spacer()
+
+            Menu {
+                ForEach(VideoLibrarySortMode.allCases) { mode in
+                    Button {
+                        AppHaptics.selection()
+                        viewModel.sortMode = mode
+                    } label: {
+                        HStack {
+                            Text(mode.displayName)
+                            if viewModel.sortMode == mode {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.caption2)
+                    Text(viewModel.sortMode.displayName)
+                        .font(.caption.weight(.medium))
+                }
+                .foregroundStyle(.blue)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.blue.opacity(0.12), in: Capsule())
+            }
+
+            Picker("视图", selection: $viewModel.layoutMode) {
+                Image(systemName: "square.grid.2x2").tag(VideoLibraryLayoutMode.grid)
+                Image(systemName: "list.bullet").tag(VideoLibraryLayoutMode.list)
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 88)
+        }
+    }
+
+    @ViewBuilder
+    private func videoCollectionView(items: [FolderVideoItem], showSubfolderPath: Bool) -> some View {
+        if viewModel.layoutMode == .grid {
+            LazyVGrid(columns: gridColumns, spacing: 12) {
+                ForEach(items) { item in
+                    Button {
+                        AppHaptics.mediumAction()
+                        viewModel.playVideo(item)
+                    } label: {
+                        FolderVideoGridCard(
+                            item: item,
+                            savedProgress: viewModel.savedProgress(for: item),
+                            showSubfolderPath: showSubfolderPath
+                        )
+                    }
+                    .buttonStyle(SubtlePressButtonStyle())
+                    .contextMenu {
+                        videoContextMenu(for: item)
+                    }
+                }
+            }
+        } else {
+            LazyVStack(spacing: 8) {
+                ForEach(items) { item in
+                    Button {
+                        AppHaptics.mediumAction()
+                        viewModel.playVideo(item)
+                    } label: {
+                        FolderVideoListRow(
+                            item: item,
+                            savedProgress: viewModel.savedProgress(for: item),
+                            showSubfolderPath: showSubfolderPath
+                        )
+                    }
+                    .buttonStyle(SubtleRowButtonStyle())
+                    .contextMenu {
+                        videoContextMenu(for: item)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func videoContextMenu(for item: FolderVideoItem) -> some View {
+        Button {
+            viewModel.playVideo(item)
+        } label: {
+            Label("播放", systemImage: "play.fill")
+        }
+        if viewModel.savedProgress(for: item) != nil {
+            Button(role: .destructive) {
+                viewModel.clearProgress(for: item)
+            } label: {
+                Label("清除此视频播放进度", systemImage: "arrow.counterclockwise")
+            }
+        }
+    }
+}
+
+private struct DirectoryCardRow: View {
+    let title: String
+    let videoCount: Int
+    let subfolderCount: Int
+    let formattedSize: String
+    let watchedCount: Int
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AppIconBadge(systemName: "folder.fill", tint: .blue, size: 40, iconSize: 18)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                HStack(spacing: 6) {
+                    if subfolderCount > 0 {
+                        Text("\(subfolderCount) 个子目录")
+                        Text("·")
+                    }
+                    Text("\(videoCount) 个视频")
+                        .monospacedDigit()
+                    Text("·")
+                    Text(formattedSize)
+                        .monospacedDigit()
+                    if watchedCount > 0 {
+                        Text("·")
+                        Text(watchedCount >= videoCount && videoCount > 0 ? "已全部观看" : "已看 \(watchedCount)/\(videoCount)")
+                            .foregroundStyle(watchedCount >= videoCount ? Color.green : Color.teal)
+                            .fontWeight(.semibold)
+                            .monospacedDigit()
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
 }
 
 private struct ContinueWatchingBanner: View {
     let item: FolderVideoItem
-    let progressRecord: VideoPlaybackPositionRecord?
+    let progressRecord: VideoPlaybackPositionRecord
     let onPlay: () -> Void
 
     @State private var thumbnail: UIImage?
-    @State private var duration: TimeInterval?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -520,20 +726,18 @@ private struct ContinueWatchingBanner: View {
                 .frame(width: 96, height: 60)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(alignment: .bottom) {
-                    if let progressRecord {
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Rectangle().fill(Color.white.opacity(0.28))
-                                Rectangle()
-                                    .fill(progressRecord.isCompleted ? Color.green : Color.teal)
-                                    .frame(width: geo.size.width * progressRecord.progressFraction)
-                            }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Rectangle().fill(Color.white.opacity(0.28))
+                            Rectangle()
+                                .fill(progressRecord.isCompleted ? Color.green : Color.teal)
+                                .frame(width: geo.size.width * progressRecord.progressFraction)
                         }
-                        .frame(height: 3)
-                        .clipShape(Capsule())
-                        .padding(.horizontal, 4)
-                        .padding(.bottom, 3)
                     }
+                    .frame(height: 3)
+                    .clipShape(Capsule())
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 3)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -542,34 +746,27 @@ private struct ContinueWatchingBanner: View {
                         .foregroundStyle(.primary)
                         .lineLimit(2)
 
-                    if let progressRecord {
-                        let posStr = FolderVideoLibraryService.formatDuration(progressRecord.positionSeconds)
-                        let durStr = FolderVideoLibraryService.formatDuration(progressRecord.durationSeconds)
-                        HStack(spacing: 6) {
-                            Text(progressRecord.shortProgressLabel)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(progressRecord.isCompleted ? Color.green : Color.teal)
-                            Text("·")
-                            Text(progressRecord.isCompleted ? durStr : "\(posStr) / \(durStr)")
-                                .monospacedDigit()
-                            Text("·")
-                            Text(item.formattedSize)
-                                .monospacedDigit()
-                        }
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    } else {
-                        let durStr = duration.map { FolderVideoLibraryService.formatDuration($0) } ?? "--:--"
-                        Text("0:00 / \(durStr) · \(item.formattedSize)")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                    let posStr = FolderVideoLibraryService.formatDuration(progressRecord.positionSeconds)
+                    let durStr = FolderVideoLibraryService.formatDuration(progressRecord.durationSeconds)
+                    HStack(spacing: 5) {
+                        Text(progressRecord.shortProgressLabel)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(progressRecord.isCompleted ? Color.green : Color.teal)
+                        Text("·")
+                        Text(progressRecord.isCompleted ? durStr : "\(posStr) / \(durStr)")
+                            .monospacedDigit()
+                        Text("·")
+                        Text(item.immediateParentFolderName)
+                            .lineLimit(1)
                     }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 }
 
                 Spacer(minLength: 4)
 
                 Button(action: onPlay) {
-                    Text(progressRecord == nil ? "开始播放" : (progressRecord?.isCompleted == true ? "重新播放" : "继续播放"))
+                    Text(progressRecord.isCompleted ? "重播" : "继续")
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
@@ -586,14 +783,15 @@ private struct ContinueWatchingBanner: View {
                 maxPixelSize: 280
             )
             thumbnail = meta.thumbnail
-            duration = meta.duration
         }
     }
 }
 
 private struct FolderLibraryManagerSheet: View {
     let folders: [VideoLibraryFolderEntry]
-    @Binding var selectedFolderId: String?
+    let selectedFolderId: String?
+    let onSelectRoot: () -> Void
+    let onSelectFolder: (String) -> Void
     let onAddFolder: () -> Void
     let onRemoveFolder: (VideoLibraryFolderEntry) -> Void
     let onClearAll: () -> Void
@@ -606,11 +804,11 @@ private struct FolderLibraryManagerSheet: View {
                 Section {
                     Button {
                         AppHaptics.lightTap()
-                        selectedFolderId = nil
+                        onSelectRoot()
                         dismiss()
                     } label: {
                         HStack {
-                            Label("全部文件夹", systemImage: "tray.full.fill")
+                            Label("媒体库根目录（全部文件夹）", systemImage: "tray.full.fill")
                                 .foregroundStyle(.primary)
                             Spacer()
                             if selectedFolderId == nil {
@@ -623,7 +821,7 @@ private struct FolderLibraryManagerSheet: View {
                     ForEach(folders) { folder in
                         Button {
                             AppHaptics.lightTap()
-                            selectedFolderId = folder.id
+                            onSelectFolder(folder.id)
                             dismiss()
                         } label: {
                             HStack(spacing: 12) {
@@ -655,7 +853,7 @@ private struct FolderLibraryManagerSheet: View {
                 } header: {
                     Text("媒体库文件夹（\(folders.count)）")
                 } footer: {
-                    Text("左滑可移除单个文件夹；移除文件夹不会删除原文件，历史观看进度也会保留。")
+                    Text("左滑可移除单个文件夹；移除或重新添加文件夹不会删除原文件，历史观看进度将持久保留。")
                 }
 
                 Section {
@@ -687,34 +885,10 @@ private struct FolderLibraryManagerSheet: View {
     }
 }
 
-private struct FilterChip: View {
-    let title: String
-    let isSelected: Bool
-    var tint: Color = .blue
-    let onTap: () -> Void
-
-    var body: some View {
-        Button {
-            AppHaptics.selection()
-            onTap()
-        } label: {
-            Text(title)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(isSelected ? .white : .primary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    isSelected ? tint : Color(.tertiarySystemFill),
-                    in: Capsule()
-                )
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 private struct FolderVideoGridCard: View {
     let item: FolderVideoItem
     let savedProgress: VideoPlaybackPositionRecord?
+    let showSubfolderPath: Bool
 
     @State private var thumbnail: UIImage?
     @State private var duration: TimeInterval?
@@ -783,6 +957,13 @@ private struct FolderVideoGridCard: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
 
+                if showSubfolderPath, let sub = item.subfolderName {
+                    Text(sub)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
                 HStack(spacing: 4) {
                     Text(item.fileExtensionBadge)
                         .font(.system(size: 9, weight: .bold).monospaced())
@@ -821,6 +1002,7 @@ private struct FolderVideoGridCard: View {
 private struct FolderVideoListRow: View {
     let item: FolderVideoItem
     let savedProgress: VideoPlaybackPositionRecord?
+    let showSubfolderPath: Bool
 
     @State private var thumbnail: UIImage?
     @State private var duration: TimeInterval?
@@ -864,7 +1046,7 @@ private struct FolderVideoListRow: View {
                     Text(item.fileExtensionBadge)
                         .font(.caption2.weight(.bold).monospaced())
                         .foregroundStyle(item.isExtendedFormat ? Color.indigo : Color.secondary)
-                    if let sub = item.subfolderName {
+                    if showSubfolderPath, let sub = item.subfolderName {
                         Text(sub)
                             .lineLimit(1)
                     }
