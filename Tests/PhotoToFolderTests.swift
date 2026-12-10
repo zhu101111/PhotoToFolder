@@ -3551,6 +3551,25 @@ final class PhotoToFolderTests: XCTestCase {
             FolderVideoSwipeDecision.evaluate(translationY: -25, velocityY: -120, hasPrevious: true, hasNext: true),
             .stay
         )
+
+        // Visual offset tracks smoothly when sibling exists, and rubber-bands at boundaries
+        XCTAssertLessThan(
+            FolderVideoSwipeDecision.visualOffset(for: -100, hasPrevious: true, hasNext: true),
+            -80
+        )
+        XCTAssertGreaterThan(
+            FolderVideoSwipeDecision.visualOffset(for: -100, hasPrevious: true, hasNext: false),
+            -30
+        )
+
+        // Discrete hint states avoid per-frame SwiftUI churn
+        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: -8, hasPrevious: true, hasNext: true), .idle)
+        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: -35, hasPrevious: true, hasNext: true), .pullingNext)
+        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: -85, hasPrevious: true, hasNext: true), .readyNext)
+        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: -85, hasPrevious: true, hasNext: false), .atLastEdge)
+        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: 35, hasPrevious: true, hasNext: true), .pullingPrevious)
+        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: 85, hasPrevious: true, hasNext: true), .readyPrevious)
+        XCTAssertEqual(FolderVideoSwipeDecision.hintState(for: 85, hasPrevious: false, hasNext: true), .atFirstEdge)
     }
 
     func testVideoTranscoderPreviewCacheSizeAndClear() throws {

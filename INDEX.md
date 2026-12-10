@@ -8,7 +8,7 @@ v3.7.2 将工具箱按「视频」和「照片与实况」分组，统一入口�
 
 ## 源码与构建入口
 
-- 工程配置：`project.yml`（XcodeGen 配置，当前版本 `3.7.3` / Build `38`，桌面显示名「媒体魔盒」，集成 Swift Package `jaywcjlove/ffmpeg-kit` `v1.7.0`，含全新磨砂玻璃立体风 1024×1024 `AppIcon.png`）
+- 工程配置：`project.yml`（XcodeGen 配置，当前版本 `3.7.4` / Build `39`，桌面显示名「媒体魔盒」，集成 Swift Package `jaywcjlove/ffmpeg-kit` `v1.7.0`，含全新磨砂玻璃立体风 1024×1024 `AppIcon.png`）
 - 云编译工作流：`.github/workflows/build-ipa.yml`（GitHub Actions `macos-15` 跑 94 项单测、强制校验 `Info.plist` 显示名与内嵌框架 `@rpath` 依赖并产出 `PhotoToFolder-unsigned.ipa`）
 - 应用入口：`Sources/PhotoToFolderApp.swift`、`Sources/Info.plist`
 - 数据与索引：`Sources/Models/AlbumItem.swift`、`Sources/Models/ExportModels.swift`、`Sources/Models/SyncManifest.swift`（正向主索引 + `.bak` + 逐文件 `.jsonl` WAL）、`Sources/Models/ImportModels.swift`（导入目标双模式、目录布局、同名冲突策略与逐项增量状态）、`Sources/Models/ImportSyncManifest.swift`（反向导入沙盒去重索引 + 文件名/大小抗漂移查重）、`Sources/Models/DownloadModels.swift`（直链/实况下载队列与选项）、`Sources/Models/BrowserMediaModels.swift`（内置浏览器平台与嗅探媒体模型）、`Sources/Models/VideoPlayerModels.swift`（本地文件夹视频播放器条目、排序/布局与断点续播记录）
