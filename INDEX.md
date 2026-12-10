@@ -4,9 +4,11 @@
 
 iOS 16+ 原生 SwiftUI 全能离线媒体管家（v3.0，桌面名「媒体魔盒」，保留原 Bundle ID 无缝覆盖升级）：采用底部 4 标签布局（**相册导出 · 文件夹同步 · 链接快下 · 工具箱**），提供苹果相册与「文件」App 双向无损互转、**U 盘/文件夹智能增量同步与原地归位整理**、**X/抖音/小红书持久化登录嗅探与一键实况/无水印快下**、以及独立 **「工具箱」（含独立 FFmpeg 视频格式转换器与相册逐字节 SHA-256 完全重复照片清理）**。
 
+v3.7.2 将工具箱按「视频」和「照片与实况」分组，统一入口排版并精简说明。
+
 ## 源码与构建入口
 
-- 工程配置：`project.yml`（XcodeGen 配置，当前版本 `3.7.1` / Build `36`，桌面显示名「媒体魔盒」，集成 Swift Package `jaywcjlove/ffmpeg-kit` `v1.7.0`，含全新磨砂玻璃立体风 1024×1024 `AppIcon.png`）
+- 工程配置：`project.yml`（XcodeGen 配置，当前版本 `3.7.2` / Build `37`，桌面显示名「媒体魔盒」，集成 Swift Package `jaywcjlove/ffmpeg-kit` `v1.7.0`，含全新磨砂玻璃立体风 1024×1024 `AppIcon.png`）
 - 云编译工作流：`.github/workflows/build-ipa.yml`（GitHub Actions `macos-15` 跑 93 项单测、强制校验 `Info.plist` 显示名与内嵌框架 `@rpath` 依赖并产出 `PhotoToFolder-unsigned.ipa`）
 - 应用入口：`Sources/PhotoToFolderApp.swift`、`Sources/Info.plist`
 - 数据与索引：`Sources/Models/AlbumItem.swift`、`Sources/Models/ExportModels.swift`、`Sources/Models/SyncManifest.swift`（正向主索引 + `.bak` + 逐文件 `.jsonl` WAL）、`Sources/Models/ImportModels.swift`（导入目标双模式、目录布局、同名冲突策略与逐项增量状态）、`Sources/Models/ImportSyncManifest.swift`（反向导入沙盒去重索引 + 文件名/大小抗漂移查重）、`Sources/Models/DownloadModels.swift`（直链/实况下载队列与选项）、`Sources/Models/BrowserMediaModels.swift`（内置浏览器平台与嗅探媒体模型）、`Sources/Models/VideoPlayerModels.swift`（本地文件夹视频播放器条目、排序/布局与断点续播记录）
