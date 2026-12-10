@@ -3484,6 +3484,43 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertEqual(store2.position(for: rescannedChild[0])?.shortProgressLabel, "已看 27%")
     }
 
+    func testFolderVideoLibrarySortsChineseEpisodeAndSeasonNumeralsNaturally() throws {
+        XCTAssertEqual(FolderVideoLibraryService.parseChineseNumber("一"), 1)
+        XCTAssertEqual(FolderVideoLibraryService.parseChineseNumber("二"), 2)
+        XCTAssertEqual(FolderVideoLibraryService.parseChineseNumber("十"), 10)
+        XCTAssertEqual(FolderVideoLibraryService.parseChineseNumber("十一"), 11)
+        XCTAssertEqual(FolderVideoLibraryService.parseChineseNumber("二十四"), 24)
+        XCTAssertEqual(FolderVideoLibraryService.parseChineseNumber("一百零五"), 105)
+
+        let shuffledEpisodes = [
+            "第二集.mp4",
+            "第十集.mp4",
+            "第一集.mp4",
+            "第十一集.mp4",
+            "第四集.mp4",
+            "第三集.mp4",
+            "第二十集.mp4"
+        ]
+        let sortedEpisodes = shuffledEpisodes.sorted {
+            FolderVideoLibraryService.compareNaturalWithChineseNumerals($0, $1)
+        }
+        XCTAssertEqual(sortedEpisodes, [
+            "第一集.mp4",
+            "第二集.mp4",
+            "第三集.mp4",
+            "第四集.mp4",
+            "第十集.mp4",
+            "第十一集.mp4",
+            "第二十集.mp4"
+        ])
+
+        let shuffledParts = ["番剧（下）.mp4", "番剧（上）.mp4", "番剧（中）.mp4"]
+        let sortedParts = shuffledParts.sorted {
+            FolderVideoLibraryService.compareNaturalWithChineseNumerals($0, $1)
+        }
+        XCTAssertEqual(sortedParts, ["番剧（上）.mp4", "番剧（中）.mp4", "番剧（下）.mp4"])
+    }
+
     func testVideoTranscoderPreviewCacheSizeAndClear() throws {
         VideoTranscoderService.clearPreviewCache()
         XCTAssertEqual(VideoTranscoderService.previewCacheSizeBytes(), 0)

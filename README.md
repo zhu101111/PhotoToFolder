@@ -89,7 +89,7 @@
 
 ## 云编译 `.ipa` 与安装
 
-项目已配置 GitHub Actions 工作流（`.github/workflows/build-ipa.yml`），推送至 `main` 后会在 `macos-15` Runner 自动跑 92 项单元测试（含多级目录逐级钻取/同目录选集/删加文件夹进度保留与转码缓存清理测试、跨标签后台长时间运行保活与升级迁移、新版通知摘要、多任务动态排队/并发调度、虚假/钓鱼视频链接检测、双源+队列重复下载提醒、实况工坊、外链视频多模式提取/魔数嗅探、重复照片分组策略与真实 FFmpeg 换壳/强制重编/实时进度/缩略图测试）、校验 `Info.plist`（`媒体魔盒`）与内嵌框架依赖并生成 `PhotoToFolder-unsigned.ipa`。下载后可通过 Sideloadly / AltStore / SideStore / TrollStore 侧载安装到 iPhone。
+项目已配置 GitHub Actions 工作流（`.github/workflows/build-ipa.yml`），推送至 `main` 后会在 `macos-15` Runner 自动跑 93 项单元测试（含中文剧集自然排序/多级目录逐级钻取/同目录选集/删加文件夹进度保留与转码缓存清理测试、跨标签后台长时间运行保活与升级迁移、新版通知摘要、多任务动态排队/并发调度、虚假/钓鱼视频链接检测、双源+队列重复下载提醒、实况工坊、外链视频多模式提取/魔数嗅探、重复照片分组策略与真实 FFmpeg 换壳/强制重编/实时进度/缩略图测试）、校验 `Info.plist`（`媒体魔盒`）与内嵌框架依赖并生成 `PhotoToFolder-unsigned.ipa`。下载后可通过 Sideloadly / AltStore / SideStore / TrollStore 侧载安装到 iPhone。
 
 ## 使用协议与免责声明
 

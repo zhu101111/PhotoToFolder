@@ -126,7 +126,7 @@ enum FolderVideoLibraryService {
         }
 
         let subdirectories: [VideoDirectoryNode] = childBuckets.keys
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            .sorted { compareNaturalWithChineseNumerals($0, $1) }
             .map { childName in
                 let bucket = childBuckets[childName] ?? []
                 let childSubpath = normalizedCurrent.isEmpty ? childName : "\(normalizedCurrent)/\(childName)"
@@ -182,19 +182,19 @@ enum FolderVideoLibraryService {
         items.sorted { lhs, rhs in
             switch mode {
             case .nameAscending:
-                return lhs.relativePath.localizedStandardCompare(rhs.relativePath) == .orderedAscending
+                return compareNaturalWithChineseNumerals(lhs.relativePath, rhs.relativePath)
             case .dateDescending:
                 let lDate = lhs.modificationDate ?? .distantPast
                 let rDate = rhs.modificationDate ?? .distantPast
                 if lDate != rDate {
                     return lDate > rDate
                 }
-                return lhs.relativePath.localizedStandardCompare(rhs.relativePath) == .orderedAscending
+                return compareNaturalWithChineseNumerals(lhs.relativePath, rhs.relativePath)
             case .sizeDescending:
                 if lhs.fileSize != rhs.fileSize {
                     return lhs.fileSize > rhs.fileSize
                 }
-                return lhs.relativePath.localizedStandardCompare(rhs.relativePath) == .orderedAscending
+                return compareNaturalWithChineseNumerals(lhs.relativePath, rhs.relativePath)
             case .recentWatched:
                 let lRecord = VideoPlaybackProgressStore.lookup(for: lhs, in: progressMap)
                 let rRecord = VideoPlaybackProgressStore.lookup(for: rhs, in: progressMap)
@@ -203,9 +203,115 @@ enum FolderVideoLibraryService {
                 if lWatched != rWatched {
                     return lWatched > rWatched
                 }
-                return lhs.relativePath.localizedStandardCompare(rhs.relativePath) == .orderedAscending
+                return compareNaturalWithChineseNumerals(lhs.relativePath, rhs.relativePath)
             }
         }
+    }
+
+    /// Natural comparison that understands Chinese episode/season/chapter numerals (`第一集`, `第二集`, `第十一集`,
+    /// `第一季`, `上/中/下`) in addition to Arabic numbers (`ep1`, `ep2`, `ep10`).
+    static func compareNaturalWithChineseNumerals(_ lhs: String, _ rhs: String) -> Bool {
+        let normL = normalizeChineseNumeralsForSorting(lhs)
+        let normR = normalizeChineseNumeralsForSorting(rhs)
+        let cmp = normL.localizedStandardCompare(normR)
+        if cmp != .orderedSame {
+            return cmp == .orderedAscending
+        }
+        return lhs.localizedStandardCompare(rhs) == .orderedAscending
+    }
+
+    static func normalizeChineseNumeralsForSorting(_ text: String) -> String {
+        var result = text
+
+        // 1. Replace `第<ChineseNumeral>` (e.g. `第一集`, `第十一话`, `第二季`, `第10集` already Arabic)
+        let diPattern = #"第([零〇一二两三四五六七八九十百千]+)"#
+        if let regex = try? NSRegularExpression(pattern: diPattern) {
+            let matches = regex.matches(in: result, range: NSRange(result.startIndex..., in: result))
+            for match in matches.reversed() {
+                guard match.numberOfRanges >= 2,
+                      let numRange = Range(match.range(at: 1), in: result),
+                      let fullRange = Range(match.range(at: 0), in: result),
+                      let value = parseChineseNumber(String(result[numRange])) else {
+                    continue
+                }
+                result.replaceSubrange(fullRange, with: String(format: "第%06d", value))
+            }
+        }
+
+        // 2. Replace `([集话話回季卷章篇])<ChineseNumeral>` or `(<ChineseNumeral>)` / `（<ChineseNumeral>）`
+        let parenPattern = #"([(\[（【])([零〇一二两三四五六七八九十百千]+)([)\]）】])"#
+        if let regex = try? NSRegularExpression(pattern: parenPattern) {
+            let matches = regex.matches(in: result, range: NSRange(result.startIndex..., in: result))
+            for match in matches.reversed() {
+                guard match.numberOfRanges >= 4,
+                      let openRange = Range(match.range(at: 1), in: result),
+                      let numRange = Range(match.range(at: 2), in: result),
+                      let closeRange = Range(match.range(at: 3), in: result),
+                      let fullRange = Range(match.range(at: 0), in: result),
+                      let value = parseChineseNumber(String(result[numRange])) else {
+                    continue
+                }
+                let open = String(result[openRange])
+                let close = String(result[closeRange])
+                result.replaceSubrange(fullRange, with: "\(open)\(String(format: "%06d", value))\(close)")
+            }
+        }
+
+        // 3. Replace part markers `上集/中集/下集` and `（上）/（中）/（下）` so 上 < 中 < 下
+        let partReplacements: [(String, String)] = [
+            ("上集", "000001集"), ("中集", "000002集"), ("下集", "000003集"),
+            ("（上）", "（000001）"), ("（中）", "（000002）"), ("（下）", "（000003）"),
+            ("(上)", "(000001)"), ("(中)", "(000002)"), ("(下)", "(000003)")
+        ]
+        for (src, dst) in partReplacements {
+            result = result.replacingOccurrences(of: src, with: dst)
+        }
+
+        return result
+    }
+
+    static func parseChineseNumber(_ text: String) -> Int? {
+        let digits: [Character: Int] = [
+            "零": 0, "〇": 0,
+            "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+            "五": 5, "六": 6, "七": 7, "八": 8, "九": 9
+        ]
+        let units: [Character: Int] = [
+            "十": 10, "百": 100, "千": 1000
+        ]
+
+        guard !text.isEmpty else { return nil }
+        let chars = Array(text)
+
+        // Pure positional digits without units (e.g. `零一` -> 1, `一二` -> 12)
+        if !chars.contains(where: { units[$0] != nil }) {
+            var value = 0
+            for ch in chars {
+                guard let d = digits[ch] else { return nil }
+                value = value * 10 + d
+            }
+            return value
+        }
+
+        var total = 0
+        var currentDigit: Int? = nil
+
+        for ch in chars {
+            if let d = digits[ch] {
+                currentDigit = d
+            } else if let unit = units[ch] {
+                let factor = currentDigit ?? 1
+                total += factor * unit
+                currentDigit = nil
+            } else {
+                return nil
+            }
+        }
+
+        if let trailing = currentDigit {
+            total += trailing
+        }
+        return total
     }
 
     /// Formats a playback position / duration as `m:ss` or `h:mm:ss`.
