@@ -49,6 +49,48 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertEqual(scan.skippedCount, 2)
     }
 
+    func testFolderDuplicateScanMatchesResizedJPEGCopiesAndRetainsHighResolution() throws {
+        func writePhoto(_ url: URL, size: Int, flip: Bool = false) throws {
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ))
+            context.setFillColor(red: 0.15, green: 0.5, blue: 0.75, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: size, height: size))
+            context.setFillColor(red: 0.9, green: 0.25, blue: 0.1, alpha: 1)
+            context.fill(CGRect(x: flip ? size / 2 : 0, y: 0, width: size / 2, height: size / 2))
+            let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(
+                url as CFURL, UTType.jpeg.identifier as CFString, 1, nil
+            ))
+            CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), [
+                kCGImageDestinationLossyCompressionQuality: size < 100 ? 0.5 : 0.95
+            ] as CFDictionary)
+            XCTAssertTrue(CGImageDestinationFinalize(destination))
+        }
+
+        let high = tempRoot.appendingPathComponent("High.jpg")
+        let low = tempRoot.appendingPathComponent("Thumb.jpg")
+        let different = tempRoot.appendingPathComponent("Different.jpg")
+        try writePhoto(high, size: 320)
+        try writePhoto(low, size: 64)
+        try writePhoto(different, size: 64, flip: true)
+
+        XCTAssertTrue(try FolderDuplicateScanner.scan(folder: tempRoot).groups.isEmpty)
+        let scan = try FolderDuplicateScanner.scan(folder: tempRoot, mode: .resized)
+        XCTAssertEqual(scan.groups.map { $0.items.map(\.id) }, [["High.jpg", "Thumb.jpg"]])
+        let group = try XCTUnwrap(scan.groups.first)
+        XCTAssertEqual(group.resolutions["High.jpg"], "320 × 320")
+        XCTAssertEqual(group.resolutions["Thumb.jpg"], "64 × 64")
+
+        let keepHigh = FolderDuplicateScanner.clean(folder: tempRoot, groups: scan.groups, selected: ["High.jpg"])
+        XCTAssertEqual(keepHigh.removedCount, 0)
+        let cleanup = FolderDuplicateScanner.clean(folder: tempRoot, groups: scan.groups, selected: ["Thumb.jpg"])
+        XCTAssertEqual(cleanup.removedCount, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: high.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: different.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: low.path))
+    }
+
     func testFolderDuplicateCleanupRevalidatesBothFilesAndKeepsOneCopy() throws {
         let keeper = tempRoot.appendingPathComponent("A.jpg")
         let changed = tempRoot.appendingPathComponent("B.jpg")

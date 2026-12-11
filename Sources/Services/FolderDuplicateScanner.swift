@@ -2,6 +2,13 @@ import CryptoKit
 import Foundation
 
 enum FolderDuplicateScanner {
+    enum Mode: String, CaseIterable, Identifiable {
+        case exact = "完全重复"
+        case resized = "同图不同尺寸"
+
+        var id: Self { self }
+    }
+
     struct Item: Identifiable {
         let relativePath: String
         let size: Int64
@@ -11,7 +18,10 @@ enum FolderDuplicateScanner {
     }
 
     struct Group: Identifiable {
-        let digest: SHA256.Digest
+        let digests: [Item.ID: SHA256.Digest]
+        var resolutions: [Item.ID: String] = [:]
+
+        var isResized: Bool { !resolutions.isEmpty }
         let items: [Item]
 
         var id: String { items[0].id }
@@ -28,7 +38,7 @@ enum FolderDuplicateScanner {
         var skippedCount = 0
     }
 
-    static func scan(folder: URL) throws -> Scan {
+    static func scan(folder: URL, mode: Mode = .exact) throws -> Scan {
         let access = folder.startAccessingSecurityScopedResource()
         defer { if access { folder.stopAccessingSecurityScopedResource() } }
 
@@ -91,6 +101,11 @@ enum FolderDuplicateScanner {
         }
         skippedCount += files.count - candidates.count
 
+        if mode == .resized {
+            let photos = try scanResizedPhotos(candidates.filter { $0.item.kind == .image })
+            return Scan(groups: photos.groups, checkedCount: files.count, skippedCount: skippedCount + photos.skippedCount)
+        }
+
         // Separate media types even if an extension was changed.
         let buckets = Dictionary(grouping: candidates) { file in
             file.item.kind == .image ? file.item.size : -file.item.size
@@ -117,7 +132,7 @@ enum FolderDuplicateScanner {
                     if firstDepth != secondDepth { return firstDepth < secondDepth }
                     return first.relativePath < second.relativePath
                 }
-                groups.append(Group(digest: digest, items: sorted))
+                groups.append(Group(digests: Dictionary(uniqueKeysWithValues: sorted.map { ($0.id, digest) }), items: sorted))
             }
         }
 
@@ -126,6 +141,90 @@ enum FolderDuplicateScanner {
             checkedCount: files.count,
             skippedCount: skippedCount
         )
+    }
+
+    private static func scanResizedPhotos(_ candidates: [(url: URL, item: Item)]) throws -> (groups: [Group], skippedCount: Int) {
+        struct Photo {
+            let url: URL
+            let item: Item
+            let appearance: FolderPhotoAppearance
+        }
+
+        struct Band: Hashable {
+            let aspect: Int
+            let brightness: Int
+        }
+
+        var photos: [Photo] = []
+        var skippedCount = 0
+        for (url, item) in candidates {
+            try Task.checkCancellation()
+            if let appearance = try? coordinateRead(at: url, { FolderPhotoAppearance.read(at: $0) }) {
+                photos.append(Photo(url: url, item: item, appearance: appearance))
+            } else {
+                skippedCount += 1
+            }
+        }
+
+        // Compare each candidate with a higher-resolution representative, never with a chain of matches.
+        photos.sort {
+            if $0.appearance.area != $1.appearance.area { return $0.appearance.area > $1.appearance.area }
+            if $0.item.size != $1.item.size { return $0.item.size > $1.item.size }
+            return $0.item.id < $1.item.id
+        }
+
+        var representatives: [Band: [Int]] = [:]
+        var matches: [Int: [Int]] = [:]
+        for (index, photo) in photos.enumerated() {
+            try Task.checkCancellation()
+            let aspect = photo.appearance.aspectBand
+            let brightness = photo.appearance.brightnessBand
+            var leader: Int?
+            for nearbyAspect in (aspect - 1)...(aspect + 1) {
+                for nearbyBrightness in (brightness - 1)...(brightness + 1) {
+                    let band = Band(aspect: nearbyAspect, brightness: nearbyBrightness)
+                    if let candidate = representatives[band]?.first(where: {
+                        photo.appearance.matchesResizedVersion(of: photos[$0].appearance)
+                    }) {
+                        leader = min(leader ?? candidate, candidate)
+                    }
+                }
+            }
+
+            if let leader {
+                matches[leader, default: []].append(index)
+            } else {
+                representatives[Band(aspect: aspect, brightness: brightness), default: []].append(index)
+            }
+        }
+
+        var groups: [Group] = []
+        for leader in matches.keys.sorted() {
+            var items: [Item] = []
+            var digests: [Item.ID: SHA256.Digest] = [:]
+            var resolutions: [Item.ID: String] = [:]
+            for index in [leader] + (matches[leader] ?? []) {
+                try Task.checkCancellation()
+                let photo = photos[index]
+                let verified = try? coordinateRead(at: photo.url) { url -> SHA256.Digest? in
+                    guard FolderPhotoAppearance.read(at: url) == photo.appearance else { return nil }
+                    return try digest(at: url, size: photo.item.size)
+                }
+                guard let verified else {
+                    skippedCount += 1
+                    if index == leader { break }
+                    continue
+                }
+                items.append(photo.item)
+                digests[photo.item.id] = verified
+                resolutions[photo.item.id] = photo.appearance.resolution
+            }
+            if items.count > 1 {
+                groups.append(Group(digests: digests, resolutions: resolutions, items: items))
+            }
+        }
+        try Task.checkCancellation()
+        return (groups, skippedCount)
     }
 
     static func clean(folder: URL, groups: [Group], selected: Set<Item.ID>) -> Cleanup {
@@ -138,12 +237,18 @@ enum FolderDuplicateScanner {
         for group in groups {
             let targets = group.items.filter { selected.contains($0.id) }
             guard !targets.isEmpty else { continue }
-            guard let keeper = group.items.first(where: { !selected.contains($0.id) }) else {
+            let retained = group.isResized ? group.items.first : group.items.first(where: { !selected.contains($0.id) })
+            guard let keeper = retained, !selected.contains(keeper.id),
+                  let keeperDigest = group.digests[keeper.id] else {
                 result.skippedCount += targets.count
                 continue
             }
 
             for target in targets {
+                guard let targetDigest = group.digests[target.id] else {
+                    result.skippedCount += 1
+                    continue
+                }
                 let keeperURL = root.appendingPathComponent(keeper.relativePath)
                 let targetURL = root.appendingPathComponent(target.relativePath)
                 var coordinatorError: NSError?
@@ -158,8 +263,8 @@ enum FolderDuplicateScanner {
                     guard isExpectedLocation(readURL, item: keeper, root: canonicalRoot),
                           isExpectedLocation(writeURL, item: target, root: canonicalRoot),
                           readURL.standardizedFileURL != writeURL.standardizedFileURL,
-                          (try? digest(at: readURL, size: keeper.size)) == group.digest,
-                          (try? digest(at: writeURL, size: target.size)) == group.digest,
+                          (try? digest(at: readURL, size: keeper.size)) == keeperDigest,
+                          (try? digest(at: writeURL, size: target.size)) == targetDigest,
                           (try? hasLivePhotoCompanion(at: writeURL, kind: target.kind)) == false else {
                         return
                     }
@@ -203,10 +308,14 @@ enum FolderDuplicateScanner {
     }
 
     private static func readDigest(at url: URL, size: Int64) throws -> SHA256.Digest {
+        try coordinateRead(at: url) { try digest(at: $0, size: size) }
+    }
+
+    private static func coordinateRead<Value>(at url: URL, _ read: (URL) throws -> Value) throws -> Value {
         var error: NSError?
-        var result: Result<SHA256.Digest, Error>?
+        var result: Result<Value, Error>?
         NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { readURL in
-            result = Result { try digest(at: readURL, size: size) }
+            result = Result { try read(readURL) }
         }
         if let error { throw error }
         guard let result else { throw CocoaError(.fileReadUnknown) }

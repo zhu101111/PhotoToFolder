@@ -1,8 +1,10 @@
 import SwiftUI
+import UIKit
 
 struct FolderDuplicateCleanerView: View {
     @Binding var isDeleting: Bool
 
+    @State private var mode: FolderDuplicateScanner.Mode = .exact
     @State private var folder: URL?
     @State private var showFolderPicker = false
     @State private var scan: FolderDuplicateScanner.Scan?
@@ -29,6 +31,18 @@ struct FolderDuplicateCleanerView: View {
                 .disabled(scanTask != nil || isDeleting)
                 .accessibilityHint("打开文件 App 选择扫描位置")
 
+                Picker("查重方式", selection: $mode) {
+                    ForEach(FolderDuplicateScanner.Mode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(scanTask != nil || isDeleting)
+                .onChange(of: mode) { _ in
+                    scan = nil
+                    selected.removeAll()
+                }
+
                 if scanTask != nil {
                     HStack {
                         ProgressView()
@@ -50,13 +64,19 @@ struct FolderDuplicateCleanerView: View {
             } header: {
                 Text("扫描位置")
             } footer: {
-                Text("扫描所选文件夹及子文件夹内的照片和视频。内容完全相同的文件才会归到同一组。")
+                Text(mode == .exact
+                    ? "扫描文件夹及子文件夹内内容完全相同的照片和视频。"
+                    : "匹配同一照片的缩略图和高清图。查看预览后手动勾选小图，保留高清版本。")
             }
 
             if let scan {
                 summary(scan)
                 ForEach(scan.groups) { group in
-                    duplicateGroup(group)
+                    if group.isResized, let folder {
+                        resizedPhotoGroup(group, folder: folder)
+                    } else {
+                        duplicateGroup(group)
+                    }
                 }
             }
         }
@@ -100,13 +120,17 @@ struct FolderDuplicateCleanerView: View {
     private func summary(_ scan: FolderDuplicateScanner.Scan) -> some View {
         Section("扫描结果") {
             if scan.groups.isEmpty {
-                Label("没有找到完全相同的文件", systemImage: "checkmark.circle")
+                Label(mode == .exact ? "没有找到完全相同的文件" : "没有找到疑似同图的不同尺寸版本", systemImage: "checkmark.circle")
             } else {
-                Text("发现 \(scan.groups.count) 组重复文件")
-                Button("选中每组的多余副本") {
-                    selected = Set(scan.groups.flatMap { $0.items.dropFirst().map(\.id) })
+                Text(mode == .exact
+                    ? "发现 \(scan.groups.count) 组重复文件"
+                    : "发现 \(scan.groups.count) 组疑似同图，请对照预览")
+                if mode == .exact {
+                    Button("选中每组的多余副本") {
+                        selected = Set(scan.groups.flatMap { $0.items.dropFirst().map(\.id) })
+                    }
+                    .disabled(isDeleting)
                 }
-                .disabled(isDeleting)
                 if !selected.isEmpty {
                     Button("取消全部勾选") { selected.removeAll() }
                         .disabled(isDeleting)
@@ -153,6 +177,50 @@ struct FolderDuplicateCleanerView: View {
         }
     }
 
+    private func resizedPhotoGroup(_ group: FolderDuplicateScanner.Group, folder: URL) -> some View {
+        Section("疑似同图 · 不同尺寸") {
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 16) {
+                    ForEach(group.items) { item in
+                        let keep = item.id == group.id
+                        let marked = selected.contains(item.id)
+                        VStack(alignment: .leading, spacing: 5) {
+                            ComparisonThumbnail(folder: folder, relativePath: item.relativePath)
+                            Text(group.resolutions[item.id] ?? "")
+                                .font(.subheadline.monospacedDigit())
+                            Text(item.relativePath)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .truncationMode(.middle)
+
+                            if keep {
+                                Label("保留高清图", systemImage: "checkmark.shield")
+                                    .font(.caption.weight(.medium))
+                            } else {
+                                Button {
+                                    AppHaptics.selection()
+                                    if marked {
+                                        selected.remove(item.id)
+                                    } else {
+                                        selected.insert(item.id)
+                                    }
+                                } label: {
+                                    Label(marked ? "已选清理" : "选中清理", systemImage: marked ? "checkmark.circle.fill" : "circle")
+                                        .font(.subheadline)
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(isDeleting)
+                            }
+                        }
+                        .frame(width: 128, alignment: .leading)
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+        }
+    }
+
     private var cleanupBar: some View {
         HStack {
             Text(hasGroupWithoutKeeper ? "每组须保留至少一份" : "已选 \(selected.count) 项")
@@ -175,7 +243,10 @@ struct FolderDuplicateCleanerView: View {
         selected.removeAll()
         isStopping = false
 
-        let worker = Task.detached(priority: .userInitiated) { try FolderDuplicateScanner.scan(folder: folder) }
+        let scanMode = mode
+        let worker = Task.detached(priority: .userInitiated) {
+            try FolderDuplicateScanner.scan(folder: folder, mode: scanMode)
+        }
         scanTask = Task {
             defer {
                 scanTask = nil
@@ -216,6 +287,37 @@ struct FolderDuplicateCleanerView: View {
             message = result.skippedCount == 0
                 ? "已永久删除 \(result.removedCount) 个重复文件。"
                 : "已删除 \(result.removedCount) 项，跳过 \(result.skippedCount) 项。文件可能已变更、无法访问或属于实况照片配对，请重新扫描。"
+        }
+    }
+}
+
+private struct ComparisonThumbnail: View {
+    let folder: URL
+    let relativePath: String
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color(.tertiarySystemFill))
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image(systemName: "photo")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 128, height: 112)
+        .accessibilityHidden(true)
+        .task {
+            image = await LocalMediaThumbnailService.shared.loadFullScreenImage(
+                for: folder.appendingPathComponent(relativePath),
+                rootFolderURL: folder,
+                maxPixelSize: 320
+            )
         }
     }
 }
