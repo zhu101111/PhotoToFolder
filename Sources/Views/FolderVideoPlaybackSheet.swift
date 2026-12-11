@@ -44,15 +44,15 @@ private final class VideoFeedPreviewFrameCache {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 1080, height: 1080)
-        // Nearest-keyframe tolerance makes local MP4/MOV preview frames decode in ~15ms.
+        // Nearest-keyframe at 0.0s matches the opening frame of playback for seamless thumbnail -> video handoff.
         generator.requestedTimeToleranceBefore = .positiveInfinity
         generator.requestedTimeToleranceAfter = .positiveInfinity
 
-        let probeTime = CMTime(seconds: 0.25, preferredTimescale: 600)
-        if let cgImage = try? generator.copyCGImage(at: probeTime, actualTime: nil) {
+        if let cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil) {
             return UIImage(cgImage: cgImage)
         }
-        if let cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil) {
+        let fallbackTime = CMTime(seconds: 0.25, preferredTimescale: 600)
+        if let cgImage = try? generator.copyCGImage(at: fallbackTime, actualTime: nil) {
             return UIImage(cgImage: cgImage)
         }
         return nil
@@ -61,8 +61,6 @@ private final class VideoFeedPreviewFrameCache {
 
 private final class VideoFeedPreviewCardView: UIView {
     private let imageView = UIImageView()
-    private let badgeContainer = UIView()
-    private let badgeLabel = UILabel()
     private var loadTask: Task<Void, Never>?
     private(set) var boundItemId: String?
 
@@ -75,17 +73,6 @@ private final class VideoFeedPreviewCardView: UIView {
         imageView.clipsToBounds = true
         imageView.backgroundColor = .black
         addSubview(imageView)
-
-        badgeContainer.backgroundColor = UIColor.black.withAlphaComponent(0.56)
-        badgeContainer.layer.cornerRadius = 12
-        badgeContainer.layer.masksToBounds = true
-
-        badgeLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        badgeLabel.textColor = .white.withAlphaComponent(0.92)
-        badgeLabel.lineBreakMode = .byTruncatingMiddle
-        badgeLabel.numberOfLines = 1
-        badgeContainer.addSubview(badgeLabel)
-        addSubview(badgeContainer)
     }
 
     @available(*, unavailable)
@@ -96,18 +83,6 @@ private final class VideoFeedPreviewCardView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         imageView.frame = bounds
-        let maxBadgeWidth = max(120, bounds.width - 36)
-        let textSize = badgeLabel.sizeThatFits(CGSize(width: maxBadgeWidth - 24, height: 24))
-        let badgeWidth = min(maxBadgeWidth, textSize.width + 24)
-        let badgeHeight: CGFloat = 28
-        let bottomOffset: CGFloat = min(132, max(88, bounds.height * 0.16))
-        badgeContainer.frame = CGRect(
-            x: 16,
-            y: bounds.height - bottomOffset - badgeHeight,
-            width: badgeWidth,
-            height: badgeHeight
-        )
-        badgeLabel.frame = CGRect(x: 12, y: 0, width: badgeWidth - 24, height: badgeHeight)
     }
 
     func setAspectFill(_ isAspectFill: Bool) {
@@ -125,8 +100,6 @@ private final class VideoFeedPreviewCardView: UIView {
         }
 
         isHidden = false
-        badgeLabel.text = "\(index + 1)/\(totalCount) · \(item.fileName)"
-        setNeedsLayout()
 
         guard boundItemId != item.id else { return }
         boundItemId = item.id
@@ -197,6 +170,10 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
     private var isAspectFill: Bool = false
     private var lastLayoutSize: CGSize = .zero
     private var prefetchTasks: [String: Task<Void, Never>] = [:]
+    private var isAwaitingNewItemDisplay: Bool = false
+    private var readyForDisplayObservation: NSKeyValueObservation?
+    private var currentItemObservation: NSKeyValueObservation?
+    private var fallbackRevealWorkItem: DispatchWorkItem?
     var onPageSelected: ((Int) -> Void)?
 
     override func viewDidLoad() {
@@ -229,6 +206,77 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
         addChild(playerVC)
         scrollView.addSubview(playerVC.view)
         playerVC.didMove(toParent: self)
+
+        readyForDisplayObservation = playerVC.observe(\.isReadyForDisplay, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.revealPlayerIfReady()
+            }
+        }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if readyForDisplayObservation == nil {
+            readyForDisplayObservation = playerVC.observe(\.isReadyForDisplay, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in
+                    self?.revealPlayerIfReady()
+                }
+            }
+        }
+        if currentItemObservation == nil, let player = playerVC.player {
+            attachPlayerObserverIfNeeded(for: player)
+        }
+    }
+
+    private func attachPlayerObserverIfNeeded(for player: AVPlayer) {
+        currentItemObservation?.invalidate()
+        currentItemObservation = player.observe(\.currentItem, options: [.new]) { [weak self] player, _ in
+            let hasItem = (player.currentItem != nil)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if hasItem {
+                    self.scheduleFallbackRevealIfNeeded()
+                    self.revealPlayerIfReady()
+                }
+            }
+        }
+    }
+
+    private func hidePlayerUntilNewFrameReady() {
+        isAwaitingNewItemDisplay = true
+        fallbackRevealWorkItem?.cancel()
+        fallbackRevealWorkItem = nil
+        playerVC.view.layer.removeAllAnimations()
+        playerVC.view.alpha = 0
+    }
+
+    private func scheduleFallbackRevealIfNeeded() {
+        guard isAwaitingNewItemDisplay else { return }
+        fallbackRevealWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.isAwaitingNewItemDisplay else { return }
+            self.revealPlayerView()
+        }
+        fallbackRevealWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+    }
+
+    private func revealPlayerIfReady() {
+        guard isAwaitingNewItemDisplay,
+              playerVC.player?.currentItem != nil,
+              playerVC.isReadyForDisplay else {
+            return
+        }
+        revealPlayerView()
+    }
+
+    private func revealPlayerView() {
+        isAwaitingNewItemDisplay = false
+        fallbackRevealWorkItem?.cancel()
+        fallbackRevealWorkItem = nil
+        UIView.animate(withDuration: 0.08, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            self.playerVC.view.alpha = 1
+        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -259,6 +307,7 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
     ) {
         if playerVC.player !== player {
             playerVC.player = player
+            attachPlayerObserverIfNeeded(for: player)
         }
 
         let desiredGravity: AVLayerVideoGravity = isAspectFill ? .resizeAspectFill : .resizeAspect
@@ -290,6 +339,12 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
             }
 
             if indexChanged || playlistChanged {
+                if indexChanged {
+                    // Prevent previous video's last frame from flashing when switching via button / auto-play.
+                    hidePlayerUntilNewFrameReady()
+                    player.pause()
+                    player.replaceCurrentItem(with: nil)
+                }
                 let targetOffsetY = CGFloat(clampedIndex) * size.height
                 let distancePages = abs(scrollView.contentOffset.y - targetOffsetY) / size.height
                 let shouldAnimate = indexChanged && !playlistChanged && distancePages <= 1.1 && !scrollView.isDragging && !scrollView.isDecelerating
@@ -402,15 +457,33 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
             pageCount: playlist.count
         )
         guard settled != currentIndex else { return }
+
+        // 1. Hide playerVC BEFORE moving it onto the new page so the previous video's frozen frame
+        //    can NEVER flash on top of the new page's preview thumbnail.
+        hidePlayerUntilNewFrameReady()
+        playerVC.player?.pause()
+
+        // 2. Notify SwiftUI while the old item is still attached so persistCurrentPosition() saves exact progress.
         currentIndex = settled
         previewAnchorIndex = settled
+        onPageSelected?(settled)
+
+        // 3. Flush old item buffer so isReadyForDisplay resets cleanly for the incoming episode.
+        playerVC.player?.replaceCurrentItem(with: nil)
+
+        // 4. Move the hidden playerVC onto the settled page (currentBackdropCard stays visible underneath).
         layoutSlots(anchorIndex: settled, playerIndex: settled)
         prefetchNeighborFrames(around: settled)
-        onPageSelected?(settled)
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        fallbackRevealWorkItem?.cancel()
+        fallbackRevealWorkItem = nil
+        readyForDisplayObservation?.invalidate()
+        readyForDisplayObservation = nil
+        currentItemObservation?.invalidate()
+        currentItemObservation = nil
         for task in prefetchTasks.values {
             task.cancel()
         }
