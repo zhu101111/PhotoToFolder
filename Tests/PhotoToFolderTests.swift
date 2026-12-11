@@ -91,6 +91,100 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: low.path))
     }
 
+    func testFolderDuplicateScanMatchesToneShiftedAndSquareCroppedThumbnails() throws {
+        func makeSceneImage(width: Int, height: Int, brightnessOffset: CGFloat = 0, flipped: Bool = false) throws -> CGImage {
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ))
+            let clamp = { (v: CGFloat) in min(1, max(0, v + brightnessOffset)) }
+            context.setFillColor(red: clamp(0.18), green: clamp(0.42), blue: clamp(0.70), alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+            let accentX = flipped ? CGFloat(width) * 0.55 : CGFloat(width) * 0.25
+            context.setFillColor(red: clamp(0.75), green: clamp(0.22), blue: clamp(0.16), alpha: 1)
+            context.fill(CGRect(x: accentX, y: CGFloat(height) * 0.2, width: CGFloat(width) * 0.28, height: CGFloat(height) * 0.45))
+
+            context.setFillColor(red: clamp(0.68), green: clamp(0.72), blue: clamp(0.20), alpha: 1)
+            context.fill(CGRect(x: CGFloat(width) * 0.35, y: CGFloat(height) * 0.65, width: CGFloat(width) * 0.3, height: CGFloat(height) * 0.25))
+            return try XCTUnwrap(context.makeImage())
+        }
+
+        func writeJPEG(_ image: CGImage, to url: URL, quality: CGFloat) throws {
+            let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(
+                url as CFURL, UTType.jpeg.identifier as CFString, 1, nil
+            ))
+            CGImageDestinationAddImage(destination, image, [
+                kCGImageDestinationLossyCompressionQuality: quality
+            ] as CFDictionary)
+            XCTAssertTrue(CGImageDestinationFinalize(destination))
+        }
+
+        let highImage = try makeSceneImage(width: 480, height: 360)
+        try writeJPEG(highImage, to: tempRoot.appendingPathComponent("High.jpg"), quality: 0.95)
+
+        let toneShiftedThumb = try makeSceneImage(width: 120, height: 90, brightnessOffset: 0.14)
+        try writeJPEG(toneShiftedThumb, to: tempRoot.appendingPathComponent("ToneShiftedThumb.jpg"), quality: 0.45)
+
+        let centerCropRect = CGRect(x: 60, y: 0, width: 360, height: 360)
+        let cropped = try XCTUnwrap(highImage.cropping(to: centerCropRect))
+        let squareContext = try XCTUnwrap(CGContext(
+            data: nil, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        squareContext.interpolationQuality = .high
+        squareContext.draw(cropped, in: CGRect(x: 0, y: 0, width: 100, height: 100))
+        try writeJPEG(try XCTUnwrap(squareContext.makeImage()), to: tempRoot.appendingPathComponent("SquareThumb.jpg"), quality: 0.5)
+
+        let differentThumb = try makeSceneImage(width: 120, height: 90, flipped: true)
+        try writeJPEG(differentThumb, to: tempRoot.appendingPathComponent("Different.jpg"), quality: 0.8)
+
+        let scan = try FolderDuplicateScanner.scan(folder: tempRoot, mode: .resized)
+        XCTAssertEqual(scan.groups.count, 1)
+        let ids = scan.groups.first?.items.map(\.id) ?? []
+        XCTAssertEqual(ids.first, "High.jpg")
+        XCTAssertEqual(Set(ids), ["High.jpg", "ToneShiftedThumb.jpg", "SquareThumb.jpg"])
+    }
+
+    func testFolderDuplicateScanReadsMultiFrameImagesAndKeepsLivePhotoProtected() throws {
+        func makeFrame(r: CGFloat, g: CGFloat, b: CGFloat, width: Int, height: Int) throws -> CGImage {
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ))
+            context.setFillColor(red: r, green: g, blue: b, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            context.setFillColor(red: 0.9, green: 0.85, blue: 0.15, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: width / 2, height: height / 2))
+            return try XCTUnwrap(context.makeImage())
+        }
+
+        let gifURL = tempRoot.appendingPathComponent("Live.gif")
+        let gifDest = try XCTUnwrap(CGImageDestinationCreateWithURL(
+            gifURL as CFURL, UTType.gif.identifier as CFString, 2, nil
+        ))
+        CGImageDestinationAddImage(gifDest, try makeFrame(r: 0.15, g: 0.35, b: 0.75, width: 240, height: 180), nil)
+        CGImageDestinationAddImage(gifDest, try makeFrame(r: 0.15, g: 0.35, b: 0.75, width: 240, height: 180), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(gifDest))
+
+        try Data([1, 2, 3, 4]).write(to: tempRoot.appendingPathComponent("Live.mov"))
+
+        let thumbURL = tempRoot.appendingPathComponent("LiveThumb.png")
+        let pngDest = try XCTUnwrap(CGImageDestinationCreateWithURL(
+            thumbURL as CFURL, UTType.png.identifier as CFString, 1, nil
+        ))
+        CGImageDestinationAddImage(pngDest, try makeFrame(r: 0.15, g: 0.35, b: 0.75, width: 80, height: 60), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(pngDest))
+
+        let scan = try FolderDuplicateScanner.scan(folder: tempRoot, mode: .resized)
+        XCTAssertEqual(scan.groups.map { $0.items.map(\.id) }, [["Live.gif", "LiveThumb.png"]])
+
+        let deleteProtected = FolderDuplicateScanner.clean(folder: tempRoot, groups: scan.groups, selected: ["Live.gif"])
+        XCTAssertEqual(deleteProtected.removedCount, 0)
+        let deleteThumb = FolderDuplicateScanner.clean(folder: tempRoot, groups: scan.groups, selected: ["LiveThumb.png"])
+        XCTAssertEqual(deleteThumb.removedCount, 1)
+    }
+
     func testFolderDuplicateCleanupRevalidatesBothFilesAndKeepsOneCopy() throws {
         let keeper = tempRoot.appendingPathComponent("A.jpg")
         let changed = tempRoot.appendingPathComponent("B.jpg")

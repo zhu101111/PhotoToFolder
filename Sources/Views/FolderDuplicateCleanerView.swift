@@ -186,8 +186,12 @@ struct FolderDuplicateCleanerView: View {
                         let marked = selected.contains(item.id)
                         VStack(alignment: .leading, spacing: 5) {
                             ComparisonThumbnail(folder: folder, relativePath: item.relativePath)
-                            Text(group.resolutions[item.id] ?? "")
-                                .font(.subheadline.monospacedDigit())
+                            let sizeText = ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)
+                            let resolutionText = group.resolutions[item.id] ?? ""
+                            Text(resolutionText.isEmpty ? sizeText : "\(resolutionText) · \(sizeText)")
+                                .font(.caption.monospacedDigit())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                             Text(item.relativePath)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -312,7 +316,7 @@ private struct ComparisonThumbnail: View {
         }
         .frame(width: 128, height: 112)
         .accessibilityHidden(true)
-        .task {
+        .task(id: "\(folder.path)|\(relativePath)") {
             image = await LocalMediaThumbnailService.shared.loadFullScreenImage(
                 for: folder.appendingPathComponent(relativePath),
                 rootFolderURL: folder,

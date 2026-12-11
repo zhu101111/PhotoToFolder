@@ -96,15 +96,24 @@ enum FolderDuplicateScanner {
         }
 
         let protectedPairs = imageStems.intersection(movieStems)
+        if mode == .resized {
+            let resizedCandidates: [(url: URL, item: Item, isProtected: Bool)] = files.compactMap { file in
+                guard file.item.size > 0, file.item.kind == .image else { return nil }
+                return (file.url, file.item, protectedPairs.contains(PairKey(file.url)))
+            }
+            let nonImageOrEmptyCount = files.count - resizedCandidates.count
+            let photos = try scanResizedPhotos(resizedCandidates)
+            return Scan(
+                groups: photos.groups,
+                checkedCount: files.count,
+                skippedCount: skippedCount + nonImageOrEmptyCount + photos.skippedCount
+            )
+        }
+
         let candidates = files.filter { file in
             file.item.size > 0 && !protectedPairs.contains(PairKey(file.url))
         }
         skippedCount += files.count - candidates.count
-
-        if mode == .resized {
-            let photos = try scanResizedPhotos(candidates.filter { $0.item.kind == .image })
-            return Scan(groups: photos.groups, checkedCount: files.count, skippedCount: skippedCount + photos.skippedCount)
-        }
 
         // Separate media types even if an extension was changed.
         let buckets = Dictionary(grouping: candidates) { file in
@@ -143,24 +152,20 @@ enum FolderDuplicateScanner {
         )
     }
 
-    private static func scanResizedPhotos(_ candidates: [(url: URL, item: Item)]) throws -> (groups: [Group], skippedCount: Int) {
+    private static func scanResizedPhotos(_ candidates: [(url: URL, item: Item, isProtected: Bool)]) throws -> (groups: [Group], skippedCount: Int) {
         struct Photo {
             let url: URL
             let item: Item
+            let isProtected: Bool
             let appearance: FolderPhotoAppearance
-        }
-
-        struct Band: Hashable {
-            let aspect: Int
-            let brightness: Int
         }
 
         var photos: [Photo] = []
         var skippedCount = 0
-        for (url, item) in candidates {
+        for (url, item, isProtected) in candidates {
             try Task.checkCancellation()
             if let appearance = try? coordinateRead(at: url, { FolderPhotoAppearance.read(at: $0) }) {
-                photos.append(Photo(url: url, item: item, appearance: appearance))
+                photos.append(Photo(url: url, item: item, isProtected: isProtected, appearance: appearance))
             } else {
                 skippedCount += 1
             }
@@ -173,20 +178,28 @@ enum FolderDuplicateScanner {
             return $0.item.id < $1.item.id
         }
 
-        var representatives: [Band: [Int]] = [:]
+        var representativesByAspect: [Int: [Int]] = [:]
+        var nonSquareRepresentatives: [Int] = []
         var matches: [Int: [Int]] = [:]
         for (index, photo) in photos.enumerated() {
             try Task.checkCancellation()
             let aspect = photo.appearance.aspectBand
-            let brightness = photo.appearance.brightnessBand
             var leader: Int?
-            for nearbyAspect in (aspect - 1)...(aspect + 1) {
-                for nearbyBrightness in (brightness - 1)...(brightness + 1) {
-                    let band = Band(aspect: nearbyAspect, brightness: nearbyBrightness)
-                    if let candidate = representatives[band]?.first(where: {
+
+            if !photo.isProtected {
+                for nearbyAspect in (aspect - 2)...(aspect + 2) {
+                    if let candidate = representativesByAspect[nearbyAspect]?.first(where: {
                         photo.appearance.matchesResizedVersion(of: photos[$0].appearance)
                     }) {
                         leader = min(leader ?? candidate, candidate)
+                    }
+                }
+
+                if leader == nil && photo.appearance.isNearSquare {
+                    if let candidate = nonSquareRepresentatives.first(where: {
+                        photo.appearance.matchesResizedVersion(of: photos[$0].appearance)
+                    }) {
+                        leader = candidate
                     }
                 }
             }
@@ -194,7 +207,10 @@ enum FolderDuplicateScanner {
             if let leader {
                 matches[leader, default: []].append(index)
             } else {
-                representatives[Band(aspect: aspect, brightness: brightness), default: []].append(index)
+                representativesByAspect[aspect, default: []].append(index)
+                if photo.appearance.centerSquare != nil {
+                    nonSquareRepresentatives.append(index)
+                }
             }
         }
 
