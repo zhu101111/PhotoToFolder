@@ -1,0 +1,221 @@
+import SwiftUI
+
+struct FolderDuplicateCleanerView: View {
+    @Binding var isDeleting: Bool
+
+    @State private var folder: URL?
+    @State private var showFolderPicker = false
+    @State private var scan: FolderDuplicateScanner.Scan?
+    @State private var selected: Set<String> = []
+    @State private var scanTask: Task<Void, Never>?
+    @State private var isStopping = false
+    @State private var confirmCleanup = false
+    @State private var message: String?
+
+    private var hasGroupWithoutKeeper: Bool {
+        scan?.groups.contains { group in
+            group.items.allSatisfy { selected.contains($0.id) }
+        } ?? false
+    }
+
+    var body: some View {
+        List {
+            Section {
+                Button {
+                    showFolderPicker = true
+                } label: {
+                    Label(folder?.lastPathComponent ?? "选取文件夹", systemImage: "folder")
+                }
+                .disabled(scanTask != nil || isDeleting)
+                .accessibilityHint("打开文件 App 选择扫描位置")
+
+                if scanTask != nil {
+                    HStack {
+                        ProgressView()
+                        Text(isStopping ? "正在停止…" : "正在扫描并核验内容…")
+                        Spacer()
+                        Button("停止") {
+                            stopScan()
+                        }
+                        .disabled(isStopping)
+                    }
+                } else {
+                    Button {
+                        startScan()
+                    } label: {
+                        Label(scan == nil ? "扫描重复文件" : "重新扫描", systemImage: "magnifyingglass")
+                    }
+                    .disabled(folder == nil || isDeleting)
+                }
+            } header: {
+                Text("扫描位置")
+            } footer: {
+                Text("扫描所选文件夹及子文件夹内的照片和视频。内容完全相同的文件才会归到同一组。")
+            }
+
+            if let scan {
+                summary(scan)
+                ForEach(scan.groups) { group in
+                    duplicateGroup(group)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .safeAreaInset(edge: .bottom) {
+            if let scan, !scan.groups.isEmpty {
+                cleanupBar
+            }
+        }
+        .sheet(isPresented: $showFolderPicker) {
+            FolderPicker { url in
+                folder = url
+                scan = nil
+                selected.removeAll()
+                showFolderPicker = false
+            }
+        }
+        .confirmationDialog(
+            "永久删除已选副本？",
+            isPresented: $confirmCleanup,
+            titleVisibility: .visible
+        ) {
+            Button("永久删除 \(selected.count) 项", role: .destructive) {
+                cleanSelected()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("删除的文件不会进入相册或「文件」的最近删除。每组必须保留至少一份。")
+        }
+        .alert("文件夹清理", isPresented: Binding(
+            get: { message != nil },
+            set: { if !$0 { message = nil } }
+        )) {
+            Button("确定", role: .cancel) { message = nil }
+        } message: {
+            Text(message ?? "")
+        }
+        .onDisappear { scanTask?.cancel() }
+    }
+
+    private func summary(_ scan: FolderDuplicateScanner.Scan) -> some View {
+        Section("扫描结果") {
+            if scan.groups.isEmpty {
+                Label("没有找到完全相同的文件", systemImage: "checkmark.circle")
+            } else {
+                Text("发现 \(scan.groups.count) 组重复文件")
+                Button("选中每组的多余副本") {
+                    selected = Set(scan.groups.flatMap { $0.items.dropFirst().map(\.id) })
+                }
+                .disabled(isDeleting)
+                if !selected.isEmpty {
+                    Button("取消全部勾选") { selected.removeAll() }
+                        .disabled(isDeleting)
+                }
+            }
+
+            Text("发现 \(scan.checkedCount) 个媒体文件")
+                .foregroundStyle(.secondary)
+            if scan.skippedCount > 0 {
+                Text("跳过 \(scan.skippedCount) 项，包括无法读取、空文件或可能属于实况照片配对的文件。")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func duplicateGroup(_ group: FolderDuplicateScanner.Group) -> some View {
+        Section {
+            ForEach(group.items) { item in
+                Button {
+                    AppHaptics.selection()
+                    if selected.contains(item.id) {
+                        selected.remove(item.id)
+                    } else {
+                        selected.insert(item.id)
+                    }
+                } label: {
+                    let marked = selected.contains(item.id)
+                    Label {
+                        Text(item.relativePath)
+                            .foregroundStyle(.primary)
+                    } icon: {
+                        Image(systemName: marked ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(marked ? Color.accentColor : Color.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .accessibilityAddTraits(marked ? .isSelected : [])
+                }
+                .disabled(isDeleting)
+            }
+        } header: {
+            let size = ByteCountFormatter.string(fromByteCount: group.items[0].size, countStyle: .file)
+            Text("\(group.items.count) 份相同文件 · 每份 \(size)")
+        }
+    }
+
+    private var cleanupBar: some View {
+        HStack {
+            Text(hasGroupWithoutKeeper ? "每组须保留至少一份" : "已选 \(selected.count) 项")
+                .font(.subheadline)
+            Spacer()
+            Button(isDeleting ? "清理中…" : "清理选中项", role: .destructive) {
+                confirmCleanup = true
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.red)
+            .disabled(selected.isEmpty || hasGroupWithoutKeeper || isDeleting)
+        }
+        .padding()
+        .background(.regularMaterial)
+    }
+
+    private func startScan() {
+        guard let folder, scanTask == nil else { return }
+        scan = nil
+        selected.removeAll()
+        isStopping = false
+
+        let worker = Task.detached(priority: .userInitiated) { try FolderDuplicateScanner.scan(folder: folder) }
+        scanTask = Task {
+            defer {
+                scanTask = nil
+                isStopping = false
+            }
+            do {
+                let result = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
+                try Task.checkCancellation()
+                scan = result
+            } catch is CancellationError {
+                // Leave the existing folder selected so the scan can be restarted.
+            } catch {
+                message = "扫描失败。请确认该文件夹可访问后重试。\n\(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func stopScan() {
+        isStopping = true
+        scanTask?.cancel()
+    }
+
+    private func cleanSelected() {
+        guard let folder, let scan, !isDeleting, !hasGroupWithoutKeeper, !selected.isEmpty else { return }
+        isDeleting = true
+        let selection = selected
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                FolderDuplicateScanner.clean(folder: folder, groups: scan.groups, selected: selection)
+            }.value
+            self.scan = nil
+            selected.removeAll()
+            isDeleting = false
+            message = result.skippedCount == 0
+                ? "已永久删除 \(result.removedCount) 个重复文件。"
+                : "已删除 \(result.removedCount) 项，跳过 \(result.skippedCount) 项。文件可能已变更、无法访问或属于实况照片配对，请重新扫描。"
+        }
+    }
+}

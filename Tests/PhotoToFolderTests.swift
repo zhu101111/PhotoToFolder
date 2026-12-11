@@ -22,6 +22,64 @@ final class PhotoToFolderTests: XCTestCase {
         }
     }
 
+    func testFolderDuplicateScanFindsRenamedMediaAndProtectsLivePhotoPairs() throws {
+        let nested = tempRoot.appendingPathComponent("Nested", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+
+        let image = Data([1, 2, 3, 4])
+        let movie = Data([4, 3, 2, 1])
+        try image.write(to: tempRoot.appendingPathComponent("Original.jpg"))
+        try image.write(to: nested.appendingPathComponent("Renamed.jpg"))
+        try Data([0, 2, 3, 4]).write(to: nested.appendingPathComponent("Different.jpg"))
+        try movie.write(to: tempRoot.appendingPathComponent("Clip.mkv"))
+        try movie.write(to: nested.appendingPathComponent("Copy.mkv"))
+        try image.write(to: nested.appendingPathComponent("Live.jpg"))
+        try movie.write(to: nested.appendingPathComponent("Live.mov"))
+        try image.write(to: nested.appendingPathComponent(".Hidden.jpg"))
+        try FileManager.default.createSymbolicLink(
+            at: nested.appendingPathComponent("Link.jpg"),
+            withDestinationURL: tempRoot.appendingPathComponent("Original.jpg")
+        )
+
+        let scan = try FolderDuplicateScanner.scan(folder: tempRoot)
+        XCTAssertEqual(scan.groups.map { $0.items.map(\.relativePath) }, [
+            ["Clip.mkv", "Nested/Copy.mkv"],
+            ["Original.jpg", "Nested/Renamed.jpg"]
+        ])
+        XCTAssertEqual(scan.skippedCount, 2)
+    }
+
+    func testFolderDuplicateCleanupRevalidatesBothFilesAndKeepsOneCopy() throws {
+        let keeper = tempRoot.appendingPathComponent("A.jpg")
+        let changed = tempRoot.appendingPathComponent("B.jpg")
+        let duplicate = tempRoot.appendingPathComponent("C.jpg")
+        let original = Data([1, 2, 3])
+        let replacement = Data([4, 5, 6])
+
+        for url in [keeper, changed, duplicate] {
+            try original.write(to: url)
+        }
+        let scan = try FolderDuplicateScanner.scan(folder: tempRoot)
+        XCTAssertEqual(scan.groups.count, 1)
+        let all = FolderDuplicateScanner.clean(folder: tempRoot, groups: scan.groups, selected: ["A.jpg", "B.jpg", "C.jpg"])
+        XCTAssertEqual(all.removedCount, 0)
+        XCTAssertEqual(all.skippedCount, 3)
+
+        try replacement.write(to: keeper)
+        let staleKeeper = FolderDuplicateScanner.clean(folder: tempRoot, groups: scan.groups, selected: ["B.jpg", "C.jpg"])
+        XCTAssertEqual(staleKeeper.removedCount, 0)
+        XCTAssertEqual(staleKeeper.skippedCount, 2)
+
+        try original.write(to: keeper)
+        try replacement.write(to: changed)
+        let result = FolderDuplicateScanner.clean(folder: tempRoot, groups: scan.groups, selected: ["B.jpg", "C.jpg"])
+        XCTAssertEqual(result.removedCount, 1)
+        XCTAssertEqual(result.skippedCount, 1)
+        XCTAssertEqual(try Data(contentsOf: keeper), original)
+        XCTAssertEqual(try Data(contentsOf: changed), replacement)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: duplicate.path))
+    }
+
     func testSanitizeFolderNameReplacesIllegalCharactersAndFallback() {
         XCTAssertEqual(FilenameSanitizer.sanitizeFolderName("旅行/2026:日本*"), "旅行_2026_日本_")
         XCTAssertEqual(FilenameSanitizer.sanitizeFolderName("   ...   "), "未命名相簿")

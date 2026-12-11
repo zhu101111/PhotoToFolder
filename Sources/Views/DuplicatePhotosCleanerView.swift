@@ -3,6 +3,41 @@ import SwiftUI
 import UIKit
 
 struct DuplicatePhotosCleanerView: View {
+    private enum Source: String, CaseIterable {
+        case album = "相册"
+        case folder = "文件夹"
+    }
+
+    @State private var source: Source = .album
+    @State private var isDeleting = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("扫描来源", selection: $source) {
+                ForEach(Source.allCases, id: \.self) { source in
+                    Text(source.rawValue).tag(source)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .disabled(isDeleting)
+
+            switch source {
+            case .album:
+                AlbumDuplicateCleanerView(isDeleting: $isDeleting)
+            case .folder:
+                FolderDuplicateCleanerView(isDeleting: $isDeleting)
+            }
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("重复媒体清理")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(isDeleting)
+    }
+}
+
+private struct AlbumDuplicateCleanerView: View {
     @State private var albums: [AlbumItem] = []
     @State private var selectedAlbumId: String = "__all__"
     @State private var mediaScope: DuplicateMediaScope = .photosOnly
@@ -13,7 +48,7 @@ struct DuplicatePhotosCleanerView: View {
     @State private var scanResult: DuplicateScanResult?
     @State private var selectedDeleteIds: Set<String> = []
 
-    @State private var isDeleting: Bool = false
+    @Binding var isDeleting: Bool
     @State private var scanTask: Task<Void, Never>?
     @State private var previewAssetId: String?
     @State private var alertMessage: String?
@@ -65,8 +100,6 @@ struct DuplicatePhotosCleanerView: View {
                 bottomCleanBar
             }
         }
-        .navigationTitle("重复照片清理")
-        .navigationBarTitleDisplayMode(.inline)
         .task {
             if albums.isEmpty {
                 albums = await Task.detached(priority: .userInitiated) {

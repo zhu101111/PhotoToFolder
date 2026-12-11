@@ -44,8 +44,8 @@ struct ToolboxView: View {
                         DuplicatePhotosCleanerView()
                     } label: {
                         ToolRow(
-                            title: "相册重复照片清理",
-                            subtitle: "查找内容完全相同的照片和视频",
+                            title: "重复媒体清理",
+                            subtitle: "清理相册和文件夹里的重复照片、视频",
                             symbol: "photo.on.rectangle",
                             color: .teal
                         )
