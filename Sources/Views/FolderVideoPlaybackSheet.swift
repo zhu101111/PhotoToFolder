@@ -68,7 +68,8 @@ private final class VideoFeedPreviewFrameCache {
     }
 }
 
-/// Lightweight GPU-backed `AVPlayerLayer` view (zero `AVPlayerViewController` overhead or gesture fights).
+/// Lightweight opaque GPU-backed `AVPlayerLayer` view so iOS can use Direct-to-Display hardware video scanout
+/// at full native 60fps/120fps without per-frame alpha compositing.
 private final class PlayerLayerHostView: UIView {
     override class var layerClass: AnyClass {
         AVPlayerLayer.self
@@ -80,8 +81,10 @@ private final class PlayerLayerHostView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = .clear
-        playerLayer.backgroundColor = UIColor.clear.cgColor
+        isOpaque = true
+        backgroundColor = .black
+        playerLayer.isOpaque = true
+        playerLayer.backgroundColor = UIColor.black.cgColor
         playerLayer.videoGravity = .resizeAspect
     }
 
@@ -92,14 +95,15 @@ private final class PlayerLayerHostView: UIView {
 }
 
 /// One pooled slot in the 3-player warm ring (`Prev`, `Current`, `Next`).
-/// Each slot owns its own `AVPlayer` + `AVPlayerLayer` + backing poster `UIImageView`,
+/// Each slot owns its own `AVPlayer` + opaque `AVPlayerLayer` + fallback poster `UIImageView`,
 /// so adjacent videos are ALREADY decoded on GPU before the user even finishes swiping.
 private final class WarmVideoSlotView: UIView {
     let player: AVPlayer = {
         let p = AVPlayer()
-        // Local files do not need network stall buffering — start on the very next vsync frame!
+        // Local files do not need network stall buffering — start on the very next vsync frame.
         p.automaticallyWaitsToMinimizeStalling = false
         p.actionAtItemEnd = .pause
+        p.preventsDisplaySleepDuringVideoPlayback = true
         return p
     }()
 
@@ -121,25 +125,35 @@ private final class WarmVideoSlotView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        isOpaque = true
         backgroundColor = .black
         clipsToBounds = true
 
+        posterImageView.isOpaque = true
         posterImageView.backgroundColor = .black
         posterImageView.contentMode = .scaleAspectFit
         posterImageView.clipsToBounds = true
         addSubview(posterImageView)
 
         playerHostView.playerLayer.player = player
-        playerHostView.alpha = 0
+        playerHostView.isHidden = true
         addSubview(playerHostView)
 
         readyForDisplayObservation = playerHostView.playerLayer.observe(\.isReadyForDisplay, options: [.new]) { [weak self] layer, _ in
             let ready = layer.isReadyForDisplay
             Task { @MainActor [weak self] in
                 guard let self, ready, self.player.currentItem != nil else { return }
-                self.playerHostView.alpha = 1
+                self.revealOpaquePlayerLayer()
             }
         }
+    }
+
+    private func revealOpaquePlayerLayer() {
+        playerHostView.isHidden = false
+        // Hide backing poster immediately to eliminate GPU overdraw behind the opaque video plane.
+        posterImageView.isHidden = true
+        posterTask?.cancel()
+        posterTask = nil
     }
 
     @available(*, unavailable)
@@ -179,7 +193,18 @@ private final class WarmVideoSlotView: UIView {
         boundItem = item
         isHidden = false
 
-        loadPosterFrame(for: item)
+        // Only spawn an extra AVAssetImageGenerator decode for extended formats or cached posters;
+        // native MP4/MOV slots decode frame 0 directly on GPU via AVPlayerLayer without VideoToolbox contention.
+        let cacheKey = "\(item.id)#\(item.fileSize)"
+        if let cached = VideoFeedPreviewFrameCache.shared.cachedImage(for: cacheKey) {
+            posterImageView.image = cached
+            posterImageView.isHidden = false
+        } else if item.isExtendedFormat {
+            posterImageView.isHidden = false
+            loadPosterFrame(for: item)
+        } else {
+            posterImageView.isHidden = true
+        }
 
         // Do not auto-transcode non-native extended formats (MKV/AVI/FLV) while off-screen.
         guard !item.isExtendedFormat else {
@@ -245,9 +270,11 @@ private final class WarmVideoSlotView: UIView {
 
     func activateAndPlay(rate: Float) {
         player.isMuted = false
-        player.defaultRate = rate
+        if abs(player.defaultRate - rate) > 0.01 {
+            player.defaultRate = rate
+        }
         if playerHostView.playerLayer.isReadyForDisplay && player.currentItem != nil {
-            playerHostView.alpha = 1
+            revealOpaquePlayerLayer()
         }
         // If at end, restart cleanly from 0.
         if let item = player.currentItem, item.duration.isNumeric {
@@ -282,8 +309,9 @@ private final class WarmVideoSlotView: UIView {
         player.pause()
         player.isMuted = true
         player.replaceCurrentItem(with: nil)
-        playerHostView.alpha = 0
+        playerHostView.isHidden = true
         posterImageView.image = nil
+        posterImageView.isHidden = false
         boundPageIndex = nil
         boundItemId = nil
         boundItem = nil
@@ -305,7 +333,7 @@ private final class WarmVideoSlotView: UIView {
                     self.hasItemFailed = true
                     self.onNativePlaybackFailed?(self, item)
                 } else if status == .readyToPlay && self.playerHostView.playerLayer.isReadyForDisplay {
-                    self.playerHostView.alpha = 1
+                    self.revealOpaquePlayerLayer()
                 }
             }
         }
@@ -366,18 +394,25 @@ private final class VerticalVideoFeedScrollView: UIScrollView {
     }
 }
 
+/// Isolated clock state observed ONLY by `VideoScrubberRow` so periodic time ticks
+/// NEVER trigger SwiftUI root body re-renders or `updateUIViewController` during video playback.
+@MainActor
+private final class VideoPlaybackClock: ObservableObject {
+    @Published var currentTimeSeconds: Double = 0
+    @Published var durationSeconds: Double = 0
+    var isUserScrubbing: Bool = false
+}
+
 @MainActor
 private final class VideoFeedPlaybackBridge: ObservableObject {
     @Published var isPlaying: Bool = true
-    @Published var currentTimeSeconds: Double = 0
-    @Published var durationSeconds: Double = 0
     @Published var isPreparingTranscode: Bool = false
     @Published var transcodeProgress: VideoTranscodeProgress?
     @Published var didConvertForPreview: Bool = false
     @Published var errorMessage: String?
     @Published var resumeBannerText: String?
 
-    var isUserScrubbing: Bool = false
+    let clock = VideoPlaybackClock()
     weak var controller: VerticalVideoFeedViewController?
 
     func togglePlayPause() {
@@ -385,7 +420,7 @@ private final class VideoFeedPlaybackBridge: ObservableObject {
     }
 
     func seek(to seconds: Double) {
-        currentTimeSeconds = seconds
+        clock.currentTimeSeconds = seconds
         controller?.seekActivePlayer(to: seconds)
     }
 
@@ -408,6 +443,53 @@ private final class VideoFeedPlaybackBridge: ObservableObject {
 
     func teardownAll() {
         controller?.teardownAllSlots()
+    }
+}
+
+private struct VideoScrubberRow: View {
+    @ObservedObject var clock: VideoPlaybackClock
+    let isPlaying: Bool
+    let onTogglePlayPause: () -> Void
+    let onSeek: (Double) -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: onTogglePlayPause) {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+            }
+
+            Text(FolderVideoLibraryService.formatDuration(clock.currentTimeSeconds))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(minWidth: 34, alignment: .trailing)
+
+            Slider(
+                value: Binding(
+                    get: {
+                        min(max(0, clock.currentTimeSeconds), max(1, clock.durationSeconds))
+                    },
+                    set: { newValue in
+                        clock.currentTimeSeconds = newValue
+                    }
+                ),
+                in: 0...max(1, clock.durationSeconds),
+                onEditingChanged: { editing in
+                    clock.isUserScrubbing = editing
+                    if !editing {
+                        onSeek(clock.currentTimeSeconds)
+                    }
+                }
+            )
+            .tint(.white)
+
+            Text(FolderVideoLibraryService.formatDuration(clock.durationSeconds))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.72))
+                .frame(minWidth: 34, alignment: .leading)
+        }
     }
 }
 
@@ -511,9 +593,11 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
         isAspectFill: Bool,
         playbackRate: Float
     ) {
-        self.playbackRate = playbackRate
-        for slot in slots {
-            slot.player.defaultRate = playbackRate
+        if abs(self.playbackRate - playbackRate) > 0.01 {
+            self.playbackRate = playbackRate
+            for slot in slots {
+                slot.player.defaultRate = playbackRate
+            }
         }
 
         if self.isAspectFill != isAspectFill {
@@ -820,12 +904,12 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
         }
         let cur = CMTimeGetSeconds(slot.player.currentTime())
         let dur = avItem.duration.isNumeric ? CMTimeGetSeconds(avItem.duration) : 0
-        if let bridge, !bridge.isUserScrubbing {
+        if let clock = bridge?.clock, !clock.isUserScrubbing {
             if cur.isFinite && cur >= 0 {
-                bridge.currentTimeSeconds = cur
+                clock.currentTimeSeconds = cur
             }
             if dur.isFinite && dur > 0 {
-                bridge.durationSeconds = dur
+                clock.durationSeconds = dur
             }
         }
     }
@@ -1428,45 +1512,12 @@ struct FolderVideoPlaybackSheet: View {
     }
 
     private var scrubberRow: some View {
-        HStack(spacing: 10) {
-            Button {
-                bridge.togglePlayPause()
-            } label: {
-                Image(systemName: bridge.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 24, height: 24)
-            }
-
-            Text(FolderVideoLibraryService.formatDuration(bridge.currentTimeSeconds))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.85))
-                .frame(minWidth: 34, alignment: .trailing)
-
-            Slider(
-                value: Binding(
-                    get: {
-                        min(max(0, bridge.currentTimeSeconds), max(1, bridge.durationSeconds))
-                    },
-                    set: { newValue in
-                        bridge.currentTimeSeconds = newValue
-                    }
-                ),
-                in: 0...max(1, bridge.durationSeconds),
-                onEditingChanged: { editing in
-                    bridge.isUserScrubbing = editing
-                    if !editing {
-                        bridge.seek(to: bridge.currentTimeSeconds)
-                    }
-                }
-            )
-            .tint(.white)
-
-            Text(FolderVideoLibraryService.formatDuration(bridge.durationSeconds))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.72))
-                .frame(minWidth: 34, alignment: .leading)
-        }
+        VideoScrubberRow(
+            clock: bridge.clock,
+            isPlaying: bridge.isPlaying,
+            onTogglePlayPause: { bridge.togglePlayPause() },
+            onSeek: { bridge.seek(to: $0) }
+        )
     }
 
     private var bottomOverlayBar: some View {
