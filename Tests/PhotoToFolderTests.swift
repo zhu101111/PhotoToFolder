@@ -3537,6 +3537,13 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertEqual(FolderVideoFeedPagingMath.prefetchIndices(around: 4, pageCount: 5), [3, 4])
         XCTAssertEqual(FolderVideoFeedPagingMath.prefetchIndices(around: 0, pageCount: 1), [0])
         XCTAssertEqual(FolderVideoFeedPagingMath.prefetchIndices(around: 0, pageCount: 0), [])
+
+        // 3-player warm slot ring window (Prev / Current / Next)
+        XCTAssertEqual(FolderVideoFeedPagingMath.warmSlotWindow(around: 0, pageCount: 5), [0, 1])
+        XCTAssertEqual(FolderVideoFeedPagingMath.warmSlotWindow(around: 2, pageCount: 5), [1, 2, 3])
+        XCTAssertEqual(FolderVideoFeedPagingMath.warmSlotWindow(around: 4, pageCount: 5), [3, 4])
+        XCTAssertEqual(FolderVideoFeedPagingMath.warmSlotWindow(around: 0, pageCount: 1), [0])
+        XCTAssertEqual(FolderVideoFeedPagingMath.warmSlotWindow(around: 0, pageCount: 0), [])
     }
 
     func testVideoTranscoderPreviewCacheSizeAndClear() throws {

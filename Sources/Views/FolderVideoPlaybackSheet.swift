@@ -1,5 +1,4 @@
 import AVFoundation
-import AVKit
 import SwiftUI
 import UIKit
 
@@ -19,13 +18,24 @@ enum FolderVideoFeedPagingMath {
         }
         return result
     }
+
+    /// Computes the exact 3-slot warm window `(previous, current, next)` for the 3-player ring pool.
+    static func warmSlotWindow(around index: Int, pageCount: Int) -> [Int] {
+        guard pageCount > 0 else { return [] }
+        let clamped = min(max(0, index), pageCount - 1)
+        var indices: [Int] = []
+        if clamped - 1 >= 0 { indices.append(clamped - 1) }
+        indices.append(clamped)
+        if clamped + 1 < pageCount { indices.append(clamped + 1) }
+        return indices
+    }
 }
 
 private final class VideoFeedPreviewFrameCache {
     static let shared = VideoFeedPreviewFrameCache()
     private let cache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 48
+        c.countLimit = 64
         return c
     }()
 
@@ -44,7 +54,6 @@ private final class VideoFeedPreviewFrameCache {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 1080, height: 1080)
-        // Nearest-keyframe at 0.0s matches the opening frame of playback for seamless thumbnail -> video handoff.
         generator.requestedTimeToleranceBefore = .positiveInfinity
         generator.requestedTimeToleranceAfter = .positiveInfinity
 
@@ -59,20 +68,78 @@ private final class VideoFeedPreviewFrameCache {
     }
 }
 
-private final class VideoFeedPreviewCardView: UIView {
-    private let imageView = UIImageView()
-    private var loadTask: Task<Void, Never>?
+/// Lightweight GPU-backed `AVPlayerLayer` view (zero `AVPlayerViewController` overhead or gesture fights).
+private final class PlayerLayerHostView: UIView {
+    override class var layerClass: AnyClass {
+        AVPlayerLayer.self
+    }
+
+    var playerLayer: AVPlayerLayer {
+        layer as! AVPlayerLayer
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        playerLayer.backgroundColor = UIColor.clear.cgColor
+        playerLayer.videoGravity = .resizeAspect
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+/// One pooled slot in the 3-player warm ring (`Prev`, `Current`, `Next`).
+/// Each slot owns its own `AVPlayer` + `AVPlayerLayer` + backing poster `UIImageView`,
+/// so adjacent videos are ALREADY decoded on GPU before the user even finishes swiping.
+private final class WarmVideoSlotView: UIView {
+    let player: AVPlayer = {
+        let p = AVPlayer()
+        // Local files do not need network stall buffering — start on the very next vsync frame!
+        p.automaticallyWaitsToMinimizeStalling = false
+        p.actionAtItemEnd = .pause
+        return p
+    }()
+
+    private let posterImageView = UIImageView()
+    private let playerHostView = PlayerLayerHostView()
+
+    private(set) var boundPageIndex: Int?
     private(set) var boundItemId: String?
+    private(set) var boundItem: FolderVideoItem?
+    private(set) var didConvertForPreview: Bool = false
+    private(set) var didFinishInitialSeek: Bool = false
+    private(set) var hasItemFailed: Bool = false
+    private(set) var pendingResumeBanner: String?
+
+    private var posterTask: Task<Void, Never>?
+    private var itemStatusObservation: NSKeyValueObservation?
+    private var readyForDisplayObservation: NSKeyValueObservation?
+    var onNativePlaybackFailed: ((WarmVideoSlotView, FolderVideoItem) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .black
         clipsToBounds = true
 
-        imageView.contentMode = .scaleAspectFit
-        imageView.clipsToBounds = true
-        imageView.backgroundColor = .black
-        addSubview(imageView)
+        posterImageView.backgroundColor = .black
+        posterImageView.contentMode = .scaleAspectFit
+        posterImageView.clipsToBounds = true
+        addSubview(posterImageView)
+
+        playerHostView.playerLayer.player = player
+        playerHostView.alpha = 0
+        addSubview(playerHostView)
+
+        readyForDisplayObservation = playerHostView.playerLayer.observe(\.isReadyForDisplay, options: [.new]) { [weak self] layer, _ in
+            let ready = layer.isReadyForDisplay
+            Task { @MainActor [weak self] in
+                guard let self, ready, self.player.currentItem != nil else { return }
+                self.playerHostView.alpha = 1
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -82,39 +149,177 @@ private final class VideoFeedPreviewCardView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        imageView.frame = bounds
+        posterImageView.frame = bounds
+        playerHostView.frame = bounds
     }
 
     func setAspectFill(_ isAspectFill: Bool) {
-        imageView.contentMode = isAspectFill ? .scaleAspectFill : .scaleAspectFit
+        posterImageView.contentMode = isAspectFill ? .scaleAspectFill : .scaleAspectFit
+        playerHostView.playerLayer.videoGravity = isAspectFill ? .resizeAspectFill : .resizeAspect
     }
 
-    func configure(with item: FolderVideoItem?, index: Int, totalCount: Int) {
-        guard let item else {
-            loadTask?.cancel()
-            loadTask = nil
-            boundItemId = nil
-            imageView.image = nil
-            isHidden = true
+    /// Pre-warms this slot for `item` at `pageIndex`.
+    /// For native MP4/MOV/M4V files, immediately attaches an `AVPlayerItem` and seeks to saved progress (or 0)
+    /// while paused & muted so the first video frame is ALREADY decoded in `AVPlayerLayer` on GPU.
+    func prepare(
+        item: FolderVideoItem,
+        pageIndex: Int,
+        savedProgress: VideoPlaybackPositionRecord?,
+        playbackRate: Float
+    ) {
+        // Fast path: already warm for this exact item & page!
+        if boundItemId == item.id && boundPageIndex == pageIndex && !hasItemFailed {
+            player.defaultRate = playbackRate
             return
         }
 
+        resetSlot()
+        boundPageIndex = pageIndex
+        boundItemId = item.id
+        boundItem = item
         isHidden = false
 
-        guard boundItemId != item.id else { return }
-        boundItemId = item.id
-        loadTask?.cancel()
+        loadPosterFrame(for: item)
 
-        let cacheKey = "\(item.id)#\(item.fileSize)"
-        if let cached = VideoFeedPreviewFrameCache.shared.cachedImage(for: cacheKey) {
-            imageView.image = cached
+        // Do not auto-transcode non-native extended formats (MKV/AVI/FLV) while off-screen.
+        guard !item.isExtendedFormat else {
             return
         }
 
-        imageView.image = nil
+        let asset = AVURLAsset(url: item.fileURL)
+        let avItem = AVPlayerItem(asset: asset)
+        avItem.preferredForwardBufferDuration = 2.0
+
+        player.isMuted = true
+        player.defaultRate = playbackRate
+        player.replaceCurrentItem(with: avItem)
+
+        observeItemStatus(avItem, for: item)
+
+        if let saved = savedProgress, !saved.isCompleted, saved.positionSeconds >= 3 {
+            let targetTime = CMTime(seconds: saved.positionSeconds, preferredTimescale: 600)
+            pendingResumeBanner = "已从 \(FolderVideoLibraryService.formatDuration(saved.positionSeconds)) 续播（\(saved.shortProgressLabel)）"
+            let expectedId = item.id
+            player.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.boundItemId == expectedId else { return }
+                    self.didFinishInitialSeek = true
+                }
+            }
+        } else {
+            didFinishInitialSeek = true
+        }
+    }
+
+    /// Attaches a converted/playable URL (used for MKV/WebM/AVI/FLV or failed native MP4 fallback).
+    func attachConvertedPlayableURL(
+        _ playableURL: URL,
+        for item: FolderVideoItem,
+        savedProgress: VideoPlaybackPositionRecord?,
+        playbackRate: Float
+    ) {
+        guard boundItemId == item.id else { return }
+        hasItemFailed = false
+        didConvertForPreview = (playableURL != item.fileURL)
+
+        let avItem = AVPlayerItem(url: playableURL)
+        avItem.preferredForwardBufferDuration = 2.0
+        player.defaultRate = playbackRate
+        player.replaceCurrentItem(with: avItem)
+        observeItemStatus(avItem, for: item)
+
+        if let saved = savedProgress, !saved.isCompleted, saved.positionSeconds >= 3 {
+            let targetTime = CMTime(seconds: saved.positionSeconds, preferredTimescale: 600)
+            pendingResumeBanner = "已从 \(FolderVideoLibraryService.formatDuration(saved.positionSeconds)) 续播（\(saved.shortProgressLabel)）"
+            let expectedId = item.id
+            player.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.boundItemId == expectedId else { return }
+                    self.didFinishInitialSeek = true
+                }
+            }
+        } else {
+            didFinishInitialSeek = true
+        }
+    }
+
+    func activateAndPlay(rate: Float) {
+        player.isMuted = false
+        player.defaultRate = rate
+        if playerHostView.playerLayer.isReadyForDisplay && player.currentItem != nil {
+            playerHostView.alpha = 1
+        }
+        // If at end, restart cleanly from 0.
+        if let item = player.currentItem, item.duration.isNumeric {
+            let dur = CMTimeGetSeconds(item.duration)
+            let cur = CMTimeGetSeconds(player.currentTime())
+            if dur > 1 && cur >= dur - 0.25 {
+                player.seek(to: .zero)
+            }
+        }
+        player.play()
+        if abs(rate - 1.0) > 0.01 {
+            player.rate = rate
+        }
+    }
+
+    func deactivateAndPause() {
+        player.pause()
+        player.isMuted = true
+    }
+
+    func consumeResumeBanner() -> String? {
+        let text = pendingResumeBanner
+        pendingResumeBanner = nil
+        return text
+    }
+
+    func resetSlot() {
+        posterTask?.cancel()
+        posterTask = nil
+        itemStatusObservation?.invalidate()
+        itemStatusObservation = nil
+        player.pause()
+        player.isMuted = true
+        player.replaceCurrentItem(with: nil)
+        playerHostView.alpha = 0
+        posterImageView.image = nil
+        boundPageIndex = nil
+        boundItemId = nil
+        boundItem = nil
+        didConvertForPreview = false
+        didFinishInitialSeek = false
+        hasItemFailed = false
+        pendingResumeBanner = nil
+        isHidden = true
+    }
+
+    private func observeItemStatus(_ avItem: AVPlayerItem, for item: FolderVideoItem) {
+        itemStatusObservation?.invalidate()
+        let targetId = item.id
+        itemStatusObservation = avItem.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
+            let status = observedItem.status
+            Task { @MainActor [weak self] in
+                guard let self, self.boundItemId == targetId else { return }
+                if status == .failed {
+                    self.hasItemFailed = true
+                    self.onNativePlaybackFailed?(self, item)
+                } else if status == .readyToPlay && self.playerHostView.playerLayer.isReadyForDisplay {
+                    self.playerHostView.alpha = 1
+                }
+            }
+        }
+    }
+
+    private func loadPosterFrame(for item: FolderVideoItem) {
+        let cacheKey = "\(item.id)#\(item.fileSize)"
+        if let cached = VideoFeedPreviewFrameCache.shared.cachedImage(for: cacheKey) {
+            posterImageView.image = cached
+            return
+        }
         let targetId = item.id
         let fileURL = item.fileURL
-        loadTask = Task.detached(priority: .userInitiated) { [weak self] in
+        posterTask = Task.detached(priority: .userInitiated) { [weak self] in
             let image = VideoFeedPreviewFrameCache.generateFrame(for: fileURL)
             if let image {
                 VideoFeedPreviewFrameCache.shared.store(image, for: cacheKey)
@@ -122,7 +327,7 @@ private final class VideoFeedPreviewCardView: UIView {
             guard !Task.isCancelled else { return }
             await MainActor.run { [weak self] in
                 guard let self, self.boundItemId == targetId else { return }
-                self.imageView.image = image
+                self.posterImageView.image = image
             }
         }
     }
@@ -130,8 +335,12 @@ private final class VideoFeedPreviewCardView: UIView {
     override func willMove(toSuperview newSuperview: UIView?) {
         super.willMove(toSuperview: newSuperview)
         if newSuperview == nil {
-            loadTask?.cancel()
-            loadTask = nil
+            posterTask?.cancel()
+            posterTask = nil
+            itemStatusObservation?.invalidate()
+            itemStatusObservation = nil
+            readyForDisplayObservation?.invalidate()
+            readyForDisplayObservation = nil
         }
     }
 }
@@ -142,9 +351,9 @@ private final class VerticalVideoFeedScrollView: UIScrollView {
             let refView = superview ?? self
             let location = panGestureRecognizer.location(in: refView)
             let height = refView.bounds.height
-            // Keep top bar and bottom native AVPlayerViewController scrubber completely untouched.
+            // Keep top bar and bottom scrubber / controls bar untouched.
             let topExclusion: CGFloat = 72
-            let bottomExclusion: CGFloat = 105
+            let bottomExclusion: CGFloat = 128
             if location.y <= topExclusion || location.y >= max(topExclusion + 40, height - bottomExclusion) {
                 return false
             }
@@ -157,24 +366,74 @@ private final class VerticalVideoFeedScrollView: UIScrollView {
     }
 }
 
+@MainActor
+private final class VideoFeedPlaybackBridge: ObservableObject {
+    @Published var isPlaying: Bool = true
+    @Published var currentTimeSeconds: Double = 0
+    @Published var durationSeconds: Double = 0
+    @Published var isPreparingTranscode: Bool = false
+    @Published var transcodeProgress: VideoTranscodeProgress?
+    @Published var didConvertForPreview: Bool = false
+    @Published var errorMessage: String?
+    @Published var resumeBannerText: String?
+
+    var isUserScrubbing: Bool = false
+    weak var controller: VerticalVideoFeedViewController?
+
+    func togglePlayPause() {
+        controller?.togglePlayPause()
+    }
+
+    func seek(to seconds: Double) {
+        currentTimeSeconds = seconds
+        controller?.seekActivePlayer(to: seconds)
+    }
+
+    func restartFromBeginning() {
+        resumeBannerText = nil
+        controller?.restartActivePlayerFromBeginning()
+    }
+
+    func applyRate(_ rate: Float) {
+        controller?.applyPlaybackRate(rate)
+    }
+
+    func retryCurrent() {
+        controller?.retryActiveEpisode()
+    }
+
+    func persistCurrentPosition() {
+        controller?.persistActivePosition()
+    }
+
+    func teardownAll() {
+        controller?.teardownAllSlots()
+    }
+}
+
 private final class VerticalVideoFeedViewController: UIViewController, UIScrollViewDelegate {
     private let scrollView = VerticalVideoFeedScrollView()
-    private let playerVC = AVPlayerViewController()
-    private let prevCard = VideoFeedPreviewCardView()
-    private let currentBackdropCard = VideoFeedPreviewCardView()
-    private let nextCard = VideoFeedPreviewCardView()
+    // 3-slot warm AVPlayerLayer ring pool (Prev / Current / Next) — zero decoder teardown on swipe!
+    private let slots: [WarmVideoSlotView] = [WarmVideoSlotView(), WarmVideoSlotView(), WarmVideoSlotView()]
 
     private var playlist: [FolderVideoItem] = []
     private var currentIndex: Int = 0
-    private var previewAnchorIndex: Int = 0
     private var isAspectFill: Bool = false
+    private var playbackRate: Float = 1.0
     private var lastLayoutSize: CGSize = .zero
-    private var prefetchTasks: [String: Task<Void, Never>] = [:]
-    private var isAwaitingNewItemDisplay: Bool = false
-    private var readyForDisplayObservation: NSKeyValueObservation?
-    private var currentItemObservation: NSKeyValueObservation?
-    private var fallbackRevealWorkItem: DispatchWorkItem?
+    private var activeTranscodeTask: Task<Void, Never>?
+    private var activeSlotRef: WarmVideoSlotView?
+    private var endOfItemObserver: NSObjectProtocol?
+    private var progressTickTimer: Timer?
+    private var activeScopedURL: URL?
+    var isAdHocFileSelection: Bool = false
+
+    weak var bridge: VideoFeedPlaybackBridge?
+    var savedProgressProvider: ((FolderVideoItem) -> VideoPlaybackPositionRecord?)?
+    var onSaveProgress: ((FolderVideoItem, Double, Double) -> Void)?
+    var onMarkCompleted: ((FolderVideoItem, Double) -> Void)?
     var onPageSelected: ((Int) -> Void)?
+    var onAutoPlayNextRequested: (() -> Void)?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -193,89 +452,33 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
         scrollView.delegate = self
         view.addSubview(scrollView)
 
-        scrollView.addSubview(prevCard)
-        scrollView.addSubview(currentBackdropCard)
-        scrollView.addSubview(nextCard)
+        for slot in slots {
+            slot.isHidden = true
+            slot.onNativePlaybackFailed = { [weak self] failedSlot, item in
+                self?.handleNativePlaybackFailure(in: failedSlot, for: item)
+            }
+            scrollView.addSubview(slot)
+        }
 
-        playerVC.showsPlaybackControls = true
-        playerVC.allowsPictureInPicturePlayback = false
-        playerVC.entersFullScreenWhenPlaybackBegins = false
-        playerVC.exitsFullScreenWhenPlaybackEnds = false
-        playerVC.view.backgroundColor = .black
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
+        tap.cancelsTouchesInView = false
+        scrollView.addGestureRecognizer(tap)
 
-        addChild(playerVC)
-        scrollView.addSubview(playerVC.view)
-        playerVC.didMove(toParent: self)
-
-        readyForDisplayObservation = playerVC.observe(\.isReadyForDisplay, options: [.new]) { [weak self] _, _ in
+        endOfItemObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let endedItem = notification.object as? AVPlayerItem else { return }
             Task { @MainActor [weak self] in
-                self?.revealPlayerIfReady()
+                self?.handlePlayerItemDidReachEnd(endedItem)
             }
         }
-    }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        if readyForDisplayObservation == nil {
-            readyForDisplayObservation = playerVC.observe(\.isReadyForDisplay, options: [.new]) { [weak self] _, _ in
-                Task { @MainActor [weak self] in
-                    self?.revealPlayerIfReady()
-                }
-            }
-        }
-        if currentItemObservation == nil, let player = playerVC.player {
-            attachPlayerObserverIfNeeded(for: player)
-        }
-    }
-
-    private func attachPlayerObserverIfNeeded(for player: AVPlayer) {
-        currentItemObservation?.invalidate()
-        currentItemObservation = player.observe(\.currentItem, options: [.new]) { [weak self] player, _ in
-            let hasItem = (player.currentItem != nil)
+        progressTickTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                if hasItem {
-                    self.scheduleFallbackRevealIfNeeded()
-                    self.revealPlayerIfReady()
-                }
+                self?.tickActivePlaybackClock()
             }
-        }
-    }
-
-    private func hidePlayerUntilNewFrameReady() {
-        isAwaitingNewItemDisplay = true
-        fallbackRevealWorkItem?.cancel()
-        fallbackRevealWorkItem = nil
-        playerVC.view.layer.removeAllAnimations()
-        playerVC.view.alpha = 0
-    }
-
-    private func scheduleFallbackRevealIfNeeded() {
-        guard isAwaitingNewItemDisplay else { return }
-        fallbackRevealWorkItem?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.isAwaitingNewItemDisplay else { return }
-            self.revealPlayerView()
-        }
-        fallbackRevealWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
-    }
-
-    private func revealPlayerIfReady() {
-        guard isAwaitingNewItemDisplay,
-              playerVC.player?.currentItem != nil,
-              playerVC.isReadyForDisplay else {
-            return
-        }
-        revealPlayerView()
-    }
-
-    private func revealPlayerView() {
-        isAwaitingNewItemDisplay = false
-        fallbackRevealWorkItem?.cancel()
-        fallbackRevealWorkItem = nil
-        UIView.animate(withDuration: 0.08, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
-            self.playerVC.view.alpha = 1
         }
     }
 
@@ -295,33 +498,32 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
             if abs(scrollView.contentOffset.y - targetOffsetY) > 0.5 {
                 scrollView.setContentOffset(CGPoint(x: 0, y: targetOffsetY), animated: false)
             }
-            layoutSlots(anchorIndex: currentIndex, playerIndex: currentIndex)
+            repositionSlotsForCurrentSize()
+            if !playlist.isEmpty {
+                syncWarmSlots(around: currentIndex, activateCurrent: activeSlotRef == nil)
+            }
         }
     }
 
     func configure(
-        player: AVPlayer,
         playlist: [FolderVideoItem],
         currentIndex: Int,
-        isAspectFill: Bool
+        isAspectFill: Bool,
+        playbackRate: Float
     ) {
-        if playerVC.player !== player {
-            playerVC.player = player
-            attachPlayerObserverIfNeeded(for: player)
+        self.playbackRate = playbackRate
+        for slot in slots {
+            slot.player.defaultRate = playbackRate
         }
 
-        let desiredGravity: AVLayerVideoGravity = isAspectFill ? .resizeAspectFill : .resizeAspect
-        if playerVC.videoGravity != desiredGravity {
-            playerVC.videoGravity = desiredGravity
-        }
         if self.isAspectFill != isAspectFill {
             self.isAspectFill = isAspectFill
-            prevCard.setAspectFill(isAspectFill)
-            currentBackdropCard.setAspectFill(isAspectFill)
-            nextCard.setAspectFill(isAspectFill)
+            for slot in slots {
+                slot.setAspectFill(isAspectFill)
+            }
         }
 
-        let playlistChanged = self.playlist.count != playlist.count
+        let playlistChanged = (self.playlist.count != playlist.count) || (self.playlist.first?.id != playlist.first?.id)
         self.playlist = playlist
         scrollView.isScrollEnabled = playlist.count > 1
 
@@ -330,109 +532,317 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
         self.currentIndex = clampedIndex
 
         let size = view.bounds.size
-        if size.width > 0, size.height > 0 {
-            if playlistChanged {
-                scrollView.contentSize = CGSize(
-                    width: size.width,
-                    height: size.height * CGFloat(max(1, playlist.count))
-                )
-            }
+        guard size.width > 0, size.height > 0, !playlist.isEmpty else { return }
 
-            if indexChanged || playlistChanged {
-                if indexChanged {
-                    // Prevent previous video's last frame from flashing when switching via button / auto-play.
-                    hidePlayerUntilNewFrameReady()
-                    player.pause()
-                    player.replaceCurrentItem(with: nil)
-                }
-                let targetOffsetY = CGFloat(clampedIndex) * size.height
-                let distancePages = abs(scrollView.contentOffset.y - targetOffsetY) / size.height
-                let shouldAnimate = indexChanged && !playlistChanged && distancePages <= 1.1 && !scrollView.isDragging && !scrollView.isDecelerating
-                if abs(scrollView.contentOffset.y - targetOffsetY) > 1.0 {
-                    scrollView.setContentOffset(CGPoint(x: 0, y: targetOffsetY), animated: shouldAnimate)
-                }
-                previewAnchorIndex = clampedIndex
-                layoutSlots(anchorIndex: clampedIndex, playerIndex: clampedIndex)
-                prefetchNeighborFrames(around: clampedIndex)
-            } else if prevCard.boundItemId == nil && nextCard.boundItemId == nil {
-                layoutSlots(anchorIndex: clampedIndex, playerIndex: clampedIndex)
-                prefetchNeighborFrames(around: clampedIndex)
+        if playlistChanged {
+            scrollView.contentSize = CGSize(
+                width: size.width,
+                height: size.height * CGFloat(max(1, playlist.count))
+            )
+        }
+
+        if indexChanged || playlistChanged || activeSlotRef == nil {
+            let targetOffsetY = CGFloat(clampedIndex) * size.height
+            let distancePages = abs(scrollView.contentOffset.y - targetOffsetY) / size.height
+            let shouldAnimate = indexChanged && !playlistChanged && distancePages <= 1.1 && !scrollView.isDragging && !scrollView.isDecelerating
+            if abs(scrollView.contentOffset.y - targetOffsetY) > 1.0 {
+                scrollView.setContentOffset(CGPoint(x: 0, y: targetOffsetY), animated: shouldAnimate)
             }
+            syncWarmSlots(around: clampedIndex, activateCurrent: true)
         }
     }
+
+    // MARK: - 3-Slot Warm Ring Management
 
     private func pageFrame(for index: Int) -> CGRect {
         let size = view.bounds.size
         return CGRect(x: 0, y: CGFloat(index) * size.height, width: size.width, height: size.height)
     }
 
-    private func layoutSlots(anchorIndex: Int, playerIndex: Int) {
-        let size = view.bounds.size
-        guard size.width > 0, size.height > 0 else { return }
-
-        playerVC.view.frame = pageFrame(for: playerIndex)
-
-        let prevIndex = anchorIndex - 1
-        if playlist.indices.contains(prevIndex) {
-            prevCard.frame = pageFrame(for: prevIndex)
-            prevCard.configure(with: playlist[prevIndex], index: prevIndex, totalCount: playlist.count)
-        } else {
-            prevCard.configure(with: nil, index: prevIndex, totalCount: playlist.count)
-        }
-
-        if playlist.indices.contains(anchorIndex) {
-            currentBackdropCard.frame = pageFrame(for: anchorIndex)
-            currentBackdropCard.configure(with: playlist[anchorIndex], index: anchorIndex, totalCount: playlist.count)
-        } else {
-            currentBackdropCard.configure(with: nil, index: anchorIndex, totalCount: playlist.count)
-        }
-
-        let nextIndex = anchorIndex + 1
-        if playlist.indices.contains(nextIndex) {
-            nextCard.frame = pageFrame(for: nextIndex)
-            nextCard.configure(with: playlist[nextIndex], index: nextIndex, totalCount: playlist.count)
-        } else {
-            nextCard.configure(with: nil, index: nextIndex, totalCount: playlist.count)
+    private func repositionSlotsForCurrentSize() {
+        for slot in slots {
+            if let page = slot.boundPageIndex {
+                slot.frame = pageFrame(for: page)
+            }
         }
     }
 
-    private func prefetchNeighborFrames(around index: Int) {
-        let indices = FolderVideoFeedPagingMath.prefetchIndices(around: index, pageCount: playlist.count)
-        for idx in indices {
-            let item = playlist[idx]
-            let cacheKey = "\(item.id)#\(item.fileSize)"
-            guard VideoFeedPreviewFrameCache.shared.cachedImage(for: cacheKey) == nil,
-                  prefetchTasks[cacheKey] == nil else {
-                continue
-            }
-            let fileURL = item.fileURL
-            prefetchTasks[cacheKey] = Task.detached(priority: .utility) { [weak self] in
-                if let image = VideoFeedPreviewFrameCache.generateFrame(for: fileURL) {
-                    VideoFeedPreviewFrameCache.shared.store(image, for: cacheKey)
-                }
-                await MainActor.run { [weak self] in
-                    self?.prefetchTasks.removeValue(forKey: cacheKey)
-                }
+    /// Assigns the 3 pooled `WarmVideoSlotView`s to `[center - 1, center, center + 1]`,
+    /// reusing any slot that ALREADY holds the target item (0ms rotation, zero decoder teardown!).
+    private func ensureSecurityScope(for item: FolderVideoItem) {
+        let scopeTarget = isAdHocFileSelection ? item.fileURL : item.rootFolderURL
+        if activeScopedURL != scopeTarget {
+            activeScopedURL?.stopAccessingSecurityScopedResource()
+            activeScopedURL = scopeTarget.startAccessingSecurityScopedResource() ? scopeTarget : nil
+        }
+    }
+
+    private func syncWarmSlots(around centerIndex: Int, activateCurrent: Bool) {
+        guard playlist.indices.contains(centerIndex) else { return }
+        ensureSecurityScope(for: playlist[centerIndex])
+
+        let desiredPages = FolderVideoFeedPagingMath.warmSlotWindow(around: centerIndex, pageCount: playlist.count)
+        let desiredSet = Set(desiredPages)
+
+        // 1. Identify which slots already match one of the desired pages.
+        var assignedByPage: [Int: WarmVideoSlotView] = [:]
+        var freeSlots: [WarmVideoSlotView] = []
+
+        for slot in slots {
+            if let boundPage = slot.boundPageIndex,
+               desiredSet.contains(boundPage),
+               playlist.indices.contains(boundPage),
+               slot.boundItemId == playlist[boundPage].id,
+               assignedByPage[boundPage] == nil {
+                assignedByPage[boundPage] = slot
+            } else {
+                freeSlots.append(slot)
             }
         }
+
+        // 2. Assign free slots to any missing pages in `desiredPages`.
+        for page in desiredPages where assignedByPage[page] == nil {
+            guard let slot = freeSlots.popLast() else { break }
+            let item = playlist[page]
+            slot.frame = pageFrame(for: page)
+            slot.setAspectFill(isAspectFill)
+            slot.prepare(
+                item: item,
+                pageIndex: page,
+                savedProgress: savedProgressProvider?(item),
+                playbackRate: playbackRate
+            )
+            assignedByPage[page] = slot
+        }
+
+        // 3. Reset any leftover unused slot (e.g. when playlist has only 1–2 items).
+        for unused in freeSlots {
+            unused.resetSlot()
+        }
+
+        // 4. Ensure frames & pause state of neighbor slots.
+        for (page, slot) in assignedByPage {
+            slot.frame = pageFrame(for: page)
+            if page != centerIndex {
+                slot.deactivateAndPause()
+            }
+        }
+
+        guard activateCurrent, let currentSlot = assignedByPage[centerIndex] else { return }
+        activateSlot(currentSlot, for: playlist[centerIndex])
+    }
+
+    private func activateSlot(_ slot: WarmVideoSlotView, for item: FolderVideoItem) {
+        activeTranscodeTask?.cancel()
+        activeTranscodeTask = nil
+        VideoTranscoderService.cancelActiveTranscode()
+
+        activeSlotRef = slot
+        bridge?.errorMessage = nil
+        bridge?.transcodeProgress = nil
+        bridge?.isPreparingTranscode = false
+        bridge?.didConvertForPreview = slot.didConvertForPreview
+        bridge?.resumeBannerText = nil
+
+        if item.isExtendedFormat && slot.player.currentItem == nil {
+            startTranscodeForActiveSlot(slot, item: item)
+            return
+        }
+
+        // INSTANT PLAYBACK: slot is ALREADY warm with decoded first frame in AVPlayerLayer!
+        slot.activateAndPlay(rate: playbackRate)
+        bridge?.isPlaying = true
+        tickActivePlaybackClock()
+
+        if let banner = slot.consumeResumeBanner() {
+            showResumeBanner(banner, for: item.id)
+        }
+    }
+
+    private func handleNativePlaybackFailure(in slot: WarmVideoSlotView, for item: FolderVideoItem) {
+        guard slot === activeSlotRef, slot.boundItemId == item.id else { return }
+        startTranscodeForActiveSlot(slot, item: item)
+    }
+
+    private func startTranscodeForActiveSlot(_ slot: WarmVideoSlotView, item: FolderVideoItem) {
+        activeTranscodeTask?.cancel()
+        bridge?.isPreparingTranscode = true
+        bridge?.isPlaying = false
+        bridge?.errorMessage = nil
+
+        let expectedId = item.id
+        activeTranscodeTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let playableURL = try await VideoTranscoderService.preparePlayablePreviewURL(
+                    for: item.fileURL,
+                    fileSize: item.fileSize,
+                    onProgress: { [weak self] tp in
+                        Task { @MainActor [weak self] in
+                            self?.bridge?.transcodeProgress = tp
+                        }
+                    }
+                )
+                guard !Task.isCancelled, self.activeSlotRef === slot, slot.boundItemId == expectedId else { return }
+                self.bridge?.isPreparingTranscode = false
+                self.bridge?.transcodeProgress = nil
+                self.bridge?.didConvertForPreview = (playableURL != item.fileURL)
+
+                slot.attachConvertedPlayableURL(
+                    playableURL,
+                    for: item,
+                    savedProgress: self.savedProgressProvider?(item),
+                    playbackRate: self.playbackRate
+                )
+                slot.activateAndPlay(rate: self.playbackRate)
+                self.bridge?.isPlaying = true
+                if let banner = slot.consumeResumeBanner() {
+                    self.showResumeBanner(banner, for: item.id)
+                }
+            } catch {
+                guard !Task.isCancelled, self.activeSlotRef === slot, slot.boundItemId == expectedId else { return }
+                self.bridge?.isPreparingTranscode = false
+                self.bridge?.transcodeProgress = nil
+                self.bridge?.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func showResumeBanner(_ text: String, for itemId: String) {
+        bridge?.resumeBannerText = text
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard let self, self.activeSlotRef?.boundItemId == itemId else { return }
+            if self.bridge?.resumeBannerText == text {
+                self.bridge?.resumeBannerText = nil
+            }
+        }
+    }
+
+    // MARK: - Playback Controls (Called via Bridge / Tap)
+
+    @objc private func handleSingleTap(_ gesture: UITapGestureRecognizer) {
+        let location = gesture.location(in: view)
+        let height = view.bounds.height
+        guard location.y > 72 && location.y < max(112, height - 128) else { return }
+        togglePlayPause()
+    }
+
+    func togglePlayPause() {
+        guard let slot = activeSlotRef, slot.player.currentItem != nil else { return }
+        if slot.player.timeControlStatus == .paused {
+            slot.activateAndPlay(rate: playbackRate)
+            bridge?.isPlaying = true
+        } else {
+            slot.player.pause()
+            bridge?.isPlaying = false
+            persistActivePosition()
+        }
+    }
+
+    func seekActivePlayer(to seconds: Double) {
+        guard let slot = activeSlotRef, slot.player.currentItem != nil else { return }
+        let target = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
+        slot.player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func restartActivePlayerFromBeginning() {
+        guard let slot = activeSlotRef, slot.player.currentItem != nil else { return }
+        slot.player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.activeSlotRef === slot else { return }
+                slot.activateAndPlay(rate: self.playbackRate)
+                self.bridge?.isPlaying = true
+            }
+        }
+    }
+
+    func applyPlaybackRate(_ rate: Float) {
+        playbackRate = rate
+        for slot in slots {
+            slot.player.defaultRate = rate
+        }
+        if let slot = activeSlotRef, slot.player.timeControlStatus != .paused {
+            slot.player.rate = rate
+        }
+    }
+
+    func retryActiveEpisode() {
+        guard let slot = activeSlotRef, let item = slot.boundItem, let page = slot.boundPageIndex else { return }
+        slot.resetSlot()
+        slot.frame = pageFrame(for: page)
+        slot.setAspectFill(isAspectFill)
+        slot.prepare(
+            item: item,
+            pageIndex: page,
+            savedProgress: savedProgressProvider?(item),
+            playbackRate: playbackRate
+        )
+        activateSlot(slot, for: item)
+    }
+
+    func persistActivePosition() {
+        guard let slot = activeSlotRef,
+              slot.didFinishInitialSeek,
+              let item = slot.boundItem,
+              let avItem = slot.player.currentItem else {
+            return
+        }
+        let seconds = CMTimeGetSeconds(slot.player.currentTime())
+        let duration = avItem.duration.isNumeric ? CMTimeGetSeconds(avItem.duration) : 0
+        if seconds.isFinite && duration.isFinite && duration > 5 {
+            onSaveProgress?(item, seconds, duration)
+        }
+    }
+
+    func teardownAllSlots() {
+        persistActivePosition()
+        activeTranscodeTask?.cancel()
+        activeTranscodeTask = nil
+        VideoTranscoderService.cancelActiveTranscode()
+        progressTickTimer?.invalidate()
+        progressTickTimer = nil
+        if let observer = endOfItemObserver {
+            NotificationCenter.default.removeObserver(observer)
+            endOfItemObserver = nil
+        }
+        for slot in slots {
+            slot.resetSlot()
+        }
+        activeSlotRef = nil
+        activeScopedURL?.stopAccessingSecurityScopedResource()
+        activeScopedURL = nil
+    }
+
+    private func tickActivePlaybackClock() {
+        guard let slot = activeSlotRef, let avItem = slot.player.currentItem else {
+            return
+        }
+        let cur = CMTimeGetSeconds(slot.player.currentTime())
+        let dur = avItem.duration.isNumeric ? CMTimeGetSeconds(avItem.duration) : 0
+        if let bridge, !bridge.isUserScrubbing {
+            if cur.isFinite && cur >= 0 {
+                bridge.currentTimeSeconds = cur
+            }
+            if dur.isFinite && dur > 0 {
+                bridge.durationSeconds = dur
+            }
+        }
+    }
+
+    private func handlePlayerItemDidReachEnd(_ endedItem: AVPlayerItem) {
+        guard let slot = activeSlotRef,
+              slot.player.currentItem === endedItem,
+              let item = slot.boundItem else {
+            return
+        }
+        let duration = endedItem.duration.isNumeric ? CMTimeGetSeconds(endedItem.duration) : 0
+        onMarkCompleted?(item, duration)
+        bridge?.isPlaying = false
+        onAutoPlayNextRequested?()
     }
 
     // MARK: - UIScrollViewDelegate
-
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        let pageHeight = view.bounds.height
-        guard pageHeight > 0, playlist.count > 1 else { return }
-        let anchor = FolderVideoFeedPagingMath.settledPage(
-            contentOffsetY: scrollView.contentOffset.y,
-            pageHeight: pageHeight,
-            pageCount: playlist.count
-        )
-        if anchor != previewAnchorIndex {
-            previewAnchorIndex = anchor
-            layoutSlots(anchorIndex: anchor, playerIndex: currentIndex)
-            prefetchNeighborFrames(around: anchor)
-        }
-    }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         commitSettledPageIfNeeded()
@@ -458,65 +868,72 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
         )
         guard settled != currentIndex else { return }
 
-        // 1. Hide playerVC BEFORE moving it onto the new page so the previous video's frozen frame
-        //    can NEVER flash on top of the new page's preview thumbnail.
-        hidePlayerUntilNewFrameReady()
-        playerVC.player?.pause()
+        // 1. Save progress and pause the outgoing video immediately.
+        persistActivePosition()
+        activeSlotRef?.deactivateAndPause()
 
-        // 2. Notify SwiftUI while the old item is still attached so persistCurrentPosition() saves exact progress.
+        // 2. Rotate our 3-player warm ring synchronously -> next slot is ALREADY decoded and plays on this exact frame!
         currentIndex = settled
-        previewAnchorIndex = settled
+        syncWarmSlots(around: settled, activateCurrent: true)
+
+        // 3. Notify SwiftUI to update header/footer metadata.
         onPageSelected?(settled)
-
-        // 3. Flush old item buffer so isReadyForDisplay resets cleanly for the incoming episode.
-        playerVC.player?.replaceCurrentItem(with: nil)
-
-        // 4. Move the hidden playerVC onto the settled page (currentBackdropCard stays visible underneath).
-        layoutSlots(anchorIndex: settled, playerIndex: settled)
-        prefetchNeighborFrames(around: settled)
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        fallbackRevealWorkItem?.cancel()
-        fallbackRevealWorkItem = nil
-        readyForDisplayObservation?.invalidate()
-        readyForDisplayObservation = nil
-        currentItemObservation?.invalidate()
-        currentItemObservation = nil
-        for task in prefetchTasks.values {
-            task.cancel()
+        if isBeingDismissed || isMovingFromParent {
+            teardownAllSlots()
         }
-        prefetchTasks.removeAll()
     }
 }
 
 private struct NativeVerticalVideoFeedView: UIViewControllerRepresentable {
-    let player: AVPlayer
+    let bridge: VideoFeedPlaybackBridge
     let playlist: [FolderVideoItem]
     let currentIndex: Int
     let isAspectFill: Bool
+    let playbackRate: Float
+    let isAdHocFileSelection: Bool
+    let savedProgressProvider: (FolderVideoItem) -> VideoPlaybackPositionRecord?
+    let onSaveProgress: (FolderVideoItem, Double, Double) -> Void
+    let onMarkCompleted: (FolderVideoItem, Double) -> Void
     let onPageSelected: (Int) -> Void
+    let onAutoPlayNextRequested: () -> Void
 
     func makeUIViewController(context: Context) -> VerticalVideoFeedViewController {
         let vc = VerticalVideoFeedViewController()
+        vc.bridge = bridge
+        bridge.controller = vc
+        vc.isAdHocFileSelection = isAdHocFileSelection
+        vc.savedProgressProvider = savedProgressProvider
+        vc.onSaveProgress = onSaveProgress
+        vc.onMarkCompleted = onMarkCompleted
         vc.onPageSelected = onPageSelected
+        vc.onAutoPlayNextRequested = onAutoPlayNextRequested
         vc.configure(
-            player: player,
             playlist: playlist,
             currentIndex: currentIndex,
-            isAspectFill: isAspectFill
+            isAspectFill: isAspectFill,
+            playbackRate: playbackRate
         )
         return vc
     }
 
     func updateUIViewController(_ uiViewController: VerticalVideoFeedViewController, context: Context) {
+        uiViewController.bridge = bridge
+        bridge.controller = uiViewController
+        uiViewController.isAdHocFileSelection = isAdHocFileSelection
+        uiViewController.savedProgressProvider = savedProgressProvider
+        uiViewController.onSaveProgress = onSaveProgress
+        uiViewController.onMarkCompleted = onMarkCompleted
         uiViewController.onPageSelected = onPageSelected
+        uiViewController.onAutoPlayNextRequested = onAutoPlayNextRequested
         uiViewController.configure(
-            player: player,
             playlist: playlist,
             currentIndex: currentIndex,
-            isAspectFill: isAspectFill
+            isAspectFill: isAspectFill,
+            playbackRate: playbackRate
         )
     }
 }
@@ -532,28 +949,16 @@ struct FolderVideoPlaybackSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
+    @StateObject private var bridge = VideoFeedPlaybackBridge()
     @State private var currentIndex: Int
-    @State private var player: AVPlayer = AVPlayer()
     @State private var playbackRate: Float = 1.0
     @State private var autoPlayNext: Bool = true
     @State private var showPlaylistSheet: Bool = false
     @State private var isPureFullScreen: Bool = false
     @State private var isAspectFill: Bool = false
-    @State private var hasLoadedPlayerItem: Bool = false
-
-    @State private var transcodeProgress: VideoTranscodeProgress?
-    @State private var didConvertForPreview: Bool = false
-    @State private var statusHint: String = "正在加载视频…"
-    @State private var errorMessage: String?
-    @State private var retryToken: Int = 0
-    @State private var resumeBannerText: String?
-
     @State private var activeScopedURL: URL?
-    @State private var loadedItemId: String?
-    @State private var isPreparingPlayback: Bool = false
-    @State private var didFinishInitialSeek: Bool = false
 
-    private let progressTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
+    private let progressPersistTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
     private static let availableRates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
 
     init(
@@ -592,22 +997,47 @@ struct FolderVideoPlaybackSheet: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            // Native Douyin-style vertical paging UIScrollView: adjacent video frames slide 1:1 with zero black gap.
+            // Native 3-player warm-pool AVPlayerLayer vertical paging feed (TikTok / Douyin architecture).
             NativeVerticalVideoFeedView(
-                player: player,
+                bridge: bridge,
                 playlist: session.playlist,
                 currentIndex: currentIndex,
                 isAspectFill: isAspectFill,
+                playbackRate: playbackRate,
+                isAdHocFileSelection: session.isAdHocFileSelection,
+                savedProgressProvider: savedProgressProvider,
+                onSaveProgress: onSaveProgress,
+                onMarkCompleted: onMarkCompleted,
                 onPageSelected: { newIndex in
                     guard newIndex != currentIndex, session.playlist.indices.contains(newIndex) else { return }
                     AppHaptics.selection()
-                    persistCurrentPosition()
                     currentIndex = newIndex
+                    ensureSecurityScope(for: session.playlist[newIndex])
+                },
+                onAutoPlayNextRequested: {
+                    if autoPlayNext && hasNext {
+                        currentIndex += 1
+                    }
                 }
             )
             .ignoresSafeArea()
 
-            if let errorMessage {
+            // Crisp translucent play button when paused (Douyin style)
+            if !bridge.isPlaying && !bridge.isPreparingTranscode && bridge.errorMessage == nil {
+                Button {
+                    bridge.togglePlayPause()
+                } label: {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 36, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .frame(width: 72, height: 72)
+                        .background(Color.black.opacity(0.45), in: Circle())
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75))
+                }
+                .transition(.opacity)
+            }
+
+            if let errorMessage = bridge.errorMessage {
                 VStack(spacing: 14) {
                     Image(systemName: "film.stack")
                         .font(.system(size: 44))
@@ -623,7 +1053,7 @@ struct FolderVideoPlaybackSheet: View {
                     HStack(spacing: 12) {
                         Button("重试") {
                             AppHaptics.lightTap()
-                            retryToken += 1
+                            bridge.retryCurrent()
                         }
                         .buttonStyle(.borderedProminent)
                         if hasNext {
@@ -638,9 +1068,9 @@ struct FolderVideoPlaybackSheet: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black.opacity(0.92).ignoresSafeArea())
-            } else if isPreparingPlayback && (transcodeProgress != nil || !hasLoadedPlayerItem) {
+            } else if bridge.isPreparingTranscode {
                 VStack(spacing: 14) {
-                    if let tp = transcodeProgress, let fraction = tp.fraction {
+                    if let tp = bridge.transcodeProgress, let fraction = tp.fraction {
                         Image(systemName: "film.stack")
                             .font(.system(size: 36))
                             .foregroundStyle(.indigo)
@@ -660,7 +1090,7 @@ struct FolderVideoPlaybackSheet: View {
                         ProgressView()
                             .tint(.white)
                             .scaleEffect(1.15)
-                        Text(transcodeProgress?.phase.rawValue ?? statusHint)
+                        Text(bridge.transcodeProgress?.phase.rawValue ?? "正在用内置 FFmpeg 转换以便播放…")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.85))
                             .multilineTextAlignment(.center)
@@ -678,7 +1108,7 @@ struct FolderVideoPlaybackSheet: View {
             } else {
                 VStack(spacing: 0) {
                     topOverlayBar
-                    if didConvertForPreview || resumeBannerText != nil {
+                    if bridge.didConvertForPreview || bridge.resumeBannerText != nil {
                         statusBadgesOverlay
                             .padding(.top, 8)
                     }
@@ -690,6 +1120,9 @@ struct FolderVideoPlaybackSheet: View {
         .statusBarHidden(isPureFullScreen)
         .onAppear {
             configureAudioSession()
+            if let item = currentItem {
+                ensureSecurityScope(for: item)
+            }
             if verticalSizeClass == .compact {
                 isPureFullScreen = true
             }
@@ -700,12 +1133,7 @@ struct FolderVideoPlaybackSheet: View {
             }
         }
         .onDisappear {
-            persistCurrentPosition()
-            if isPreparingPlayback {
-                VideoTranscoderService.cancelActiveTranscode()
-                isPreparingPlayback = false
-            }
-            teardownCurrentPlayer()
+            bridge.teardownAll()
             releaseActiveSecurityScope()
             requestOrientation(.portrait)
             if !BackgroundKeepAliveCoordinator.shared.isKeepAliveAudioActive {
@@ -714,28 +1142,12 @@ struct FolderVideoPlaybackSheet: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase != .active {
-                persistCurrentPosition()
+                bridge.persistCurrentPosition()
             }
         }
-        .onReceive(progressTimer) { _ in
-            guard player.timeControlStatus == .playing else { return }
-            persistCurrentPosition()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
-            guard let endedItem = notification.object as? AVPlayerItem,
-                  let currentAVItem = player.currentItem,
-                  endedItem === currentAVItem,
-                  let videoItem = currentItem else {
-                return
-            }
-            let duration = endedItem.duration.isNumeric ? CMTimeGetSeconds(endedItem.duration) : 0
-            onMarkCompleted(videoItem, duration)
-            if autoPlayNext && hasNext {
-                currentIndex += 1
-            }
-        }
-        .task(id: "\(currentIndex)#\(retryToken)") {
-            await loadCurrentVideo()
+        .onReceive(progressPersistTimer) { _ in
+            guard bridge.isPlaying else { return }
+            bridge.persistCurrentPosition()
         }
         .sheet(isPresented: $showPlaylistSheet) {
             playlistSheet
@@ -747,14 +1159,14 @@ struct FolderVideoPlaybackSheet: View {
     private var pureFullScreenFloatingControls: some View {
         VStack {
             HStack {
-                if let resumeBannerText {
+                if let resumeBannerText = bridge.resumeBannerText {
                     HStack(spacing: 8) {
                         Text(resumeBannerText)
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(.white)
                         Button("从头播放") {
                             AppHaptics.lightTap()
-                            restartFromBeginning()
+                            bridge.restartFromBeginning()
                         }
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.teal)
@@ -809,7 +1221,7 @@ struct FolderVideoPlaybackSheet: View {
 
                             if hasPrevious {
                                 Button {
-                                    persistCurrentPosition()
+                                    bridge.persistCurrentPosition()
                                     currentIndex -= 1
                                 } label: {
                                     Label("上一集", systemImage: "backward.end.fill")
@@ -817,7 +1229,7 @@ struct FolderVideoPlaybackSheet: View {
                             }
                             if hasNext {
                                 Button {
-                                    persistCurrentPosition()
+                                    bridge.persistCurrentPosition()
                                     currentIndex += 1
                                 } label: {
                                     Label("下一集", systemImage: "forward.end.fill")
@@ -842,7 +1254,7 @@ struct FolderVideoPlaybackSheet: View {
                         }
 
                         Button(role: .destructive) {
-                            persistCurrentPosition()
+                            bridge.persistCurrentPosition()
                             dismiss()
                         } label: {
                             Label("关闭播放器", systemImage: "xmark.circle")
@@ -875,7 +1287,7 @@ struct FolderVideoPlaybackSheet: View {
 
                     Button {
                         AppHaptics.lightTap()
-                        persistCurrentPosition()
+                        bridge.persistCurrentPosition()
                         dismiss()
                     } label: {
                         Image(systemName: "xmark")
@@ -891,6 +1303,10 @@ struct FolderVideoPlaybackSheet: View {
             .padding(.top, 10)
 
             Spacer()
+
+            scrubberRow
+                .padding(.horizontal, 18)
+                .padding(.bottom, 10)
         }
     }
 
@@ -900,7 +1316,7 @@ struct FolderVideoPlaybackSheet: View {
         HStack(spacing: 10) {
             Button {
                 AppHaptics.lightTap()
-                persistCurrentPosition()
+                bridge.persistCurrentPosition()
                 dismiss()
             } label: {
                 Text("关闭")
@@ -978,7 +1394,7 @@ struct FolderVideoPlaybackSheet: View {
 
     private var statusBadgesOverlay: some View {
         VStack(spacing: 6) {
-            if didConvertForPreview {
+            if bridge.didConvertForPreview {
                 HStack(spacing: 5) {
                     Image(systemName: "wand.and.stars")
                         .font(.caption2)
@@ -991,14 +1407,14 @@ struct FolderVideoPlaybackSheet: View {
                 .background(Color.indigo.opacity(0.84), in: Capsule())
             }
 
-            if let resumeBannerText {
+            if let resumeBannerText = bridge.resumeBannerText {
                 HStack(spacing: 8) {
                     Text(resumeBannerText)
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.white)
                     Button("从头播放") {
                         AppHaptics.lightTap()
-                        restartFromBeginning()
+                        bridge.restartFromBeginning()
                     }
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.teal)
@@ -1011,8 +1427,52 @@ struct FolderVideoPlaybackSheet: View {
         }
     }
 
+    private var scrubberRow: some View {
+        HStack(spacing: 10) {
+            Button {
+                bridge.togglePlayPause()
+            } label: {
+                Image(systemName: bridge.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+            }
+
+            Text(FolderVideoLibraryService.formatDuration(bridge.currentTimeSeconds))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(minWidth: 34, alignment: .trailing)
+
+            Slider(
+                value: Binding(
+                    get: {
+                        min(max(0, bridge.currentTimeSeconds), max(1, bridge.durationSeconds))
+                    },
+                    set: { newValue in
+                        bridge.currentTimeSeconds = newValue
+                    }
+                ),
+                in: 0...max(1, bridge.durationSeconds),
+                onEditingChanged: { editing in
+                    bridge.isUserScrubbing = editing
+                    if !editing {
+                        bridge.seek(to: bridge.currentTimeSeconds)
+                    }
+                }
+            )
+            .tint(.white)
+
+            Text(FolderVideoLibraryService.formatDuration(bridge.durationSeconds))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.72))
+                .frame(minWidth: 34, alignment: .leading)
+        }
+    }
+
     private var bottomOverlayBar: some View {
         VStack(spacing: 8) {
+            scrubberRow
+
             if let currentItem {
                 HStack(spacing: 6) {
                     Text("\(currentIndex + 1) / \(session.playlist.count)")
@@ -1072,7 +1532,7 @@ struct FolderVideoPlaybackSheet: View {
                 Button {
                     AppHaptics.lightTap()
                     if hasPrevious {
-                        persistCurrentPosition()
+                        bridge.persistCurrentPosition()
                         currentIndex -= 1
                     }
                 } label: {
@@ -1104,7 +1564,7 @@ struct FolderVideoPlaybackSheet: View {
                 Button {
                     AppHaptics.lightTap()
                     if hasNext {
-                        persistCurrentPosition()
+                        bridge.persistCurrentPosition()
                         currentIndex += 1
                     }
                 } label: {
@@ -1136,7 +1596,7 @@ struct FolderVideoPlaybackSheet: View {
                         AppHaptics.lightTap()
                         showPlaylistSheet = false
                         if idx != currentIndex {
-                            persistCurrentPosition()
+                            bridge.persistCurrentPosition()
                             currentIndex = idx
                         }
                     } label: {
@@ -1198,7 +1658,24 @@ struct FolderVideoPlaybackSheet: View {
         }
     }
 
-    // MARK: - Orientation & Playback Helpers
+    // MARK: - Orientation & Security Scope Helpers
+
+    private func ensureSecurityScope(for item: FolderVideoItem) {
+        let scopeTarget = session.isAdHocFileSelection ? item.fileURL : item.rootFolderURL
+        if activeScopedURL != scopeTarget {
+            releaseActiveSecurityScope()
+            if scopeTarget.startAccessingSecurityScopedResource() {
+                activeScopedURL = scopeTarget
+            }
+        }
+    }
+
+    private func releaseActiveSecurityScope() {
+        if let scoped = activeScopedURL {
+            scoped.stopAccessingSecurityScopedResource()
+            activeScopedURL = nil
+        }
+    }
 
     private func enterLandscapeFullScreen() {
         withAnimation(.easeInOut(duration: 0.2)) {
@@ -1225,119 +1702,7 @@ struct FolderVideoPlaybackSheet: View {
     private func applyRate(_ rate: Float) {
         AppHaptics.selection()
         playbackRate = rate
-        player.defaultRate = rate
-        if player.timeControlStatus != .paused {
-            player.rate = rate
-        }
-    }
-
-    private func loadCurrentVideo() async {
-        if isPreparingPlayback {
-            VideoTranscoderService.cancelActiveTranscode()
-            isPreparingPlayback = false
-        }
-        didFinishInitialSeek = false
-        player.pause()
-        guard let item = currentItem else { return }
-
-        loadedItemId = item.id
-        isPreparingPlayback = true
-        errorMessage = nil
-        transcodeProgress = nil
-        didConvertForPreview = false
-        resumeBannerText = nil
-        statusHint = item.isExtendedFormat
-            ? "正在用内置 FFmpeg 转换 \(item.fileExtensionBadge) 以便播放…"
-            : "正在加载视频…"
-
-        let scopeTarget = session.isAdHocFileSelection ? item.fileURL : item.rootFolderURL
-        if activeScopedURL != scopeTarget {
-            releaseActiveSecurityScope()
-            if scopeTarget.startAccessingSecurityScopedResource() {
-                activeScopedURL = scopeTarget
-            }
-        }
-
-        do {
-            let playableURL = try await VideoTranscoderService.preparePlayablePreviewURL(
-                for: item.fileURL,
-                fileSize: item.fileSize,
-                onProgress: { tp in
-                    Task { @MainActor in
-                        transcodeProgress = tp
-                    }
-                }
-            )
-            isPreparingPlayback = false
-            guard !Task.isCancelled, loadedItemId == item.id else { return }
-
-            didConvertForPreview = (playableURL != item.fileURL)
-            transcodeProgress = nil
-
-            let avItem = AVPlayerItem(url: playableURL)
-            player.replaceCurrentItem(with: avItem)
-            player.defaultRate = playbackRate
-            hasLoadedPlayerItem = true
-
-            if let saved = savedProgressProvider(item),
-               !saved.isCompleted,
-               saved.positionSeconds >= 3 {
-                let targetTime = CMTime(seconds: saved.positionSeconds, preferredTimescale: 600)
-                await player.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero)
-                resumeBannerText = "已从 \(FolderVideoLibraryService.formatDuration(saved.positionSeconds)) 续播（\(saved.shortProgressLabel)）"
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 4_500_000_000)
-                    if loadedItemId == item.id {
-                        resumeBannerText = nil
-                    }
-                }
-            }
-            didFinishInitialSeek = true
-
-            player.play()
-            if abs(playbackRate - 1.0) > 0.01 {
-                player.rate = playbackRate
-            }
-        } catch {
-            isPreparingPlayback = false
-            guard !Task.isCancelled else { return }
-            transcodeProgress = nil
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func releaseActiveSecurityScope() {
-        if let scoped = activeScopedURL {
-            scoped.stopAccessingSecurityScopedResource()
-            activeScopedURL = nil
-        }
-    }
-
-    private func teardownCurrentPlayer() {
-        didFinishInitialSeek = false
-        hasLoadedPlayerItem = false
-        player.pause()
-        player.replaceCurrentItem(with: nil)
-    }
-
-    private func persistCurrentPosition() {
-        guard didFinishInitialSeek, let item = currentItem, let avItem = player.currentItem else { return }
-        let seconds = CMTimeGetSeconds(player.currentTime())
-        let duration = avItem.duration.isNumeric ? CMTimeGetSeconds(avItem.duration) : 0
-        if seconds.isFinite && duration.isFinite && duration > 5 {
-            onSaveProgress(item, seconds, duration)
-        }
-    }
-
-    private func restartFromBeginning() {
-        resumeBannerText = nil
-        Task { @MainActor in
-            await player.seek(to: .zero)
-            player.play()
-            if abs(playbackRate - 1.0) > 0.01 {
-                player.rate = playbackRate
-            }
-        }
+        bridge.applyRate(rate)
     }
 
     private func configureAudioSession() {
