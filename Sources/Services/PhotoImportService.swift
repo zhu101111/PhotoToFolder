@@ -380,9 +380,11 @@ final class PhotoImportService {
             rootURL.stopAccessingSecurityScopedResource()
         }
 
+        try ImportWriteGate.begin()
+        defer { ImportWriteGate.end() }
         let batchID = UUID()
         let rootFolderName = rootURL.lastPathComponent
-        var manifest = ImportSyncManifestStore.load(fileManager: fileManager)
+        var manifest = try ImportSyncManifestStore.checkedLoad(from: ImportSyncManifestStore.defaultStorageURL(fileManager: fileManager))
         let existingAssetIds = batchVerifyExistingAssets(in: manifest)
         let activeManifestNameSizes = manifest.activeNameSizeKeys(existingAssetIds: existingAssetIds)
         let photoLibraryIndex: PhotoLibraryDuplicateIndex = (options.incrementalSkip && options.smartMatchExistingDestination)
@@ -398,6 +400,8 @@ final class PhotoImportService {
         var failures: [ImportFailure] = []
         var stopReason: ExportStopReason = .completed
         var unsavedCount = 0
+        var tracked = 0
+        var saved = 0
 
         for file in files {
             if let requested = control.stopReason {
@@ -490,10 +494,16 @@ final class PhotoImportService {
                         batchID: batchID,
                         sourceFolder: rootFolderName
                     ))
+                    tracked += 1
                     unsavedCount += 1
-                    if unsavedCount >= 10 {
-                        try? ImportSyncManifestStore.save(manifest, fileManager: fileManager)
-                        unsavedCount = 0
+                    if unsavedCount == 10 {
+                        do {
+                            try ImportSyncManifestStore.save(manifest, fileManager: fileManager)
+                            saved = tracked
+                            unsavedCount = 0
+                        } catch {
+                            Diagnostics.record("导入记录暂存失败，结束时重试")
+                        }
                     }
                 }
 
@@ -529,10 +539,15 @@ final class PhotoImportService {
         }
 
         if unsavedCount > 0 {
-            try? ImportSyncManifestStore.save(manifest, fileManager: fileManager)
+            do {
+                try ImportSyncManifestStore.save(manifest, fileManager: fileManager)
+                saved = tracked
+            } catch {
+                Diagnostics.record("导入记录保存失败")
+            }
         }
 
-        return ImportSummary(
+        var summary = ImportSummary(
             totalFiles: progress.totalFiles,
             processedFiles: progress.processedFiles,
             importedFiles: progress.importedFiles,
@@ -543,6 +558,9 @@ final class PhotoImportService {
             stopReason: stopReason,
             failures: failures
         )
+        summary.batchID = saved > 0 ? batchID : nil
+        summary.historyIncomplete = saved != progress.importedFiles
+        return summary
     }
 
     // MARK: - Live Photo Pairing Helper (Pure Static for Unit Testing)

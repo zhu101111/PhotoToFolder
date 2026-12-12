@@ -405,6 +405,8 @@ struct ImportFailure: Identifiable, Equatable {
 }
 
 struct ImportSummary: Equatable {
+    var batchID: UUID? = nil
+    var historyIncomplete = false
     let totalFiles: Int
     let processedFiles: Int
     let importedFiles: Int

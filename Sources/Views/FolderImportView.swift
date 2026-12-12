@@ -77,6 +77,11 @@ struct FolderImportView: View {
         .onAppear {
             viewModel.onAppear()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .importHistoryChanged)) { _ in
+            if !viewModel.isFolderSyncMode && !viewModel.showProgressSheet {
+                viewModel.refreshScan()
+            }
+        }
         .sheet(item: $activePicker) { picker in
             FolderPicker { url in
                 switch picker {

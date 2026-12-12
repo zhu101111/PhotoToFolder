@@ -296,6 +296,16 @@ struct ImportProgressSheet: View {
                 .listRowBackground(Color.clear)
             }
 
+            if !isFolderSync {
+                if summary.historyIncomplete {
+                    Text("部分项目未能记录。撤销只处理已记录的项目，请在相册中核对其余内容。")
+                        .foregroundStyle(.orange)
+                }
+                if let id = summary.batchID {
+                    ImportResultActions(batchID: id).id(id)
+                }
+            }
+
             if summary.isIncomplete || !summary.failures.isEmpty {
                 Section("快速操作") {
                     if summary.isIncomplete {

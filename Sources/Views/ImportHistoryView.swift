@@ -21,103 +21,243 @@ struct ImportBatch: Identifiable {
     }
 }
 
-struct ImportHistoryView: View {
-    @State private var batches: [ImportBatch] = []
-    @State private var loading = true
+@MainActor
+private final class HistoryModel: ObservableObject {
+    @Published var batches: [ImportBatch] = []
+    @Published var available = Set<String>()
+    @Published var fullAccess = false
+    @Published var loading = true
+    @Published var working = false
+    @Published var message: String?
+    @Published var failure: String?
+    let scope: UUID?
+    private var generation = 0
 
-    var body: some View {
-        List {
-            if loading {
-                ProgressView("正在读取导入记录…")
-            } else if batches.isEmpty {
-                Text("暂无从文件夹导入相册的记录")
-            } else {
-                Section {
-                    ForEach(batches) { batch in
-                        NavigationLink {
-                            ImportBatchView(batch: batch)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Label(batch.folder, systemImage: "folder")
-                                Text("\(batch.date.formatted(date: .numeric, time: batch.legacy ? .omitted : .standard)) · \(batch.records.count) 项")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                } footer: {
-                    Text("仅列出本机保存的成功导入记录。旧版记录按同一天、同名文件夹合并。")
-                }
-            }
-        }
-        .navigationTitle("导入记录")
-        .task {
-            batches = await Task.detached {
-                ImportBatch.grouped(Array(ImportSyncManifestStore.load().records.values))
+    init(scope: UUID? = nil) { self.scope = scope }
+
+    func refresh() async {
+        generation += 1
+        let request = generation
+        let filter = scope
+        do {
+            let snapshot = try await Task.detached {
+                let manifest = try ImportSyncManifestStore.checkedLoad()
+                let records = manifest.records.values.filter { filter == nil || $0.batchID == filter }
+                let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+                let ids = Set(records.map(\.assetLocalIdentifier))
+                let visible = status == .authorized || status == .limited ? HistoryLibrary.visible(ids) : Set<String>()
+                let full = status == .authorized && PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
+                return (ImportBatch.grouped(records), visible, full)
             }.value
-            loading = false
+            guard request == generation else { return }
+            (batches, available, fullAccess) = snapshot
+            failure = nil
+        } catch {
+            guard request == generation else { return }
+            failure = "读取记录失败，请下拉重试。"
+            fullAccess = false
+        }
+        loading = false
+    }
+
+    func undo(_ plan: ImportUndoPlan, done: @escaping () -> Void) {
+        guard !working else { return }
+        working = true
+        Task {
+            defer { working = false }
+            do {
+                try await plan.execute()
+                await refresh()
+                message = plan.available.isEmpty ? "已清理 \(plan.records.count) 条记录，未删除照片或视频。" :
+                    "已将 \(plan.available.count) 项移入「最近删除」，清理了 \(plan.records.count) 条记录。"
+                NotificationCenter.default.post(name: .importHistoryChanged, object: nil)
+                done()
+            } catch {
+                await refresh()
+                message = (error as? ImportUndoError)?.errorDescription ?? "撤销已中止，请刷新后重试。"
+            }
         }
     }
 }
 
-private struct ImportBatchView: View {
+extension Notification.Name {
+    static let importHistoryChanged = Notification.Name("PhotoToFolder.importHistoryChanged")
+}
+
+private extension ImportBatch {
+    func plan(_ visible: Set<String>, selected: Set<String>? = nil) -> ImportUndoPlan? {
+        guard let batchID = records.first?.batchID else { return nil }
+        let chosen = records.filter { selected?.contains($0.assetLocalIdentifier) ?? true }
+        guard !chosen.isEmpty else { return nil }
+        return ImportUndoPlan(batchID: batchID, records: chosen, wholeBatch: chosen.count == records.count,
+                              available: Set(chosen.map(\.assetLocalIdentifier)).intersection(visible))
+    }
+}
+
+private extension View {
+    func undoPrompt(_ plan: Binding<ImportUndoPlan?>, model: HistoryModel,
+                    done: @escaping () -> Void = {}) -> some View {
+        alert(item: plan) { value in
+            let missing = value.records.count - value.available.count
+            let title = value.available.isEmpty ? "仅清理记录" : (value.wholeBatch ? "撤销本次导入" : "撤销所选")
+            let detail = value.available.isEmpty
+                ? "相册中未找到这 \(missing) 项。只移除对应导入记录，不删除任何文件。"
+                : "将把本次导入且仍在相册中的 \(value.available.count) 项移入系统「最近删除」（30 天内可恢复），并移除对应导入记录。原文件夹文件不受影响。"
+                    + (missing > 0 ? "\n另有 \(missing) 项未找到，只清理对应记录。" : "")
+                    + "\n这些项目也会从其他相簿和同步的设备中移除。"
+            return Alert(title: Text(title + "？"), message: Text(detail),
+                         primaryButton: .destructive(Text(title)) { model.undo(value, done: done) },
+                         secondaryButton: .cancel(Text("取消")))
+        }
+    }
+}
+
+private struct HistoryNotice: View {
+    @ObservedObject var model: HistoryModel
+
+    var body: some View {
+        if model.working { ProgressView("正在处理，请稍候…") }
+        if let failure = model.failure { Text(failure).foregroundStyle(.red) }
+        if let message = model.message {
+            Button { model.message = nil } label: {
+                HStack {
+                    Text(message).foregroundStyle(.primary)
+                    Spacer()
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+            }
+        }
+        if !model.loading && !model.fullAccess && model.failure == nil {
+            Text("仅显示可访问的项目。撤销前，请在系统设置中允许访问所有照片。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct BatchSummary: View {
     let batch: ImportBatch
+    let visible: Set<String>
+    let full: Bool
+
+    var body: some View {
+        let count = batch.records.reduce(0) { $0 + (visible.contains($1.assetLocalIdentifier) ? 1 : 0) }
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "folder.fill").font(.title2).foregroundStyle(Color.accentColor)
+                .padding(10).background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 5) {
+                Text(batch.folder).font(.headline)
+                Text(batch.date.formatted(date: .numeric, time: batch.legacy ? .omitted : .shortened)
+                     + (batch.legacy ? " · 旧版合并记录" : ""))
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("记录 \(batch.records.count) 项 · 可用 \(count)" +
+                     (full && count < batch.records.count ? " · 未找到 \(batch.records.count - count)" : ""))
+                    .font(.subheadline.monospacedDigit())
+            }
+        }.padding(.vertical, 5)
+    }
+}
+
+struct ImportHistoryView: View {
+    @StateObject private var model = HistoryModel()
+    @State private var plan: ImportUndoPlan?
+
+    var body: some View {
+        List {
+            HistoryNotice(model: model)
+            if model.loading { ProgressView("正在核对导入记录…") }
+            else if model.batches.isEmpty && model.failure == nil { Text("暂无导入记录") }
+            else {
+                Section {
+                    ForEach(model.batches) { batch in
+                        NavigationLink {
+                            ImportBatchView(model: model, batchID: batch.id)
+                        } label: {
+                            BatchSummary(batch: batch, visible: model.available, full: model.fullAccess)
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if model.fullAccess, let candidate = batch.plan(model.available) {
+                                Button(candidate.available.isEmpty ? "仅清理记录" : "撤销本次导入", role: .destructive) {
+                                    plan = candidate
+                                }
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("下拉可重新核对相册。旧版按日期和文件夹合并，无法准确区分批次，仅供查看和整理。")
+                }
+            }
+        }
+        .navigationTitle("导入记录")
+        .disabled(model.working)
+        .refreshable { await model.refresh() }
+        .task { await model.refresh() }
+        .undoPrompt($plan, model: model)
+    }
+}
+
+struct ImportResultActions: View {
+    @StateObject private var model: HistoryModel
+    @State private var plan: ImportUndoPlan?
+
+    init(batchID: UUID) {
+        _model = StateObject(wrappedValue: HistoryModel(scope: batchID))
+    }
+
+    var body: some View {
+        Section("本次导入") {
+            HistoryNotice(model: model)
+            if model.loading { ProgressView("正在核对相册…") }
+            else if let batch = model.batches.first {
+                NavigationLink("查看本次记录") { ImportBatchView(model: model, batchID: batch.id) }
+                if model.fullAccess, let candidate = batch.plan(model.available) {
+                    Button(candidate.available.isEmpty ? "仅清理记录" : "撤销本次导入", role: .destructive) {
+                        plan = candidate
+                    }
+                }
+            } else if model.failure == nil && model.message == nil {
+                Text("本次记录已清理")
+            }
+        }
+        .disabled(model.working)
+        .task { await model.refresh() }
+        .undoPrompt($plan, model: model)
+    }
+}
+
+private struct ImportBatchView: View {
+    @ObservedObject var model: HistoryModel
+    let batchID: String
+    @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var available: Set<String>?
+    @State private var selected = Set<String>()
+    @State private var selecting = false
+    @State private var plan: ImportUndoPlan?
     @State private var preview: PHAsset?
     @State private var creating = false
     @State private var confirm = false
     @State private var message: String?
 
-    private var filtered: [ImportSyncRecord] {
-        batch.records.filter { query.isEmpty || $0.relativePath.localizedCaseInsensitiveContains(query) }
-    }
+    private var batch: ImportBatch? { model.batches.first { $0.id == batchID } }
 
     var body: some View {
         List {
-            if let available {
-                let records = filtered
-                let ids = Set(records.map(\.assetLocalIdentifier)).intersection(available)
-                Section {
-                    Button("将当前可用的 \(ids.count) 项集中到新相簿") { confirm = true }
-                        .disabled(ids.isEmpty || creating)
-                        .confirmationDialog("新建相簿并添加这 \(ids.count) 项？", isPresented: $confirm, titleVisibility: .visible) {
-                            Button("新建相簿") { collect(ids) }
-                        } message: {
-                            Text("在系统照片中创建相簿，引用已有照片和视频，不会复制或删除原件。")
-                        }
-                } footer: {
-                    Text("共 \(records.count) 条记录。可按子文件夹或文件名筛选。")
-                }
-                ForEach(records, id: \.fingerprintKey) { record in
-                    let id = record.assetLocalIdentifier
-                    Button {
-                        preview = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
-                        if preview == nil { message = "该项目已删除或无访问权限。" }
-                    } label: {
-                        HStack {
-                            if available.contains(id) { HistoryThumbnail(id: id) }
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(record.relativePath).foregroundStyle(.primary)
-                                Text(available.contains(id) ? record.importedAt.formatted() : "已删除或无访问权限")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .disabled(!available.contains(id))
-                }
-            } else {
-                ProgressView("正在核对相册…")
-            }
+            HistoryNotice(model: model)
+            if let batch {
+                Section { BatchSummary(batch: batch, visible: model.available, full: model.fullAccess) }
+                contents(batch)
+            } else if model.failure == nil { Text("本次记录已清理") }
         }
-        .navigationTitle(batch.folder)
+        .disabled(model.working || creating)
+        .navigationTitle("导入详情")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "子文件夹或文件名")
-        .task {
-            let ids = batch.records.map(\.assetLocalIdentifier)
-            available = await Task.detached {
-                let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
-                return Set((0..<assets.count).map { assets.object(at: $0).localIdentifier })
-            }.value
+        .navigationBarBackButtonHidden(model.working)
+        .refreshable { await model.refresh() }
+        .searchable(text: $query, prompt: "搜索子文件夹或文件名")
+        .onChange(of: query) { _ in selected.removeAll() }
+        .undoPrompt($plan, model: model) {
+            selected.removeAll()
+            selecting = false
+            if batch == nil { dismiss() }
         }
         .fullScreenCover(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } })) {
             if let preview { HistoryPreview(asset: preview) }
@@ -127,14 +267,74 @@ private struct ImportBatchView: View {
         } message: { Text(message ?? "") }
     }
 
-    private func collect(_ ids: Set<String>) {
+    @ViewBuilder private func contents(_ batch: ImportBatch) -> some View {
+        let records = batch.records.filter { query.isEmpty || $0.relativePath.localizedCaseInsensitiveContains(query) }
+        let ids = Set(records.map(\.assetLocalIdentifier)).intersection(model.available)
+        Section {
+            if !selecting {
+                Button("将可用的 \(ids.count) 项集中到新相簿") { confirm = true }
+                    .disabled(ids.isEmpty)
+                    .confirmationDialog("将这 \(ids.count) 项加入新相簿？", isPresented: $confirm, titleVisibility: .visible) {
+                        Button("新建相簿") { collect(ids, batch: batch) }
+                    } message: { Text("引用已有照片和视频，不会复制或删除原件。") }
+            }
+            if !batch.legacy && model.fullAccess {
+                Button(selecting ? "取消选择" : "选择部分项目") {
+                    selected.removeAll()
+                    selecting.toggle()
+                }
+                if selecting {
+                    Button("撤销所选（\(selected.count) 项）", role: .destructive) {
+                        plan = batch.plan(model.available, selected: selected)
+                    }.disabled(selected.isEmpty)
+                } else if query.isEmpty, let candidate = batch.plan(model.available) {
+                    Button(candidate.available.isEmpty ? "仅清理记录" : "撤销本次导入", role: .destructive) {
+                        plan = candidate
+                    }
+                }
+            }
+        }
+        Section("共 \(records.count) 项") {
+            ForEach(records, id: \.assetLocalIdentifier) { record in
+                row(record)
+            }
+        }
+    }
+
+    private func row(_ record: ImportSyncRecord) -> some View {
+        let id = record.assetLocalIdentifier
+        let available = model.available.contains(id)
+        return Button {
+            if selecting {
+                if !selected.insert(id).inserted { selected.remove(id) }
+            } else {
+                Task {
+                    preview = await Task.detached { HistoryLibrary.fetch([id]).firstObject }.value
+                    if preview == nil { message = "无法访问该项目，请刷新记录。" }
+                }
+            }
+        } label: {
+            HStack {
+                if selecting { Image(systemName: selected.contains(id) ? "checkmark.circle.fill" : "circle") }
+                if available { HistoryThumbnail(id: id) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(record.relativePath).foregroundStyle(.primary)
+                    Text(available ? ByteCountFormatter.string(fromByteCount: record.fileSize, countStyle: .file)
+                         : (model.fullAccess ? "相册中未找到" : "无法访问"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }.disabled(!available && !selecting)
+    }
+
+    private func collect(_ ids: Set<String>, batch: ImportBatch) {
         creating = true
         let title = "\(batch.folder) · \(batch.date.formatted(date: .numeric, time: .shortened))"
         Task {
             defer { creating = false }
-            let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(ids), options: nil)
+            let assets = await Task.detached { HistoryLibrary.fetch(ids) }.value
             guard assets.count == ids.count else {
-                message = "相册内容已变化，请返回后重新打开记录。"
+                message = "相册内容已变化，请刷新记录。"
                 return
             }
             do {
@@ -143,9 +343,7 @@ private struct ImportBatchView: View {
                     request.addAssets(assets)
                 }
                 message = "已将 \(ids.count) 项加入相簿「\(title)」。"
-            } catch {
-                message = error.localizedDescription
-            }
+            } catch { message = "未能新建相簿，请检查相册权限。" }
         }
     }
 }

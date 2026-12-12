@@ -61,6 +61,10 @@ struct ImportSyncManifest: Codable, Equatable {
     }
 
     mutating func upsert(_ record: ImportSyncRecord) {
+        // Keep earlier creations addressable even when incremental skip is off.
+        if let old = records[record.fingerprintKey], old.assetLocalIdentifier != record.assetLocalIdentifier {
+            records["history:" + UUID().uuidString] = old
+        }
         records[record.fingerprintKey] = record
         updatedAt = Date()
     }
@@ -75,6 +79,22 @@ enum ImportSyncManifestStore {
         let dir = appSupport.appendingPathComponent("PhotoToFolder", isDirectory: true)
         try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent(fileName)
+    }
+
+    // A failed read must never become an empty manifest on a write path.
+    static func checkedLoad(from url: URL? = nil) throws -> ImportSyncManifest {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        do {
+            let data = try Data(contentsOf: url ?? defaultStorageURL())
+            let value = try decoder.decode(ImportSyncManifest.self, from: data)
+            guard value.version == ImportSyncManifest.currentVersion else { throw ImportUndoError.unreadable }
+            return value
+        } catch CocoaError.fileReadNoSuchFile {
+            return ImportSyncManifest()
+        } catch {
+            throw ImportUndoError.unreadable
+        }
     }
 
     static func load(from url: URL? = nil, fileManager: FileManager = .default) -> ImportSyncManifest {
