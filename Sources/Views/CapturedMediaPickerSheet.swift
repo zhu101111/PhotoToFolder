@@ -313,8 +313,8 @@ struct CapturedMediaPickerSheet: View {
         }
     }
 
-    private func download(all: Bool) {
-        let chosen = filteredItems.filter { all || selectedIds.contains($0.id) }.map { item in
+    private func downloadSelected() {
+        let chosen = filteredItems.filter { selectedIds.contains($0.id) }.map { item in
             if let quality = selectedQualityById[item.id] { return item.withSelectedQuality(quality) }
             return item
         }
@@ -327,15 +327,14 @@ struct CapturedMediaPickerSheet: View {
     private var bottomBar: some View {
         VStack(spacing: 8) {
             Divider()
-            HStack(spacing: 12) {
-                Button("全部下载（\(filteredItems.count)）") { download(all: true) }
-                    .buttonStyle(.bordered)
-                    .disabled(filteredItems.isEmpty)
-                Button("下载所选（\(selectedIds.count)）") { download(all: false) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(selectedIds.isEmpty)
+            Button(action: downloadSelected) {
+                Text("下载所选（\(selectedIds.count)）")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .font(.subheadline.weight(.medium))
+            .buttonStyle(SubtleProminentCapsuleStyle())
+            .disabled(selectedIds.isEmpty)
+            .padding(.horizontal, 16)
             .padding(.bottom, 8)
         }
         .background(.ultraThinMaterial)
