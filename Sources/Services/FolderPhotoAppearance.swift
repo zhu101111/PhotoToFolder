@@ -155,6 +155,16 @@ struct FolderPhotoAppearance: Equatable {
     var aspectBand: Int { Int((log(aspect) / log(1.06)).rounded(.down)) }
     var isNearSquare: Bool { abs(log(aspect)) <= log(1.08) }
 
+    func matchesFrame(_ frame: Self) -> Bool {
+        guard full.rgbStd >= 3, frame.full.rgbStd >= 3 else { return false }
+        if abs(log(aspect / frame.aspect)) <= log(1.12),
+           full.matches(frame.full, minRGBCorrelation: 0.88, minGradCorrelation: 0.72) {
+            return true
+        }
+        guard isNearSquare, let crop = frame.centerSquare else { return false }
+        return full.matches(crop, minRGBCorrelation: 0.90, minGradCorrelation: 0.78)
+    }
+
     func matchesResizedVersion(of other: Self) -> Bool {
         guard width != other.width || height != other.height else { return false }
 
@@ -195,7 +205,7 @@ struct FolderPhotoAppearance: Equatable {
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: 192
             ] as CFDictionary)
-            ?? CGImageSourceCreateImageAtIndex(source, 0, nil)
+
 
         guard let thumbnail else { return nil }
 
@@ -206,9 +216,6 @@ struct FolderPhotoAppearance: Equatable {
         if let metaWidth, let metaHeight, metaWidth > 0, metaHeight > 0 {
             rawWidth = metaWidth
             rawHeight = metaHeight
-        } else if let fullImage = CGImageSourceCreateImageAtIndex(source, 0, nil) {
-            rawWidth = fullImage.width
-            rawHeight = fullImage.height
         } else {
             rawWidth = thumbnail.width
             rawHeight = thumbnail.height
@@ -221,6 +228,10 @@ struct FolderPhotoAppearance: Equatable {
         let swapDimensions = orientationSwaps || thumbSwapped
         let width = swapDimensions ? rawHeight : rawWidth
         let height = swapDimensions ? rawWidth : rawHeight
+        return make(thumbnail, width: width, height: height)
+    }
+
+    static func make(_ thumbnail: CGImage, width: Int, height: Int) -> Self? {
         guard min(width, height) >= side else { return nil }
 
         guard let full = PatchSignature.make(from: thumbnail, side: side) else { return nil }

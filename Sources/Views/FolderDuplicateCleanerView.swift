@@ -4,6 +4,7 @@ import UIKit
 struct FolderDuplicateCleanerView: View {
     @Binding var isDeleting: Bool
 
+    @State private var visibleGroups = 40
     @State private var mode: FolderDuplicateScanner.Mode = .exact
     @State private var folder: URL?
     @State private var showFolderPicker = false
@@ -64,19 +65,22 @@ struct FolderDuplicateCleanerView: View {
             } header: {
                 Text("扫描位置")
             } footer: {
-                Text(mode == .exact
+                Text(mode == .firstFrame ? "将视频第一帧与图片并排比较。核对后勾选缩略图，视频始终保留。" : mode == .exact
                     ? "扫描文件夹及子文件夹内内容完全相同的照片和视频。"
                     : "匹配同一照片的缩略图和高清图。查看预览后手动勾选小图，保留高清版本。")
             }
 
             if let scan {
                 summary(scan)
-                ForEach(scan.groups) { group in
+                ForEach(scan.groups.prefix(visibleGroups)) { group in
                     if group.isResized, let folder {
                         resizedPhotoGroup(group, folder: folder)
                     } else {
                         duplicateGroup(group)
                     }
+                }
+                if scan.groups.count > visibleGroups {
+                    Button("显示更多结果") { visibleGroups += 40 }
                 }
             }
         }
@@ -104,7 +108,7 @@ struct FolderDuplicateCleanerView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("删除的文件不会进入相册或「文件」的最近删除。每组必须保留至少一份。")
+            Text(mode == .firstFrame ? "仅永久删除已勾选的图片，保留视频。请确认图片确实是对应视频的缩略图。" : "删除的文件不会进入相册或「文件」的最近删除。每组必须保留至少一份。")
         }
         .alert("文件夹清理", isPresented: Binding(
             get: { message != nil },
@@ -120,11 +124,11 @@ struct FolderDuplicateCleanerView: View {
     private func summary(_ scan: FolderDuplicateScanner.Scan) -> some View {
         Section("扫描结果") {
             if scan.groups.isEmpty {
-                Label(mode == .exact ? "没有找到完全相同的文件" : "没有找到疑似同图的不同尺寸版本", systemImage: "checkmark.circle")
+                Label(mode == .firstFrame ? "没有找到与视频首帧匹配的图片" : mode == .exact ? "没有找到完全相同的文件" : "没有找到疑似同图的不同尺寸版本", systemImage: "checkmark.circle")
             } else {
                 Text(mode == .exact
                     ? "发现 \(scan.groups.count) 组重复文件"
-                    : "发现 \(scan.groups.count) 组疑似同图，请对照预览")
+                    : "发现 \(scan.groups.count) 组疑似匹配，请对照预览")
                 if mode == .exact {
                     Button("选中每组的多余副本") {
                         selected = Set(scan.groups.flatMap { $0.items.dropFirst().map(\.id) })
@@ -178,14 +182,14 @@ struct FolderDuplicateCleanerView: View {
     }
 
     private func resizedPhotoGroup(_ group: FolderDuplicateScanner.Group, folder: URL) -> some View {
-        Section("疑似同图 · 不同尺寸") {
+        Section(group.isFrameMatch ? "视频首帧与疑似缩略图" : "疑似同图 · 不同尺寸") {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 16) {
                     ForEach(group.items) { item in
                         let keep = item.id == group.id
                         let marked = selected.contains(item.id)
                         VStack(alignment: .leading, spacing: 5) {
-                            ComparisonThumbnail(folder: folder, relativePath: item.relativePath)
+                            ComparisonThumbnail(folder: folder, relativePath: item.relativePath, isVideo: item.kind == .video)
                             let sizeText = ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)
                             let resolutionText = group.resolutions[item.id] ?? ""
                             Text(resolutionText.isEmpty ? sizeText : "\(resolutionText) · \(sizeText)")
@@ -199,7 +203,7 @@ struct FolderDuplicateCleanerView: View {
                                 .truncationMode(.middle)
 
                             if keep {
-                                Label("保留高清图", systemImage: "checkmark.shield")
+                                Label(group.isFrameMatch ? "保留视频" : "保留高清图", systemImage: "checkmark.shield")
                                     .font(.caption.weight(.medium))
                             } else {
                                 Button {
@@ -247,6 +251,7 @@ struct FolderDuplicateCleanerView: View {
         selected.removeAll()
         isStopping = false
 
+        visibleGroups = 40
         let scanMode = mode
         let worker = Task.detached(priority: .userInitiated) {
             try FolderDuplicateScanner.scan(folder: folder, mode: scanMode)
@@ -298,6 +303,7 @@ struct FolderDuplicateCleanerView: View {
 private struct ComparisonThumbnail: View {
     let folder: URL
     let relativePath: String
+    let isVideo: Bool
 
     @State private var image: UIImage?
 
@@ -317,6 +323,17 @@ private struct ComparisonThumbnail: View {
         .frame(width: 128, height: 112)
         .accessibilityHidden(true)
         .task(id: "\(folder.path)|\(relativePath)") {
+            if isVideo {
+                let root = folder
+                let source = folder.appendingPathComponent(relativePath)
+                let frame = await Task.detached {
+                    let access = root.startAccessingSecurityScopedResource()
+                    defer { if access { root.stopAccessingSecurityScopedResource() } }
+                    return try? FolderDuplicateScanner.firstFrame(at: source)
+                }.value
+                if let frame { image = UIImage(cgImage: frame) }
+                return
+            }
             image = await LocalMediaThumbnailService.shared.loadFullScreenImage(
                 for: folder.appendingPathComponent(relativePath),
                 rootFolderURL: folder,

@@ -1,9 +1,11 @@
+import AVFoundation
 import CryptoKit
 import Foundation
 
 enum FolderDuplicateScanner {
     enum Mode: String, CaseIterable, Identifiable {
         case exact = "完全重复"
+        case firstFrame = "视频首帧查重"
         case resized = "同图不同尺寸"
 
         var id: Self { self }
@@ -18,11 +20,12 @@ enum FolderDuplicateScanner {
     }
 
     struct Group: Identifiable {
-        let digests: [Item.ID: SHA256.Digest]
+        var digests: [Item.ID: SHA256.Digest]
         var resolutions: [Item.ID: String] = [:]
 
+        var isFrameMatch: Bool { isResized && items.first?.kind == .video }
         var isResized: Bool { !resolutions.isEmpty }
-        let items: [Item]
+        var items: [Item]
 
         var id: String { items[0].id }
     }
@@ -39,6 +42,18 @@ enum FolderDuplicateScanner {
     }
 
     static func scan(folder: URL, mode: Mode = .exact) throws -> Scan {
+        Diagnostics.record("开始文件夹扫描 · \(mode.rawValue)")
+        do {
+            let scan = try performScan(folder: folder, mode: mode)
+            Diagnostics.record("扫描完成 \(scan.checkedCount) 项，\(scan.groups.count) 组，跳过 \(scan.skippedCount) 项")
+            return scan
+        } catch {
+            Diagnostics.record(Task.isCancelled ? "扫描取消" : "扫描失败 \((error as NSError).domain) \((error as NSError).code)")
+            throw error
+        }
+    }
+
+    private static func performScan(folder: URL, mode: Mode) throws -> Scan {
         let access = folder.startAccessingSecurityScopedResource()
         defer { if access { folder.stopAccessingSecurityScopedResource() } }
 
@@ -76,26 +91,38 @@ enum FolderDuplicateScanner {
         var files: [(url: URL, item: Item)] = []
         var imageStems = Set<PairKey>()
         var movieStems = Set<PairKey>()
-        for case let url as URL in entries {
+        var seen = Set<String>()
+        while let url = autoreleasepool(invoking: { entries.nextObject() as? URL }) {
             try Task.checkCancellation()
-            guard let kind = MediaFileClassifier.classifyForFolderSync(fileURL: url) else { continue }
-            do {
-                let values = try url.resourceValues(forKeys: keys)
-                guard values.isSymbolicLink != true, values.isRegularFile == true else { continue }
-                let relativePath = url.pathComponents.dropFirst(rootDepth).joined(separator: "/")
-                let item = Item(relativePath: relativePath, size: Int64(values.fileSize ?? 0), kind: kind)
-                files.append((url, item))
-                if kind == .image {
-                    imageStems.insert(PairKey(url))
-                } else if url.pathExtension.lowercased() == "mov" {
-                    movieStems.insert(PairKey(url))
+            autoreleasepool {
+                guard let kind = MediaFileClassifier.classifyForFolderSync(fileURL: url) else { return }
+                do {
+                    let values = try url.resourceValues(forKeys: keys)
+                    guard values.isSymbolicLink != true, values.isRegularFile == true else { return }
+                    let relativePath = url.pathComponents.dropFirst(rootDepth).joined(separator: "/")
+                    guard seen.insert(relativePath).inserted else {
+                        skippedCount += 1
+                        return
+                    }
+                    let item = Item(relativePath: relativePath, size: Int64(values.fileSize ?? 0), kind: kind)
+                    files.append((url, item))
+                    if files.count % 200 == 0 { Diagnostics.record("枚举文件 \(files.count) 项") }
+                    if kind == .image {
+                        imageStems.insert(PairKey(url))
+                    } else if url.pathExtension.lowercased() == "mov" {
+                        movieStems.insert(PairKey(url))
+                    }
+                } catch {
+                    skippedCount += 1
                 }
-            } catch {
-                skippedCount += 1
             }
         }
 
+        Diagnostics.record("枚举完成 \(files.count) 项，开始比对")
+        seen.removeAll()
         let protectedPairs = imageStems.intersection(movieStems)
+        imageStems.removeAll()
+        movieStems.removeAll()
         if mode == .resized {
             let resizedCandidates: [(url: URL, item: Item, isProtected: Bool)] = files.compactMap { file in
                 guard file.item.size > 0, file.item.kind == .image else { return nil }
@@ -115,17 +142,26 @@ enum FolderDuplicateScanner {
         }
         skippedCount += files.count - candidates.count
 
+        if mode == .firstFrame {
+            return try scanFrames(candidates, total: files.count, skipped: skippedCount)
+        }
+
         // Separate media types even if an extension was changed.
+        let totalFiles = files.count
+        files.removeAll()
         let buckets = Dictionary(grouping: candidates) { file in
             file.item.kind == .image ? file.item.size : -file.item.size
         }
 
         var groups: [Group] = []
+        var checked = 0
         for bucket in buckets.values where bucket.count > 1 {
             var matches: [SHA256.Digest: [Item]] = [:]
             for (url, item) in bucket {
                 try Task.checkCancellation()
                 do {
+                    checked += 1
+                    if checked % 100 == 0 { Diagnostics.record("文件哈希 \(checked) 项") }
                     let digest = try readDigest(at: url, size: item.size)
                     matches[digest, default: []].append(item)
                 } catch is CancellationError {
@@ -147,9 +183,76 @@ enum FolderDuplicateScanner {
 
         return Scan(
             groups: groups.sorted { $0.id < $1.id },
-            checkedCount: files.count,
+            checkedCount: totalFiles,
             skippedCount: skippedCount
         )
+    }
+
+    static func firstFrame(at url: URL) throws -> CGImage {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 320, height: 320)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        return try generator.copyCGImage(at: .zero, actualTime: nil)
+    }
+
+    private static func scanFrames(_ files: [(url: URL, item: Item)], total: Int, skipped: Int) throws -> Scan {
+        var skippedCount = skipped
+        var videos: [(item: Item, url: URL, appearance: FolderPhotoAppearance)] = []
+        for (url, item) in files where item.kind == .video {
+            try Task.checkCancellation()
+            let appearance = try? coordinateRead(at: url) { source -> FolderPhotoAppearance? in
+                let frame = try firstFrame(at: source)
+                return FolderPhotoAppearance.make(frame, width: frame.width, height: frame.height)
+            }
+            if let appearance {
+                videos.append((item, url, appearance))
+                if videos.count % 200 == 0 { Diagnostics.record("视频首帧 \(videos.count) 项") }
+            } else {
+                skippedCount += 1
+            }
+        }
+
+        var groups: [Int: Group] = [:]
+        Diagnostics.record("首帧提取完成 \(videos.count) 项")
+        var checkedImages = 0
+        for (url, item) in files where item.kind == .image {
+            checkedImages += 1
+            if checkedImages % 200 == 0 { Diagnostics.record("首帧比对 \(checkedImages) 张") }
+            try Task.checkCancellation()
+            guard let photo = try? coordinateRead(at: url, { FolderPhotoAppearance.read(at: $0) }) else {
+                skippedCount += 1
+                continue
+            }
+            guard let index = videos.firstIndex(where: { photo.matchesFrame($0.appearance) }) else { continue }
+            let video = videos[index]
+            do {
+                if groups[index] == nil {
+                    let hash = try coordinateRead(at: video.url) { source -> SHA256.Digest in
+                        let frame = try firstFrame(at: source)
+                        guard let current = FolderPhotoAppearance.make(frame, width: frame.width, height: frame.height),
+                              photo.matchesFrame(current) else { throw CocoaError(.fileReadUnknown) }
+                        return try digest(at: source, size: video.item.size)
+                    }
+                    groups[index] = Group(digests: [video.item.id: hash],
+                                          resolutions: [video.item.id: "视频首帧"], items: [video.item])
+                }
+                let hash = try coordinateRead(at: url) { source -> SHA256.Digest in
+                    guard FolderPhotoAppearance.read(at: source) == photo else { throw CocoaError(.fileReadUnknown) }
+                    return try digest(at: source, size: item.size)
+                }
+                groups[index]?.items.append(item)
+                groups[index]?.digests[item.id] = hash
+                groups[index]?.resolutions[item.id] = photo.resolution
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                skippedCount += 1
+            }
+        }
+        let results = groups.values.filter { $0.items.count > 1 }.sorted { $0.id < $1.id }
+        return Scan(groups: results, checkedCount: total, skippedCount: skippedCount)
     }
 
     private static func scanResizedPhotos(_ candidates: [(url: URL, item: Item, isProtected: Bool)]) throws -> (groups: [Group], skippedCount: Int) {
@@ -166,6 +269,7 @@ enum FolderDuplicateScanner {
             try Task.checkCancellation()
             if let appearance = try? coordinateRead(at: url, { FolderPhotoAppearance.read(at: $0) }) {
                 photos.append(Photo(url: url, item: item, isProtected: isProtected, appearance: appearance))
+                if photos.count % 200 == 0 { Diagnostics.record("照片特征 \(photos.count) 项") }
             } else {
                 skippedCount += 1
             }
@@ -261,7 +365,8 @@ enum FolderDuplicateScanner {
             }
 
             for target in targets {
-                guard let targetDigest = group.digests[target.id] else {
+                guard !group.isFrameMatch || target.kind == .image,
+                      let targetDigest = group.digests[target.id] else {
                     result.skippedCount += 1
                     continue
                 }
@@ -298,6 +403,7 @@ enum FolderDuplicateScanner {
                 }
             }
         }
+        Diagnostics.record("清理完成，删除 \(result.removedCount) 项，跳过 \(result.skippedCount) 项")
         return result
     }
 
@@ -331,7 +437,7 @@ enum FolderDuplicateScanner {
         var error: NSError?
         var result: Result<Value, Error>?
         NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { readURL in
-            result = Result { try read(readURL) }
+            result = autoreleasepool { Result { try read(readURL) } }
         }
         if let error { throw error }
         guard let result else { throw CocoaError(.fileReadUnknown) }
@@ -348,7 +454,7 @@ enum FolderDuplicateScanner {
         defer { try? file.close() }
         var hasher = SHA256()
         var count: Int64 = 0
-        while let chunk = try file.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+        while let chunk = try autoreleasepool(invoking: { try file.read(upToCount: 1024 * 1024) }), !chunk.isEmpty {
             try Task.checkCancellation()
             hasher.update(data: chunk)
             count += Int64(chunk.count)

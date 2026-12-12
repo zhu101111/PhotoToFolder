@@ -2561,7 +2561,7 @@ final class PhotoToFolderTests: XCTestCase {
                         let row = ptr.advanced(by: y * bytesPerRow)
                         for x in 0..<width {
                             let offset = x * 4
-                            row[offset] = blue
+                            row[offset] = fileName == "frame_test.mp4" && x < width / 2 ? 230 : blue
                             row[offset + 1] = green
                             row[offset + 2] = red
                             row[offset + 3] = 255
@@ -2581,6 +2581,35 @@ final class PhotoToFolderTests: XCTestCase {
         let attrs = try FileManager.default.attributesOfItem(atPath: mp4URL.path)
         XCTAssertGreaterThan((attrs[.size] as? NSNumber)?.int64Value ?? 0, 0)
         return mp4URL
+    }
+
+    func testFrameMatchProtectsVideoAndRequiresImageSelection() async throws {
+        let video = try await makeSyntheticH264MP4(named: "frame_test.mp4")
+        let frame = try FolderDuplicateScanner.firstFrame(at: video)
+        let photo = tempRoot.appendingPathComponent("unrelated-name.png")
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(photo as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, frame, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let scan = try FolderDuplicateScanner.scan(folder: tempRoot, mode: .firstFrame)
+        let group = try XCTUnwrap(scan.groups.first)
+        XCTAssertTrue(group.isFrameMatch)
+        XCTAssertEqual(group.id, video.lastPathComponent)
+        XCTAssertEqual(FolderDuplicateScanner.clean(folder: tempRoot, groups: scan.groups, selected: []).removedCount, 0)
+        XCTAssertEqual(FolderDuplicateScanner.clean(folder: tempRoot, groups: scan.groups, selected: [group.id]).removedCount, 0)
+        XCTAssertEqual(FolderDuplicateScanner.clean(folder: tempRoot, groups: scan.groups, selected: [photo.lastPathComponent]).removedCount, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: video.path))
+    }
+
+    func testLargeFolderMixedMediaScan() throws {
+        for index in 0..<1200 {
+            let ext = index.isMultiple(of: 2) ? "jpg" : "mp4"
+            try Data([UInt8(index % 24)]).write(to: tempRoot.appendingPathComponent("file\(index).\(ext)"))
+        }
+        let result = try FolderDuplicateScanner.scan(folder: tempRoot)
+        XCTAssertEqual(result.checkedCount, 1200)
+        XCTAssertEqual(result.groups.count, 24)
+        XCTAssertTrue(result.groups.allSatisfy { $0.items.count == 50 })
+        XCTAssertTrue(Diagnostics.report().contains("1200"))
     }
 
     func testVideoTranscoderLosslessRemuxesMKVAndPassthroughsNativeMP4() async throws {

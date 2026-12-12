@@ -54,6 +54,11 @@ struct ToolboxView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("工具箱")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    NavigationLink("诊断日志") { DiagnosticsView() }
+                }
+            }
         }
     }
 }

@@ -283,7 +283,7 @@ private struct AlbumDuplicateCleanerView: View {
         let allSelectedInGroup = group.items.allSatisfy { selectedDeleteIds.contains($0.id) }
         return Section {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
+                LazyHStack(spacing: 10) {
                     ForEach(Array(group.items.enumerated()), id: \.element.id) { itemIdx, item in
                         let isMarkedDelete = selectedDeleteIds.contains(item.id)
                         DuplicatePhotoCard(
@@ -366,6 +366,7 @@ private struct AlbumDuplicateCleanerView: View {
 
     private func startScan() {
         scanTask?.cancel()
+        Diagnostics.record("开始相册扫描")
         isScanning = true
         scanResult = nil
         selectedDeleteIds.removeAll()
@@ -389,10 +390,14 @@ private struct AlbumDuplicateCleanerView: View {
                 includeICloudDownloads: allowICloud
             ) { prog in
                 Task { @MainActor in
+                    if prog.processedCount % 600 == 0 {
+                        Diagnostics.record("相册 \(prog.phaseTitle) \(prog.processedCount)/\(prog.totalCount)")
+                    }
                     scanProgress = prog
                 }
             }
-            if Task.isCancelled { return }
+            if Task.isCancelled { Diagnostics.record("相册扫描取消"); return }
+            Diagnostics.record("相册扫描完成 \(result.totalAssetsScanned) 项，\(result.groups.count) 组")
             await MainActor.run {
                 scanResult = result
                 selectSmartDuplicates(in: result)

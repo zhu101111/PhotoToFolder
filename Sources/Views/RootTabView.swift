@@ -11,21 +11,25 @@ struct RootTabView: View {
             if authStatus == .authorized || authStatus == .limited {
                 TabView {
                     ContentView()
+                        .onAppear { Diagnostics.record("打开相册导出") }
                         .tabItem {
                             Label("相册导出", systemImage: "photo.stack.fill")
                         }
 
                     FolderImportView()
+                        .onAppear { Diagnostics.record("打开文件夹同步") }
                         .tabItem {
                             Label("文件夹同步", systemImage: "square.and.arrow.down.on.square.fill")
                         }
 
                     DirectDownloadView()
+                        .onAppear { Diagnostics.record("打开链接快下") }
                         .tabItem {
                             Label("链接快下", systemImage: "link.circle.fill")
                         }
 
                     ToolboxView()
+                        .onAppear { Diagnostics.record("打开工具箱") }
                         .tabItem {
                             Label("工具箱", systemImage: "wrench.and.screwdriver.fill")
                         }
