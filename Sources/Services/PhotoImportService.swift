@@ -380,6 +380,7 @@ final class PhotoImportService {
             rootURL.stopAccessingSecurityScopedResource()
         }
 
+        let batchID = UUID()
         let rootFolderName = rootURL.lastPathComponent
         var manifest = ImportSyncManifestStore.load(fileManager: fileManager)
         let existingAssetIds = batchVerifyExistingAssets(in: manifest)
@@ -485,7 +486,9 @@ final class PhotoImportService {
                         assetLocalIdentifier: createdAssetId,
                         relativePath: file.relativePath,
                         fileSize: file.fileSize,
-                        importedAt: Date()
+                        importedAt: Date(),
+                        batchID: batchID,
+                        sourceFolder: rootFolderName
                     ))
                     unsavedCount += 1
                     if unsavedCount >= 10 {

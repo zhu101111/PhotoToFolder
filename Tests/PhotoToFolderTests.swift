@@ -408,6 +408,20 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertNil(MediaFileClassifier.classify(fileURL: URL(fileURLWithPath: "/tmp/readme.txt")))
     }
 
+    func testImportHistorySeparatesBatchesAndReadsLegacyFolder() throws {
+        let old = ImportSyncRecord(fingerprintKey: "小米::A::子目录/图.jpg::42::0",
+            assetLocalIdentifier: "old", relativePath: "子目录/图.jpg", fileSize: 42, importedAt: Date())
+        XCTAssertEqual(old.folderName, "小米::A")
+        var first = old
+        first.batchID = UUID()
+        var second = old
+        second.batchID = UUID()
+        let batches = ImportBatch.grouped([old, first, second])
+        XCTAssertEqual(batches.count, 3)
+        XCTAssertEqual(batches.filter(\.legacy).count, 1)
+        XCTAssertEqual(try JSONDecoder().decode(ImportSyncRecord.self, from: JSONEncoder().encode(old)), old)
+    }
+
     func testImportSyncManifestRoundTripAndAssetPresenceCheck() throws {
         let storageURL = tempRoot.appendingPathComponent("import-manifest.json")
         let modDate = Date(timeIntervalSince1970: 1_760_000_000)

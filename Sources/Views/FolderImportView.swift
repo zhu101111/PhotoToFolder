@@ -50,6 +50,10 @@ struct FolderImportView: View {
             }
             .navigationTitle("文件夹导入")
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    NavigationLink("导入记录") { ImportHistoryView() }
+                }
+
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
                         viewModel.refreshScan()

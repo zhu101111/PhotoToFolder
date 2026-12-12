@@ -12,6 +12,7 @@ enum FolderDuplicateScanner {
     }
 
     struct Item: Identifiable {
+        let fileURL: URL
         let relativePath: String
         let size: Int64
         let kind: DetectedMediaKind
@@ -104,7 +105,7 @@ enum FolderDuplicateScanner {
                         skippedCount += 1
                         return
                     }
-                    let item = Item(relativePath: relativePath, size: Int64(values.fileSize ?? 0), kind: kind)
+                    let item = Item(fileURL: url, relativePath: relativePath, size: Int64(values.fileSize ?? 0), kind: kind)
                     files.append((url, item))
                     if files.count % 200 == 0 { Diagnostics.record("枚举文件 \(files.count) 项") }
                     if kind == .image {

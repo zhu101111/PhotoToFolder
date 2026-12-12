@@ -6,6 +6,15 @@ struct ImportSyncRecord: Codable, Equatable {
     let relativePath: String
     let fileSize: Int64
     let importedAt: Date
+    var batchID: UUID? = nil
+    var sourceFolder: String? = nil
+
+    var folderName: String {
+        if let sourceFolder { return sourceFolder }
+        let marker = "::" + relativePath + "::"
+        guard let range = fingerprintKey.range(of: marker, options: .backwards) else { return "未知文件夹" }
+        return String(fingerprintKey[..<range.lowerBound])
+    }
 }
 
 struct ImportSyncManifest: Codable, Equatable {

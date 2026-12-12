@@ -740,7 +740,7 @@ private struct LocalMediaFullScreenViewer: View {
     }
 }
 
-private struct LocalVideoPreviewPlayer: View {
+struct LocalVideoPreviewPlayer: View {
     let fileURL: URL
     let rootFolderURL: URL
     let fileSize: Int64
@@ -878,11 +878,12 @@ private struct LocalVideoPreviewPlayer: View {
     }
 }
 
-private struct LocalZoomableImageView: View {
+struct LocalZoomableImageView: View {
     let fileURL: URL
     let rootFolderURL: URL
 
     @State private var image: UIImage?
+    @State private var loadFailed = false
     @State private var scale: CGFloat = 1.0
     @State private var lastScale: CGFloat = 1.0
 
@@ -913,18 +914,22 @@ private struct LocalZoomableImageView: View {
                             }
                         }
                     }
+            } else if loadFailed {
+                Text("无法读取原图，请检查文件夹访问权限").foregroundStyle(.white)
             } else {
                 ProgressView()
                     .tint(.white)
             }
         }
         .task(id: fileURL) {
+            loadFailed = false
             scale = 1.0
             lastScale = 1.0
             image = await LocalMediaThumbnailService.shared.loadFullScreenImage(
                 for: fileURL,
                 rootFolderURL: rootFolderURL
             )
+            loadFailed = image == nil
         }
     }
 }

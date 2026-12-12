@@ -74,7 +74,7 @@ final class LocalMediaThumbnailService: @unchecked Sendable {
         }.value
     }
 
-    private func downsampleImage(at url: URL, maxPixelSize: CGFloat) -> UIImage? {
+    func downsampleImage(at url: URL, maxPixelSize: CGFloat) -> UIImage? {
         let sourceOptions: [CFString: Any] = [
             kCGImageSourceShouldCache: false
         ]

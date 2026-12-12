@@ -7,6 +7,7 @@ struct FolderDuplicateCleanerView: View {
     @State private var visibleGroups = 40
     @State private var mode: FolderDuplicateScanner.Mode = .exact
     @State private var folder: URL?
+    @State private var preview: FolderDuplicateScanner.Item?
     @State private var showFolderPicker = false
     @State private var scan: FolderDuplicateScanner.Scan?
     @State private var selected: Set<String> = []
@@ -98,6 +99,29 @@ struct FolderDuplicateCleanerView: View {
                 showFolderPicker = false
             }
         }
+        .fullScreenCover(item: $preview) { item in
+            if let folder {
+                NavigationStack {
+                    ZStack {
+                        Color.black.ignoresSafeArea()
+                        if item.kind == .video {
+                            LocalVideoPreviewPlayer(fileURL: item.fileURL, rootFolderURL: folder,
+                                fileSize: item.size, needsTranscode: MediaFileClassifier.isExtendedVideoExtension(item.fileURL),
+                                isActive: true)
+                        } else {
+                            LocalZoomableImageView(fileURL: item.fileURL, rootFolderURL: folder)
+                        }
+                    }
+                    .navigationTitle(item.fileURL.lastPathComponent)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("关闭") { preview = nil }
+                        }
+                    }
+                }
+            }
+        }
         .confirmationDialog(
             "永久删除已选副本？",
             isPresented: $confirmCleanup,
@@ -174,6 +198,9 @@ struct FolderDuplicateCleanerView: View {
                     .accessibilityAddTraits(marked ? .isSelected : [])
                 }
                 .disabled(isDeleting)
+                .swipeActions(edge: .trailing) {
+                    Button("预览") { preview = item }
+                }
             }
         } header: {
             let size = ByteCountFormatter.string(fromByteCount: group.items[0].size, countStyle: .file)
@@ -189,7 +216,18 @@ struct FolderDuplicateCleanerView: View {
                         let keep = item.id == group.id
                         let marked = selected.contains(item.id)
                         VStack(alignment: .leading, spacing: 5) {
-                            ComparisonThumbnail(folder: folder, relativePath: item.relativePath, isVideo: item.kind == .video)
+                            Button {
+                                preview = item
+                            } label: {
+                                ComparisonThumbnail(folder: folder, fileURL: item.fileURL, isVideo: item.kind == .video)
+                                    .overlay(alignment: .bottomTrailing) {
+                                        Image(systemName: item.kind == .video ? "play.fill" : "arrow.up.left.and.arrow.down.right")
+                                            .font(.caption).foregroundStyle(.white)
+                                            .padding(7).background(.black.opacity(0.6), in: Circle()).padding(5)
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(item.kind == .video ? "播放视频" : "查看大图")
                             let sizeText = ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)
                             let resolutionText = group.resolutions[item.id] ?? ""
                             Text(resolutionText.isEmpty ? sizeText : "\(resolutionText) · \(sizeText)")
@@ -302,10 +340,11 @@ struct FolderDuplicateCleanerView: View {
 
 private struct ComparisonThumbnail: View {
     let folder: URL
-    let relativePath: String
+    let fileURL: URL
     let isVideo: Bool
 
     @State private var image: UIImage?
+    @State private var finished = false
 
     var body: some View {
         ZStack {
@@ -315,30 +354,39 @@ private struct ComparisonThumbnail: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
+            } else if finished {
+                Text("轻点打开原文件").font(.caption).foregroundStyle(.secondary)
             } else {
-                Image(systemName: "photo")
-                    .foregroundStyle(.secondary)
+                ProgressView()
             }
         }
         .frame(width: 128, height: 112)
-        .accessibilityHidden(true)
-        .task(id: "\(folder.path)|\(relativePath)") {
-            if isVideo {
-                let root = folder
-                let source = folder.appendingPathComponent(relativePath)
-                let frame = await Task.detached {
-                    let access = root.startAccessingSecurityScopedResource()
-                    defer { if access { root.stopAccessingSecurityScopedResource() } }
-                    return try? FolderDuplicateScanner.firstFrame(at: source)
-                }.value
-                if let frame { image = UIImage(cgImage: frame) }
-                return
-            }
-            image = await LocalMediaThumbnailService.shared.loadFullScreenImage(
-                for: folder.appendingPathComponent(relativePath),
-                rootFolderURL: folder,
-                maxPixelSize: 320
-            )
+        .task(id: fileURL) {
+            finished = false
+            image = nil
+            let root = folder
+            let source = fileURL
+            let video = isVideo
+            let result = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                let access = root.startAccessingSecurityScopedResource()
+                defer { if access { root.stopAccessingSecurityScopedResource() } }
+                var output: UIImage?
+                var error: NSError?
+                NSFileCoordinator().coordinate(readingItemAt: source, options: [], error: &error) { url in
+                    if video {
+                        if let frame = try? FolderDuplicateScanner.firstFrame(at: url) {
+                            output = UIImage(cgImage: frame)
+                        }
+                    } else {
+                        output = LocalMediaThumbnailService.shared.downsampleImage(at: url, maxPixelSize: 320)
+                    }
+                }
+                return output
+            }.value
+            guard !Task.isCancelled else { return }
+            image = result
+            finished = true
+            if result == nil { Diagnostics.record(video ? "视频首帧预览失败" : "图片预览失败") }
         }
     }
 }
