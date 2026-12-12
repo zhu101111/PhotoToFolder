@@ -4,6 +4,7 @@ import UIKit
 
 @MainActor
 final class DirectDownloadViewModel: ObservableObject {
+    private let liveTransfer = LiveTransfer()
     @Published var inputText: String = ""
     @Published var destinationFolderURL: URL?
     @Published var options: DownloadOptions = DownloadOptions() {
@@ -48,6 +49,8 @@ final class DirectDownloadViewModel: ObservableObject {
     private var activeControls: [UUID: DownloadControlHandle] = [:]
     private var activeWorkerTasks: [UUID: Task<Void, Never>] = [:]
     private var isBackgroundSessionActive = false
+    private var cancelledCount = 0
+    private var taskRates: [UUID: (fraction: Double, speed: Double)] = [:]
     private var batchSucceededCount = 0
     private var batchFailedCount = 0
     private var batchLatestFileName: String?
@@ -529,6 +532,7 @@ final class DirectDownloadViewModel: ObservableObject {
 
     func cancelOrRemoveTask(_ item: DownloadTaskItem) {
         if scheduler.removeQueued(item.id) {
+            cancelledCount += 1
             tasks.removeAll { $0.id == item.id }
             syncQueueCountsAndSession()
             return
@@ -562,6 +566,7 @@ final class DirectDownloadViewModel: ObservableObject {
 
     func cancelAllDownloads() {
         let drainedPending = scheduler.clearPending()
+        cancelledCount += drainedPending.count
         for pendingId in drainedPending {
             updateTaskStatus(id: pendingId, status: .cancelled)
         }
@@ -680,9 +685,11 @@ final class DirectDownloadViewModel: ObservableObject {
         queuedDownloadCount = scheduler.queuedCount
         let hasWork = scheduler.hasWork
         isDownloading = hasWork
+        if hasWork { publishQueueProgress() }
 
         if hasWork && !isBackgroundSessionActive {
             isBackgroundSessionActive = true
+            liveTransfer.start(.download, total: activeDownloadCount + queuedDownloadCount)
             notificationService.requestPermissionIfNeeded()
             backgroundManager.beginExportSession(
                 experimentalKeepAlive: options.experimentalBackgroundKeepAlive
@@ -696,6 +703,10 @@ final class DirectDownloadViewModel: ObservableObject {
             backgroundManager.endExportSession()
             let succeeded = batchSucceededCount
             let failed = batchFailedCount
+            let status = cancelledCount > 0 ? "取消 \(cancelledCount) 项" : failed > 0 ? "失败 \(failed) 项" : "已完成"
+            liveTransfer.finish(status, done: succeeded + failed, total: succeeded + failed + cancelledCount)
+            cancelledCount = 0
+            taskRates.removeAll()
             let latestName = batchLatestFileName
             let latestDest = batchLatestDestination
             batchSucceededCount = 0
@@ -711,6 +722,14 @@ final class DirectDownloadViewModel: ObservableObject {
                 )
             }
         }
+    }
+
+    private func publishQueueProgress() {
+        let done = batchSucceededCount + batchFailedCount
+        let total = done + activeDownloadCount + queuedDownloadCount + cancelledCount
+        let partial = taskRates.values.reduce(0.0) { $0 + $1.fraction }
+        liveTransfer.update(done: done, total: total, fraction: (Double(done) + partial) / Double(max(1, total)),
+                            speed: taskRates.values.reduce(0.0) { $0 + $1.speed })
     }
 
     private func startWorker(for item: DownloadTaskItem) {
@@ -747,6 +766,8 @@ final class DirectDownloadViewModel: ObservableObject {
                         guard !control.isCancelled else { return }
                         Task { @MainActor [weak self] in
                             guard let self, self.activeControls[taskId] === control else { return }
+                            self.taskRates[taskId] = (min(0.99, max(0, fraction)), max(0, speed))
+                            self.publishQueueProgress()
                             self.updateTaskStatus(
                                 id: taskId,
                                 status: .downloading(
@@ -792,6 +813,7 @@ final class DirectDownloadViewModel: ObservableObject {
                     self.batchLatestDestination = result.destinationSummary
                     self.activeControls.removeValue(forKey: taskId)
                     self.activeWorkerTasks.removeValue(forKey: taskId)
+                    self.taskRates[taskId] = nil
                     self.scheduler.markFinished(taskId)
                     self.recordCompletedDownload(completedRecord, removingTaskId: taskId)
                     self.pumpQueue()
@@ -800,7 +822,9 @@ final class DirectDownloadViewModel: ObservableObject {
                 await MainActor.run {
                     self.activeControls.removeValue(forKey: taskId)
                     self.activeWorkerTasks.removeValue(forKey: taskId)
+                    self.taskRates[taskId] = nil
                     self.scheduler.markFinished(taskId)
+                    self.cancelledCount += 1
                     self.updateTaskStatus(id: taskId, status: .cancelled)
                     self.pumpQueue()
                 }
@@ -810,6 +834,7 @@ final class DirectDownloadViewModel: ObservableObject {
                     self.batchFailedCount += 1
                     self.activeControls.removeValue(forKey: taskId)
                     self.activeWorkerTasks.removeValue(forKey: taskId)
+                    self.taskRates[taskId] = nil
                     self.scheduler.markFinished(taskId)
                     self.updateTaskStatus(id: taskId, status: .failed(reason: msg))
                     self.pumpQueue()

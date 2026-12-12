@@ -174,7 +174,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.insetGrouped).mediaListBackground()
             .scrollDismissesKeyboard(.interactively)
             .searchable(
                 text: $viewModel.searchText,

@@ -41,7 +41,7 @@ struct DirectDownloadView: View {
                         historySection
                     }
                 }
-                .listStyle(.insetGrouped)
+                .listStyle(.insetGrouped).mediaListBackground()
                 .scrollDismissesKeyboard(.interactively)
 
                 bottomBar

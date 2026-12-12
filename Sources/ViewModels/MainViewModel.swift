@@ -5,6 +5,7 @@ import UIKit
 
 @MainActor
 final class MainViewModel: ObservableObject {
+    private let liveTransfer = LiveTransfer()
     @Published var authStatus: PHAuthorizationStatus = .notDetermined
     @Published var albums: [AlbumItem] = []
     @Published var selectedAlbumIds: Set<String> = []
@@ -323,6 +324,7 @@ final class MainViewModel: ObservableObject {
         exportSummary = nil
         exportProgress = ExportProgress()
         isExporting = true
+        liveTransfer.start(.export)
         showProgressSheet = true
 
         let sessionId = UUID()
@@ -363,7 +365,10 @@ final class MainViewModel: ObservableObject {
                     Task { @MainActor in
                         var updated = progress
                         updated.isRunningInBackground = self.isAppInBackground
+                        guard self.activeControl === control else { return }
                         self.exportProgress = updated
+                        self.liveTransfer.update(done: progress.processedAssets, total: progress.totalAssets,
+                                                 fraction: progress.fractionCompleted, speed: progress.bytesPerSecond)
 
                         if var session = self.pendingSession, session.id == sessionId {
                             session.updatedAt = Date()
@@ -380,6 +385,8 @@ final class MainViewModel: ObservableObject {
 
                 await MainActor.run {
                     self.backgroundManager.endExportSession()
+                    self.liveTransfer.finish(summary.stopReason, done: summary.processedAssets,
+                                             total: summary.totalAssets, failed: summary.failedFiles)
                     self.exportSummary = summary
                     self.isExporting = false
                     self.activeControl = nil
@@ -419,6 +426,7 @@ final class MainViewModel: ObservableObject {
             } catch {
                 await MainActor.run {
                     self.backgroundManager.endExportSession()
+                    self.liveTransfer.finish("导出失败")
                     self.isExporting = false
                     self.showProgressSheet = false
                     self.activeControl = nil

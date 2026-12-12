@@ -58,8 +58,10 @@ struct ImportUndoPlan: Identifiable {
     }
 
     // The injected operations allow tests to exercise the actual commit boundary.
+    @discardableResult
     func commit(url: URL, lookup: (Set<String>) throws -> Set<String>,
-                delete: (Set<String>) async throws -> Bool) async throws {
+                verify: ((Set<String>) async throws -> Set<String>)? = nil,
+                delete: (Set<String>) async throws -> Bool) async throws -> Int {
         try ImportWriteGate.begin()
         defer { ImportWriteGate.end() }
         var manifest = try ImportSyncManifestStore.checkedLoad(from: url)
@@ -70,21 +72,35 @@ struct ImportUndoPlan: Identifiable {
         if !available.isEmpty {
             guard try await delete(available) else { throw ImportUndoError.cancelled }
         }
+        let remaining = try await verify?(targets) ?? []
+        do { try ImportSyncManifestStore.recoverPending(manifest, at: url) }
+        catch { throw ImportUndoError.saveFailed }
+        let cleared = targets.subtracting(remaining)
         manifest.records = manifest.records.filter { _, record in
-            record.batchID != batchID || !targets.contains(record.assetLocalIdentifier)
+            record.batchID != batchID || !cleared.contains(record.assetLocalIdentifier)
         }
         // Do not abandon the commit after Photos has confirmed success.
         do { try ImportSyncManifestStore.save(manifest, to: url) }
         catch { throw ImportUndoError.saveFailed }
+        return remaining.count
     }
 
-    func execute() async throws {
+    func execute() async throws -> Int {
         try await Task.detached {
             try await commit(url: ImportSyncManifestStore.defaultStorageURL(), lookup: { ids in
                 try HistoryLibrary.requireFullAccess()
                 let result = HistoryLibrary.visible(ids)
                 try HistoryLibrary.requireFullAccess()
                 return result
+            }, verify: { ids in
+                try HistoryLibrary.requireFullAccess()
+                var remaining = HistoryLibrary.visible(ids)
+                if !remaining.isEmpty {
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                    remaining = HistoryLibrary.visible(ids)
+                }
+                try HistoryLibrary.requireFullAccess()
+                return remaining
             }, delete: { ids in
                 let assets = HistoryLibrary.fetch(ids)
                 try HistoryLibrary.requireFullAccess()

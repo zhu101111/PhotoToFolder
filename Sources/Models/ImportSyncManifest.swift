@@ -81,31 +81,57 @@ enum ImportSyncManifestStore {
         return dir.appendingPathComponent(fileName)
     }
 
-    // A failed read must never become an empty manifest on a write path.
-    static func checkedLoad(from url: URL? = nil) throws -> ImportSyncManifest {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        do {
-            let data = try Data(contentsOf: url ?? defaultStorageURL())
-            let value = try decoder.decode(ImportSyncManifest.self, from: data)
-            guard value.version == ImportSyncManifest.currentVersion else { throw ImportUndoError.unreadable }
-            return value
-        } catch CocoaError.fileReadNoSuchFile {
-            return ImportSyncManifest()
-        } catch {
-            throw ImportUndoError.unreadable
+    private static let journalLock = NSLock()
+
+    // A short atomic journal closes the gap between full manifest checkpoints.
+    static func stage(_ records: [ImportSyncRecord], at url: URL) throws {
+        journalLock.lock()
+        defer { journalLock.unlock() }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(records).write(to: url.appendingPathExtension("pending"), options: .atomic)
+    }
+
+    static func checkpoint(_ manifest: ImportSyncManifest, at url: URL) throws {
+        journalLock.lock()
+        defer { journalLock.unlock() }
+        try save(manifest, to: url)
+        let journal = url.appendingPathExtension("pending")
+        do { try FileManager.default.removeItem(at: journal) }
+        catch CocoaError.fileNoSuchFile {}
+    }
+
+    static func recoverPending(_ manifest: ImportSyncManifest, at url: URL) throws {
+        if FileManager.default.fileExists(atPath: url.appendingPathExtension("pending").path) {
+            try checkpoint(manifest, at: url)
         }
     }
 
-    static func load(from url: URL? = nil, fileManager: FileManager = .default) -> ImportSyncManifest {
-        let fileURL = url ?? defaultStorageURL(fileManager: fileManager)
-        guard fileManager.fileExists(atPath: fileURL.path),
-              let data = try? Data(contentsOf: fileURL) else {
-            return ImportSyncManifest()
-        }
+    private static func readIfPresent<T: Decodable>(_ type: T.Type, at url: URL) throws -> T? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode(ImportSyncManifest.self, from: data)) ?? ImportSyncManifest()
+        do { return try decoder.decode(type, from: Data(contentsOf: url)) }
+        catch CocoaError.fileReadNoSuchFile { return nil }
+        catch { throw ImportUndoError.unreadable }
+    }
+
+    static func checkedLoad(from url: URL? = nil) throws -> ImportSyncManifest {
+        journalLock.lock()
+        defer { journalLock.unlock() }
+        let location = url ?? defaultStorageURL()
+        var value = try readIfPresent(ImportSyncManifest.self, at: location) ?? ImportSyncManifest()
+        guard value.version == ImportSyncManifest.currentVersion else { throw ImportUndoError.unreadable }
+        if let pending = try readIfPresent([ImportSyncRecord].self, at: location.appendingPathExtension("pending")) {
+            var known = Set(value.records.values.map(\.assetLocalIdentifier))
+            for record in pending where known.insert(record.assetLocalIdentifier).inserted {
+                value.upsert(record)
+            }
+        }
+        return value
+    }
+
+    static func load(from url: URL? = nil, fileManager: FileManager = .default) -> ImportSyncManifest {
+        (try? checkedLoad(from: url ?? defaultStorageURL(fileManager: fileManager))) ?? ImportSyncManifest()
     }
 
     static func save(

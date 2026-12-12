@@ -66,10 +66,15 @@ private final class HistoryModel: ObservableObject {
         Task {
             defer { working = false }
             do {
-                try await plan.execute()
+                let remaining = try await plan.execute()
                 await refresh()
-                message = plan.available.isEmpty ? "已清理 \(plan.records.count) 条记录，未删除照片或视频。" :
+                if remaining > 0 {
+                    message = "还有 \(remaining) 项仍在相册，已保留对应记录。请刷新核对后重试。"
+                } else {
+                    AppHaptics.success()
+                    message = plan.available.isEmpty ? "已清理 \(plan.records.count) 条记录，未删除照片或视频。" :
                     "已将 \(plan.available.count) 项移入「最近删除」，清理了 \(plan.records.count) 条记录。"
+                }
                 NotificationCenter.default.post(name: .importHistoryChanged, object: nil)
                 done()
             } catch {
@@ -105,7 +110,9 @@ private extension View {
                 : "将把本次导入且仍在相册中的 \(value.available.count) 项移入系统「最近删除」（30 天内可恢复），并移除对应导入记录。原文件夹文件不受影响。"
                     + (missing > 0 ? "\n另有 \(missing) 项未找到，只清理对应记录。" : "")
                     + "\n这些项目也会从其他相簿和同步的设备中移除。"
-            return Alert(title: Text(title + "？"), message: Text(detail),
+            let folder = value.records.first?.folderName ?? ""
+            let scope = value.wholeBatch ? "整批，含继续导入和重试" : "仅已勾选项目"
+            return Alert(title: Text(title + "？"), message: Text("「\(folder)」· \(scope)\n" + detail),
                          primaryButton: .destructive(Text(title)) { model.undo(value, done: done) },
                          secondaryButton: .cancel(Text("取消")))
         }
@@ -187,6 +194,7 @@ struct ImportHistoryView: View {
                 }
             }
         }
+        .mediaListBackground()
         .navigationTitle("导入记录")
         .disabled(model.working)
         .refreshable { await model.refresh() }
@@ -204,11 +212,11 @@ struct ImportResultActions: View {
     }
 
     var body: some View {
-        Section("本次导入") {
+        Section("本批记录（含继续导入和重试）") {
             HistoryNotice(model: model)
             if model.loading { ProgressView("正在核对相册…") }
             else if let batch = model.batches.first {
-                NavigationLink("查看本次记录") { ImportBatchView(model: model, batchID: batch.id) }
+                NavigationLink("查看本批记录（\(batch.records.count) 项）") { ImportBatchView(model: model, batchID: batch.id) }
                 if model.fullAccess, let candidate = batch.plan(model.available) {
                     Button(candidate.available.isEmpty ? "仅清理记录" : "撤销本次导入", role: .destructive) {
                         plan = candidate
@@ -248,6 +256,7 @@ private struct ImportBatchView: View {
             } else if model.failure == nil { Text("本次记录已清理") }
         }
         .disabled(model.working || creating)
+        .mediaListBackground()
         .navigationTitle("导入详情")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(model.working)

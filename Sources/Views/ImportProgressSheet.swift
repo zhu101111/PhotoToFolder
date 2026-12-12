@@ -157,13 +157,6 @@ struct ImportProgressSheet: View {
                         .background(Color.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
 
-                    if let opDetail = progress.currentOperationDetail, !opDetail.isEmpty {
-                        Text(opDetail)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(Color.indigo.opacity(0.85))
-                            .lineLimit(1)
-                    }
-
                     if progress.bytesPerSecond > 10_000 {
                         HStack {
                             Spacer()
@@ -203,7 +196,7 @@ struct ImportProgressSheet: View {
                      : "短时切后台（约 30 秒内）可继续\(actionNoun)；超时将自动安全暂停并推送通知。源文件保持原样不删除。")
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.insetGrouped).mediaListBackground()
     }
 
     private var darkOverlay: some View {
@@ -340,7 +333,7 @@ struct ImportProgressSheet: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.insetGrouped).mediaListBackground()
     }
 
     private func statsGrid(imported: Int, relocated: Int, skipped: Int, failed: Int, bytes: Int64) -> some View {

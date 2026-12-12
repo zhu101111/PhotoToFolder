@@ -365,6 +365,7 @@ final class PhotoImportService {
 
     func importFiles(
         _ files: [ScannedMediaFile],
+        continuingBatch: UUID? = nil,
         from rootURL: URL,
         options: ImportOptions,
         control: ExportControlHandle,
@@ -382,9 +383,12 @@ final class PhotoImportService {
 
         try ImportWriteGate.begin()
         defer { ImportWriteGate.end() }
-        let batchID = UUID()
+        let batchID = continuingBatch ?? UUID()
         let rootFolderName = rootURL.lastPathComponent
-        var manifest = try ImportSyncManifestStore.checkedLoad(from: ImportSyncManifestStore.defaultStorageURL(fileManager: fileManager))
+        let location = ImportSyncManifestStore.defaultStorageURL(fileManager: fileManager)
+        var manifest = try ImportSyncManifestStore.checkedLoad(from: location)
+        try ImportSyncManifestStore.recoverPending(manifest, at: location)
+        let earlier = manifest.records.values.filter { $0.batchID == batchID }.count
         let existingAssetIds = batchVerifyExistingAssets(in: manifest)
         let activeManifestNameSizes = manifest.activeNameSizeKeys(existingAssetIds: existingAssetIds)
         let photoLibraryIndex: PhotoLibraryDuplicateIndex = (options.incrementalSkip && options.smartMatchExistingDestination)
@@ -399,7 +403,7 @@ final class PhotoImportService {
         var albumCache: [String: PHAssetCollection] = [:]
         var failures: [ImportFailure] = []
         var stopReason: ExportStopReason = .completed
-        var unsavedCount = 0
+        var pending: [ImportSyncRecord] = []
         var filenameDateCount = 0
         var tracked = 0
         var saved = 0
@@ -488,7 +492,7 @@ final class PhotoImportService {
                 progress.currentFileProgress = nil
 
                 if let createdAssetId {
-                    manifest.upsert(ImportSyncRecord(
+                    let record = ImportSyncRecord(
                         fingerprintKey: fpKey,
                         assetLocalIdentifier: createdAssetId,
                         relativePath: file.relativePath,
@@ -496,16 +500,25 @@ final class PhotoImportService {
                         importedAt: Date(),
                         batchID: batchID,
                         sourceFolder: rootFolderName
-                    ))
+                    )
+                    manifest.upsert(record)
                     tracked += 1
-                    unsavedCount += 1
-                    if unsavedCount == 10 {
+                    pending.append(record)
+                    do {
+                        try ImportSyncManifestStore.stage(pending, at: location)
+                        saved = tracked
+                        if pending.count >= 32 {
+                            try ImportSyncManifestStore.checkpoint(manifest, at: location)
+                            pending.removeAll(keepingCapacity: true)
+                        }
+                    } catch {
+                        Diagnostics.record("导入记录写入失败，尝试完整保存")
                         do {
-                            try ImportSyncManifestStore.save(manifest, fileManager: fileManager)
+                            try ImportSyncManifestStore.checkpoint(manifest, at: location)
                             saved = tracked
-                            unsavedCount = 0
+                            pending.removeAll(keepingCapacity: true)
                         } catch {
-                            Diagnostics.record("导入记录暂存失败，结束时重试")
+                            stopReason = .outOfDiskSpace
                         }
                     }
                 }
@@ -540,11 +553,12 @@ final class PhotoImportService {
 
             progress.processedFiles += 1
             onProgress(progress)
+            if stopReason == .outOfDiskSpace { break }
         }
 
-        if unsavedCount > 0 {
+        if !pending.isEmpty {
             do {
-                try ImportSyncManifestStore.save(manifest, fileManager: fileManager)
+                try ImportSyncManifestStore.checkpoint(manifest, at: location)
                 saved = tracked
             } catch {
                 Diagnostics.record("导入记录保存失败")
@@ -562,7 +576,7 @@ final class PhotoImportService {
             stopReason: stopReason,
             failures: failures
         )
-        summary.batchID = saved > 0 ? batchID : nil
+        summary.batchID = saved + earlier > 0 ? batchID : nil
         summary.filenameDateCount = filenameDateCount
         summary.historyIncomplete = saved != progress.importedFiles
         return summary

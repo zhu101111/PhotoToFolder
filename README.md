@@ -10,7 +10,9 @@
   <a href="https://github.com/zhu101111/PhotoToFolder/actions/workflows/build-ipa.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/zhu101111/PhotoToFolder/build-ipa.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=Build%20IPA" alt="Build IPA" />
   </a>
-  <img src="https://img.shields.io/badge/Version-v3.15.0%20(Build%2056)-4F46E5?style=flat-square" alt="Version v3.15.0" />
+  <img src="https://img.shields.io/badge/Version-v3.16.0 青绿色新图标和浅深色背景。工具箱支持拖动排序。导入、导出、文件夹复制和链接下载支持锁屏实时活动与灵动岛，iOS 16.1 起可用，安装时需保留并签名 MediaTransferWidget.appex。导入按项保存临时记录，继续或重试沿用原批次，撤销后复核残留。旧版本中已经缺失标识的照片不会自动删除。
+
+v3.15.0%20(Build%2056)-4F46E5?style=flat-square" alt="Version v3.15.0" />
   <img src="https://img.shields.io/badge/iOS-16.0%2B-0EA5E9?style=flat-square&logo=apple&logoColor=white" alt="iOS 16.0+" />
   <img src="https://img.shields.io/badge/Swift-5%20%C2%B7%20SwiftUI-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 5 SwiftUI" />
   <a href="LICENSE">
@@ -101,7 +103,7 @@
 
 - **跨标签真后台长时间运行**：内置引用计数后台保活引擎（默认开启，下载 / 文件夹同步 / 相册导出并发互不干扰，全部任务结束后自动释放零后台耗电）；采用纯零静音 PCM + `mixWithOthers` 混音会话，不打断音乐、视频或语音通话，具备 20 秒心跳自检与来电/蓝牙中断自动续保，同时提供纯黑低亮 **「暗屏挂机」** 模式。
 - **新版分组本地通知**：带模块副标题（`媒体魔盒 · 链接快下 / 文件夹同步 / 相册导出`）、具体保存文件名与目标目录摘要，按模块自动折叠分组。
-- **原生苹果交互与无损升级**：iOS 16+ 原生 `.insetGrouped` 列表、全屏双指缩放预览、分级轻触觉反馈与磨砂玻璃立体风图标；保留原 Bundle ID（`com.local.phototofolder.app`），旧版覆盖安装不丢失已登录 Cookie 与同步记录。
+- **原生苹果交互与无损升级**：iOS 16+ 原生 `.insetGrouped` 列表、全屏双指缩放预览、分级轻触觉反馈与青绿相片盒图标；保留原 Bundle ID（`com.local.phototofolder.app`），旧版覆盖安装不丢失已登录 Cookie 与同步记录。
 
 ---
 
@@ -183,7 +185,7 @@ PhotoToFolder/
 │   ├── Services/                       # 导出/同步/导入撤销、日期恢复、FFmpeg 转码、实况工坊、查重、链接解析与后台保活
 │   ├── ViewModels/                     # 四大模块状态管理
 │   ├── Views/                          # 四标签主界面、工具箱、全屏播放器、预览与诊断视图
-│   └── Resources/Assets.xcassets/      # 1024×1024 磨砂玻璃 AppIcon 与主题色
+│   └── Resources/Assets.xcassets/      # 1024×1024 青绿相片盒 AppIcon 与主题色
 └── Tests/
     ├── PhotoToFolderTests.swift        # 105 项核心功能、播放器、FFmpeg 与解析单测
     ├── MediaCreationDateResolverTests.swift # 11 项拍摄时间与微信文件名解析单测

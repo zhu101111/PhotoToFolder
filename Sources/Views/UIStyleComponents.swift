@@ -38,31 +38,34 @@ enum AppHaptics {
 /// Refined press feedback for cards, pills, and compact action buttons:
 /// noticeable under the thumb without feeling bouncy or distracting.
 struct SubtlePressButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var pressedScale: CGFloat = 0.965
     var pressedOpacity: Double = 0.86
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? pressedScale : 1.0)
+            .scaleEffect(!reduceMotion && configuration.isPressed ? pressedScale : 1.0)
             .opacity(configuration.isPressed ? pressedOpacity : 1.0)
-            .animation(.spring(response: 0.22, dampingFraction: 0.78), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .spring(response: configuration.isPressed ? 0.18 : 0.35, dampingFraction: 0.68), value: configuration.isPressed)
     }
 }
 
 /// Gentle press feedback for full-width list rows (albums, folder rows, history items).
 struct SubtleRowButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.986 : 1.0)
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.986 : 1.0)
             .opacity(configuration.isPressed ? 0.82 : 1.0)
-            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .spring(response: configuration.isPressed ? 0.18 : 0.35, dampingFraction: 0.68), value: configuration.isPressed)
     }
 }
 
 /// Tactile prominent capsule CTA style for bottom bar primary actions.
 struct SubtleProminentCapsuleStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
-    var tint: Color = Color.accentColor
+    var tint: Color = Color(red: 0.01, green: 0.42, blue: 0.44)
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -84,9 +87,9 @@ struct SubtleProminentCapsuleStyle: ButtonStyle {
                     .strokeBorder(Color.white.opacity(isEnabled ? 0.22 : 0), lineWidth: 0.5)
             )
             .shadow(color: isEnabled ? tint.opacity(configuration.isPressed ? 0.12 : 0.24) : .clear, radius: configuration.isPressed ? 3 : 6, y: configuration.isPressed ? 1 : 3)
-            .scaleEffect(configuration.isPressed && isEnabled ? 0.96 : 1.0)
+            .scaleEffect(!reduceMotion && configuration.isPressed && isEnabled ? 0.96 : 1.0)
             .opacity(configuration.isPressed && isEnabled ? 0.9 : 1.0)
-            .animation(.spring(response: 0.22, dampingFraction: 0.76), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .spring(response: configuration.isPressed ? 0.18 : 0.35, dampingFraction: 0.68), value: configuration.isPressed)
     }
 }
 
@@ -441,5 +444,26 @@ struct MediaShortcut: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(Rectangle())
+    }
+}
+
+struct MediaBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let night = scheme == .dark
+        LinearGradient(colors: night ? [Color(red: 0.035, green: 0.15, blue: 0.17),
+                                        Color(red: 0.035, green: 0.055, blue: 0.075), Color.black]
+                                      : [Color(red: 0.84, green: 0.95, blue: 0.93),
+                                         Color(red: 0.945, green: 0.96, blue: 0.97),
+                                         Color(red: 0.91, green: 0.93, blue: 0.96)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+            .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+extension View {
+    func mediaListBackground() -> some View {
+        scrollContentBackground(.hidden).background(MediaBackdrop())
     }
 }

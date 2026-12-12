@@ -71,6 +71,10 @@ jobs:
           python3 -c '
           import plistlib, pathlib
           p = plistlib.loads(pathlib.Path("build/DerivedData/Build/Products/Release-iphoneos/PhotoToFolder.app/Info.plist").read_bytes())
+          assert p.get("NSSupportsLiveActivities") is True
+          widget = pathlib.Path("build/DerivedData/Build/Products/Release-iphoneos/PhotoToFolder.app/PlugIns/MediaTransferWidget.appex")
+          assert (widget / "MediaTransferWidget").is_file(), "Missing Live Activity extension"
+          assert plistlib.loads((widget / "Info.plist").read_bytes())["CFBundleVersion"] == p["CFBundleVersion"]
           assert p.get("NSPhotoLibraryUsageDescription"), "Missing NSPhotoLibraryUsageDescription"
           assert p.get("NSPhotoLibraryAddUsageDescription"), "Missing NSPhotoLibraryAddUsageDescription"
           display = p.get("CFBundleDisplayName")

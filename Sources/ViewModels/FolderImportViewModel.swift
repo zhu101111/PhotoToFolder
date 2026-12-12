@@ -24,6 +24,7 @@ struct ImportFolderGroup: Identifiable, Equatable {
 
 @MainActor
 final class FolderImportViewModel: ObservableObject {
+    private let liveTransfer = LiveTransfer()
     @Published var sourceFolderURL: URL?
     @Published var destinationFolderURL: URL?
     @Published var searchText: String = ""
@@ -415,14 +416,14 @@ final class FolderImportViewModel: ObservableObject {
         let retryFiles = summary.failures.map(\.file)
         var retryOptions = lastRunOptions
         retryOptions.incrementalSkip = true
-        runImport(files: retryFiles, runOptions: retryOptions)
+        runImport(files: retryFiles, runOptions: retryOptions, continuingBatch: summary.batchID)
     }
 
     func resumeLastImport() {
         guard !lastImportFiles.isEmpty else { return }
         var resumeOptions = lastRunOptions
         resumeOptions.incrementalSkip = true
-        runImport(files: lastImportFiles, runOptions: resumeOptions)
+        runImport(files: lastImportFiles, runOptions: resumeOptions, continuingBatch: importSummary?.batchID)
     }
 
     func cancelImport() {
@@ -435,7 +436,7 @@ final class FolderImportViewModel: ObservableObject {
         scheduleScan()
     }
 
-    private func runImport(files: [ScannedMediaFile], runOptions: ImportOptions) {
+    private func runImport(files: [ScannedMediaFile], runOptions: ImportOptions, continuingBatch: UUID? = nil) {
         guard let rootURL = sourceFolderURL else {
             errorMessage = "请先选择一个来源文件夹。"
             return
@@ -465,6 +466,7 @@ final class FolderImportViewModel: ObservableObject {
         importSummary = nil
         importProgress = ImportProgress(totalFiles: files.count)
         isImporting = true
+        liveTransfer.start(runOptions.destinationMode == .photoLibrary ? .album : .folder, total: files.count)
         showProgressSheet = true
 
         backgroundManager.beginExportSession(
@@ -484,12 +486,18 @@ final class FolderImportViewModel: ObservableObject {
                 case .photoLibrary:
                     summary = try await service.importFiles(
                         files,
+                        continuingBatch: continuingBatch,
                         from: rootURL,
                         options: runOptions,
                         control: control
                     ) { progress in
                         Task { @MainActor in
+                            guard self.activeControl === control else { return }
                             self.importProgress = progress
+                            let partial = min(0.99, max(0, progress.currentFileProgress ?? 0))
+                            self.liveTransfer.update(done: progress.processedFiles, total: progress.totalFiles,
+                                fraction: (Double(progress.processedFiles) + partial) / Double(max(1, progress.totalFiles)),
+                                speed: progress.bytesPerSecond)
                         }
                     }
                 case .destinationFolder:
@@ -504,13 +512,20 @@ final class FolderImportViewModel: ObservableObject {
                         control: control
                     ) { progress in
                         Task { @MainActor in
+                            guard self.activeControl === control else { return }
                             self.importProgress = progress
+                            let partial = min(0.99, max(0, progress.currentFileProgress ?? 0))
+                            self.liveTransfer.update(done: progress.processedFiles, total: progress.totalFiles,
+                                fraction: (Double(progress.processedFiles) + partial) / Double(max(1, progress.totalFiles)),
+                                speed: progress.bytesPerSecond)
                         }
                     }
                 }
 
                 await MainActor.run { [summary, runOptions] in
                     self.backgroundManager.endExportSession()
+                    self.liveTransfer.finish(summary.stopReason, done: summary.processedFiles,
+                                             total: summary.totalFiles, failed: summary.failedFiles)
                     self.importSummary = summary
                     self.isImporting = false
                     self.activeControl = nil
@@ -559,6 +574,7 @@ final class FolderImportViewModel: ObservableObject {
                 let msg = error.localizedDescription
                 await MainActor.run { [msg] in
                     self.backgroundManager.endExportSession()
+                    self.liveTransfer.finish("任务失败")
                     self.isImporting = false
                     self.showProgressSheet = false
                     self.activeControl = nil

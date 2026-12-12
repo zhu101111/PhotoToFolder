@@ -38,7 +38,7 @@ struct FolderImportView: View {
                         folderGroupsSection
                     }
                 }
-                .listStyle(.insetGrouped)
+                .listStyle(.insetGrouped).mediaListBackground()
                 .scrollDismissesKeyboard(.interactively)
                 .searchable(
                     text: $viewModel.searchText,

@@ -145,7 +145,7 @@ struct ExportProgressSheet: View {
                 Text(backgroundHintText)
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.insetGrouped).mediaListBackground()
     }
 
     // MARK: - Dark OLED Power-Save Overlay
@@ -266,7 +266,7 @@ struct ExportProgressSheet: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.insetGrouped).mediaListBackground()
     }
 
     // MARK: - Helpers
