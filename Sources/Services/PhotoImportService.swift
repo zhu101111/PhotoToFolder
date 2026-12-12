@@ -400,6 +400,7 @@ final class PhotoImportService {
         var failures: [ImportFailure] = []
         var stopReason: ExportStopReason = .completed
         var unsavedCount = 0
+        var filenameDateCount = 0
         var tracked = 0
         var saved = 0
 
@@ -470,10 +471,12 @@ final class PhotoImportService {
                     targetCollection = nil
                 }
 
+                let time = await MediaCreationDateResolver.resolve(file, options: options)
                 let progressSnapshot = progress
                 let createdAssetId = try await importSingleFile(
                     file,
                     into: targetCollection,
+                    creationDate: time.date,
                     onTranscodeProgress: { tp in
                         var updated = progressSnapshot
                         updated.currentOperationDetail = tp.formattedSummary
@@ -507,6 +510,7 @@ final class PhotoImportService {
                     }
                 }
 
+                if time.source == .filename { filenameDateCount += 1 }
                 progress.importedFiles += 1
                 progress.totalBytesImported += file.fileSize
 
@@ -559,6 +563,7 @@ final class PhotoImportService {
             failures: failures
         )
         summary.batchID = saved > 0 ? batchID : nil
+        summary.filenameDateCount = filenameDateCount
         summary.historyIncomplete = saved != progress.importedFiles
         return summary
     }
@@ -682,12 +687,14 @@ final class PhotoImportService {
     private func importSingleFile(
         _ file: ScannedMediaFile,
         into collection: PHAssetCollection?,
+        creationDate: Date?,
         onTranscodeProgress: (@Sendable (VideoTranscodeProgress) -> Void)? = nil
     ) async throws -> String? {
         if let pairedVideoURL = file.pairedVideoURL, !file.isVideo {
             return try await importLivePhotoPair(
                 stillFile: file,
                 pairedVideoURL: pairedVideoURL,
+                resolvedDate: creationDate,
                 into: collection
             )
         }
@@ -707,17 +714,15 @@ final class PhotoImportService {
 
         let importURL: URL
         let importFilename: String
-        let convertedVideoWasCreated: Bool
 
         if isVideo {
             let transcodedURL = try await VideoTranscoderService.makeAppleCompatibleMP4IfNeeded(
                 sourceURL: fileURL,
-                creationDate: file.modificationDate,
+                creationDate: creationDate,
                 fileManager: fileManager,
                 onProgress: onTranscodeProgress
             )
             tempConvertedURL = transcodedURL
-            convertedVideoWasCreated = (transcodedURL != nil)
             importURL = transcodedURL ?? fileURL
             if transcodedURL != nil {
                 let stem = (fileURL.lastPathComponent as NSString).deletingPathExtension
@@ -728,11 +733,10 @@ final class PhotoImportService {
         } else {
             let convertedImageURL = try LivePhotoAssembler.convertToPhotosCompatibleJPEGIfNeeded(
                 sourceURL: fileURL,
-                fallbackCreationDate: file.modificationDate,
+                fallbackCreationDate: creationDate,
                 fileManager: fileManager
             )
             tempConvertedURL = convertedImageURL
-            convertedVideoWasCreated = false
             importURL = convertedImageURL ?? fileURL
             if let convertedImageURL {
                 let stem = (fileURL.lastPathComponent as NSString).deletingPathExtension
@@ -743,12 +747,11 @@ final class PhotoImportService {
             }
         }
 
-        let preservedCreationDate: Date? = convertedVideoWasCreated ? file.modificationDate : nil
 
         try await PHPhotoLibrary.shared().performChanges {
             let creationRequest = PHAssetCreationRequest.forAsset()
-            if let preservedCreationDate {
-                creationRequest.creationDate = preservedCreationDate
+            if let creationDate {
+                creationRequest.creationDate = creationDate
             }
             let resourceOptions = PHAssetResourceCreationOptions()
             resourceOptions.originalFilename = importFilename
@@ -773,12 +776,11 @@ final class PhotoImportService {
     private func importLivePhotoPair(
         stillFile: ScannedMediaFile,
         pairedVideoURL: URL,
+        resolvedDate: Date?,
         into collection: PHAssetCollection?
     ) async throws -> String? {
         let stillURL = stillFile.fileURL
         let stem = (stillURL.lastPathComponent as NSString).deletingPathExtension
-        let embeddedDate = LivePhotoAssembler.extractEmbeddedImageCreationDate(from: stillURL)
-        let resolvedDate = embeddedDate ?? stillFile.modificationDate
 
         // Fast lossless path: if files already share matching Apple Live Photo identifiers (e.g. exported HEIC+MOV),
         // import directly without re-encoding a single pixel.
@@ -804,7 +806,7 @@ final class PhotoImportService {
         let assembled = try await LivePhotoAssembler.assemble(
             stillImageURL: stillURL,
             pairedVideoURL: pairedVideoURL,
-            creationDate: resolvedDate ?? Date(),
+            creationDate: resolvedDate,
             fileManager: fileManager
         )
         defer {
@@ -817,7 +819,7 @@ final class PhotoImportService {
             photoFilename: "\(stem).jpg",
             videoURL: assembled.videoURL,
             videoFilename: "\(stem).mov",
-            creationDate: resolvedDate ?? Date(),
+            creationDate: resolvedDate,
             into: collection
         )
     }

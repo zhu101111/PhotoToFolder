@@ -149,6 +149,8 @@ struct ImportOptions: Codable, Equatable {
     var incrementalSkip: Bool = true
     var smartMatchExistingDestination: Bool = true
     var pairLivePhotos: Bool = true
+    var recognizeFilenameDate: Bool = true
+    var useModificationDateFallback: Bool = false
     var transcodeIncompatibleVideosToMP4: Bool = false
     var experimentalBackgroundKeepAlive: Bool = true
 
@@ -165,6 +167,8 @@ struct ImportOptions: Codable, Equatable {
         incrementalSkip: Bool = true,
         smartMatchExistingDestination: Bool = true,
         pairLivePhotos: Bool = true,
+        recognizeFilenameDate: Bool = true,
+        useModificationDateFallback: Bool = false,
         transcodeIncompatibleVideosToMP4: Bool = false,
         experimentalBackgroundKeepAlive: Bool = true
     ) {
@@ -180,6 +184,8 @@ struct ImportOptions: Codable, Equatable {
         self.incrementalSkip = incrementalSkip
         self.smartMatchExistingDestination = smartMatchExistingDestination
         self.pairLivePhotos = pairLivePhotos
+        self.recognizeFilenameDate = recognizeFilenameDate
+        self.useModificationDateFallback = useModificationDateFallback
         self.transcodeIncompatibleVideosToMP4 = transcodeIncompatibleVideosToMP4
         self.experimentalBackgroundKeepAlive = experimentalBackgroundKeepAlive
     }
@@ -197,6 +203,8 @@ struct ImportOptions: Codable, Equatable {
         case incrementalSkip
         case smartMatchExistingDestination
         case pairLivePhotos
+        case recognizeFilenameDate
+        case useModificationDateFallback
         case transcodeIncompatibleVideosToMP4
         case experimentalBackgroundKeepAlive
     }
@@ -217,6 +225,8 @@ struct ImportOptions: Codable, Equatable {
         self.includeNonMediaFiles = try c.decodeIfPresent(Bool.self, forKey: .includeNonMediaFiles) ?? false
         self.incrementalSkip = try c.decodeIfPresent(Bool.self, forKey: .incrementalSkip) ?? true
         self.pairLivePhotos = try c.decodeIfPresent(Bool.self, forKey: .pairLivePhotos) ?? true
+        self.recognizeFilenameDate = try c.decodeIfPresent(Bool.self, forKey: .recognizeFilenameDate) ?? true
+        self.useModificationDateFallback = try c.decodeIfPresent(Bool.self, forKey: .useModificationDateFallback) ?? false
         self.transcodeIncompatibleVideosToMP4 = try c.decodeIfPresent(Bool.self, forKey: .transcodeIncompatibleVideosToMP4) ?? false
         self.experimentalBackgroundKeepAlive = try c.decodeIfPresent(Bool.self, forKey: .experimentalBackgroundKeepAlive) ?? true
     }
@@ -407,6 +417,7 @@ struct ImportFailure: Identifiable, Equatable {
 struct ImportSummary: Equatable {
     var batchID: UUID? = nil
     var historyIncomplete = false
+    var filenameDateCount = 0
     let totalFiles: Int
     let processedFiles: Int
     let importedFiles: Int

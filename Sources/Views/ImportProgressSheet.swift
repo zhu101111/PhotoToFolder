@@ -297,6 +297,10 @@ struct ImportProgressSheet: View {
             }
 
             if !isFolderSync {
+                if summary.filenameDateCount > 0 {
+                    Label("已从文件名恢复 \(summary.filenameDateCount) 项拍摄时间", systemImage: "clock.arrow.circlepath")
+                        .font(.subheadline)
+                }
                 if summary.historyIncomplete {
                     Text("部分项目未能记录。撤销只处理已记录的项目，请在相册中核对其余内容。")
                         .foregroundStyle(.orange)

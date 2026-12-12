@@ -2271,7 +2271,7 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertFalse(hadBefore)
 
         // 3. Assemble Live Photo and verify Apple ContentIdentifier + still-image-time timed metadata track
-        let creationDate = Date(timeIntervalSince1970: 1_796_627_756)
+        let creationDate = Date(timeIntervalSince1970: 1_696_627_756)
         let assembled = try await LivePhotoAssembler.assemble(
             stillImageURL: stillURL,
             pairedVideoURL: mp4URL,
@@ -2280,6 +2280,18 @@ final class PhotoToFolderTests: XCTestCase {
         defer {
             try? FileManager.default.removeItem(at: assembled.imageURL)
             try? FileManager.default.removeItem(at: assembled.videoURL)
+        }
+
+        // Check the actual QuickTime creation tag on both standalone and paired paths.
+        for standalone in [true, false] {
+            let source = standalone ? assembled.videoURL : stillURL
+            let media = ScannedMediaFile(fileURL: source, relativePath: source.lastPathComponent,
+                                         subfolderName: nil, isVideo: standalone, fileSize: 1,
+                                         modificationDate: nil, pairedVideoURL: standalone ? nil : assembled.videoURL)
+            let resolved = await MediaCreationDateResolver.resolve(media, options: ImportOptions())
+            XCTAssertEqual(resolved.source, .embedded)
+            XCTAssertEqual(try XCTUnwrap(resolved.date).timeIntervalSince1970,
+                           creationDate.timeIntervalSince1970, accuracy: 1)
         }
 
         let identifiersMatch = await LivePhotoAssembler.hasMatchingLivePhotoIdentifiers(

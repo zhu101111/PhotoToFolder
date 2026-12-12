@@ -319,6 +319,7 @@ struct FolderImportView: View {
         }
     }
 
+    @ViewBuilder
     private var importSettingsSection: some View {
         Section {
             if viewModel.isFolderSyncMode {
@@ -401,6 +402,16 @@ struct FolderImportView: View {
                 if viewModel.options.incrementalSkip { Text(viewModel.options.folderDuplicatePolicy.shortDescription) }
             } else {
                 Text("不兼容的视频将转为 MP4。来源文件保留在原处。")
+            }
+        }
+        if !viewModel.isFolderSyncMode {
+            Section {
+                Toggle("自动从文件名识别时间（适配微信图片/视频）", isOn: $viewModel.options.recognizeFilenameDate)
+                Toggle("无时间信息时回退使用文件修改时间", isOn: $viewModel.options.useModificationDateFallback)
+            } header: {
+                MediaSectionTitle("相册中的拍摄时间")
+            } footer: {
+                Text("优先保留原始拍摄时间。文件名只有日期时，按当天中午 12 点保存。转存可能改变文件修改时间。")
             }
         }
     }
