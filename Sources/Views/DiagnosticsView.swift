@@ -4,9 +4,10 @@ import Darwin
 
 enum Diagnostics {
     private static let queue = DispatchQueue(label: "PhotoToFolder.diagnostics")
-    private static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Diagnostics.txt")
-    private static let previous = file.deletingLastPathComponent().appendingPathComponent("PreviousDiagnostics.txt")
+    private static let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("诊断日志", isDirectory: true)
+        .appendingPathComponent("运行日志.txt")
+    private static let previous = file.deletingLastPathComponent().appendingPathComponent("上次运行日志.txt")
 
     static func record(_ event: String) {
         queue.async {
@@ -72,7 +73,7 @@ struct DiagnosticsView: View {
                 Button("刷新日志") { reload() }
                 Button("清空日志", role: .destructive) { clearing = true }
             } footer: {
-                Text("记录应用启动、内存警告和重复清理进度。时间为 UTC，最近的记录在最上方。")
+                Text("打开「文件」→「我的 iPhone」→「媒体魔盒」→「诊断日志」即可查看运行日志.txt。时间为 UTC，最近的记录在最上方。")
             }
             Section("最近记录") {
                 Text(report.isEmpty ? "暂无记录" : report.split(separator: "\n").suffix(100).reversed().joined(separator: "\n"))

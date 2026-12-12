@@ -2610,6 +2610,11 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertEqual(result.groups.count, 24)
         XCTAssertTrue(result.groups.allSatisfy { $0.items.count == 50 })
         XCTAssertTrue(Diagnostics.report().contains("1200"))
+        let documents = try XCTUnwrap(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first)
+        let log = documents.appendingPathComponent("诊断日志/运行日志.txt")
+        XCTAssertTrue(try String(contentsOf: log, encoding: .utf8).contains("1200"))
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "UIFileSharingEnabled") as? Bool, true)
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "LSSupportsOpeningDocumentsInPlace") as? Bool, true)
     }
 
     func testVideoTranscoderLosslessRemuxesMKVAndPassthroughsNativeMP4() async throws {
