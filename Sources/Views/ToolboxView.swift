@@ -41,6 +41,17 @@ struct ToolboxView: View {
                     }
 
                     NavigationLink {
+                        AlbumDateRepairView()
+                    } label: {
+                        ToolRow(
+                            title: "修正相册时间",
+                            subtitle: "从微信等文件名找回日期，核对后批量调整",
+                            symbol: "calendar.badge.clock",
+                            color: .indigo
+                        )
+                    }
+
+                    NavigationLink {
                         DuplicatePhotosCleanerView()
                     } label: {
                         ToolRow(

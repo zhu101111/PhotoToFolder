@@ -348,7 +348,7 @@ private struct ImportBatchView: View {
     }
 }
 
-private struct HistoryThumbnail: View {
+struct HistoryThumbnail: View {
     let id: String
     @State private var image: UIImage?
 

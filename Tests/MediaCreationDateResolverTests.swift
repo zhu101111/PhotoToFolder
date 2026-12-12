@@ -114,4 +114,31 @@ final class MediaCreationDateResolverTests: XCTestCase {
         XCTAssertEqual(result.date, ISO8601DateFormatter().date(from: "2022-03-10T06:45:00Z"))
         XCTAssertEqual(try Data(contentsOf: url), before)
     }
+
+    func testWeChatAlbumCorrectionAndUndoConflict() throws {
+        let current = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-11T14:18:00Z"))
+        let item = try XCTUnwrap(AlbumDateChange.suggestion(id: "photo", name: "wx_camera_1733478247813.jpg",
+            previous: current, isVideo: false, weChatOnly: true, now: current, zone: zone))
+        XCTAssertEqual(item.proposed.timeIntervalSince1970, 1_733_478_247.813, accuracy: 0.001)
+        let expected = try XCTUnwrap(ISO8601DateFormatter().date(from: "2024-12-06T17:44:07+08:00"))
+        XCTAssertEqual(item.proposed.timeIntervalSince(expected), 0.813, accuracy: 0.001)
+        XCTAssertTrue(item.matches(current, undo: false))
+        XCTAssertTrue(item.matches(expected, undo: true))
+        XCTAssertFalse(item.matches(current, undo: true))
+        XCTAssertFalse(item.matches(expected, undo: false))
+    }
+
+    func testAlbumCorrectionOnlyOffersOlderDatesAndRespectsScope() {
+        func suggest(_ name: String, _ previous: Date?, weChat: Bool = true) -> AlbumDateChange? {
+            AlbumDateChange.suggestion(id: "video", name: name, previous: previous, isVideo: true,
+                                       weChatOnly: weChat, now: now, zone: zone)
+        }
+        XCTAssertNotNil(suggest("mmexport1712345678901.mp4", now))
+        XCTAssertNil(suggest("mmexport1712345678901.mp4", nil))
+        XCTAssertNil(suggest("mmexport1712345678901.mp4", Date(timeIntervalSince1970: 1_712_345_680)))
+        XCTAssertNil(suggest("mmexport1712345678901.mp4", Date(timeIntervalSince1970: 1_600_000_000)))
+        XCTAssertNil(suggest("VID_20240512_183045.mp4", now))
+        XCTAssertNotNil(suggest("VID_20240512_183045.mp4", now, weChat: false))
+        XCTAssertNil(suggest("8e700cdaea56c827e154186edd4388a8.jpg", now, weChat: false))
+    }
 }
