@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="456" viewBox="0 0 960 456" fill="none">
+  <defs>
+    <linearGradient id="accentBar" x1="0" y1="0" x2="960" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#4F46E5"/>
+      <stop offset="100%" stop-color="#9333EA"/>
+    </linearGradient>
+    <radialGradient id="glowTL" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(120 40) rotate(25) scale(360 180)">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowBR" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(860 400) rotate(-25) scale(380 180)">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="cardShadow" x="-4%" y="-6%" width="108%" height="118%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0F172A" flood-opacity="0.25"/>
+    </filter>
+  </defs>
+
+  <!-- Outer Container -->
+  <rect x="1" y="1" width="958" height="454" rx="22" fill="#0D1117" stroke="#21262D" stroke-width="1.5"/>
+  <rect x="1" y="1" width="958" height="454" rx="22" fill="url(#glowTL)"/>
+  <rect x="1" y="1" width="958" height="454" rx="22" fill="url(#glowBR)"/>
+
+  <!-- Top Subtle Gradient Hairline -->
+  <rect x="28" y="1" width="904" height="3" rx="1.5" fill="url(#accentBar)" opacity="0.85"/>
+
+  <!-- Card 1: 相册导出 -->
+  <g filter="url(#cardShadow)">
+    <rect x="24" y="24" width="446" height="168" rx="16" fill="#161B22" stroke="#30363D" stroke-width="1"/>
+  </g>
+  <rect x="44" y="44" width="44" height="44" rx="12" fill="#172554"/>
+  <!-- Photo stack vector icon -->
+  <rect x="55" y="57" width="18" height="15" rx="3" stroke="#60A5FA" stroke-width="2" fill="none"/>
+  <path d="M59 53 H75 C76.6 53 78 54.4 78 56 V68" stroke="#60A5FA" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+  <circle cx="61" cy="62.5" r="1.8" fill="#60A5FA"/>
+  <path d="M56.5 70 L61.5 65.5 L65 68.5 L68 65 L72 70" stroke="#60A5FA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="102" y="63" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="17" font-weight="700" fill="#F0F6FC">相册导出</text>
+  <text x="178" y="62.5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#60A5FA">TAB 01</text>
+  <text x="102" y="84" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" fill="#8B949E">无损流式直写 · 拒绝下载旧图沉底</text>
+  <text x="44" y="114" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#8B949E">按「最近保存」、图库或相簿自由筛选导出，保留原始 EXIF 与</text>
+  <text x="44" y="135" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#8B949E">拍摄时间；逐文件 WAL 记账，断电杀后台零重复自动续传。</text>
+  <rect x="44" y="152" width="93" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="90.5" y="168" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">最近保存排序</text>
+      <rect x="145" y="152" width="112" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="201.0" y="168" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">按相簿/年月归档</text>
+      <rect x="265" y="152" width="96" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="313.0" y="168" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">WAL 断点续传</text>
+      <rect x="369" y="152" width="68" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="403.0" y="168" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">无损直写</text>
+
+  <!-- Card 2: 文件夹导入 -->
+  <g filter="url(#cardShadow)">
+    <rect x="490" y="24" width="446" height="168" rx="16" fill="#161B22" stroke="#30363D" stroke-width="1"/>
+  </g>
+  <rect x="510" y="44" width="44" height="44" rx="12" fill="#134E4A"/>
+  <!-- Folder sync vector icon -->
+  <path d="M521 57 C521 55.3 522.3 54 524 54 H530 L533 57 H540 C541.7 57 543 58.3 543 60 V71 C543 72.7 541.7 74 540 74 H524 C522.3 74 521 72.7 521 71 Z" stroke="#2DD4BF" stroke-width="2" fill="none"/>
+  <path d="M532 61 V69 M528.5 66 L532 69.5 L535.5 66" stroke="#2DD4BF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="568" y="63" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="17" font-weight="700" fill="#F0F6FC">文件夹导入与同步</text>
+  <text x="712" y="62.5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#2DD4BF">TAB 02</text>
+  <text x="568" y="84" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" fill="#8B949E">U 盘 / 文件 App → 相册或另一文件夹</text>
+  <text x="510" y="114" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#8B949E">自动识别已有旧文件、同名实况配对还原与不兼容视频转码；</text>
+  <text x="510" y="135" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#8B949E">支持文件名找回拍摄时间、指纹原地归位与按批次精准撤销。</text>
+  <rect x="510" y="152" width="150" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="585.0" y="168" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">导入相册 / 同步文件夹</text>
+      <rect x="668" y="152" width="68" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="702.0" y="168" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">原地归位</text>
+      <rect x="744" y="152" width="93" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="790.5" y="168" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">微信时间恢复</text>
+      <rect x="845" y="152" width="68" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="879.0" y="168" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">批次撤销</text>
+
+  <!-- Card 3: 链接下载 -->
+  <g filter="url(#cardShadow)">
+    <rect x="24" y="208" width="446" height="168" rx="16" fill="#161B22" stroke="#30363D" stroke-width="1"/>
+  </g>
+  <rect x="44" y="228" width="44" height="44" rx="12" fill="#2E1065"/>
+  <!-- Link download vector icon -->
+  <path d="M62 246 L59 249 C57.2 250.8 57.2 253.7 59 255.5 C60.8 257.3 63.7 257.3 65.5 255.5 L68.5 252.5" stroke="#A78BFA" stroke-width="2" stroke-linecap="round"/>
+  <path d="M70 250 L73 247 C74.8 245.2 74.8 242.3 73 240.5 C71.2 238.7 68.3 238.7 66.5 240.5 L63.5 243.5" stroke="#A78BFA" stroke-width="2" stroke-linecap="round"/>
+  <path d="M63 251 L69 245" stroke="#A78BFA" stroke-width="2" stroke-linecap="round"/>
+  <text x="102" y="247" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="17" font-weight="700" fill="#F0F6FC">链接下载与嗅探</text>
+  <text x="230" y="246.5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#A78BFA">TAB 03</text>
+  <text x="102" y="268" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" fill="#8B949E">免登录直连解析 · 持久化内置浏览器</text>
+  <text x="44" y="298" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#8B949E">提取后先预览再勾选，支持实况原生合成、HLS 拉流封装、</text>
+  <text x="44" y="319" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#8B949E">双源重复提醒、动态插队并发调度与虚假钓鱼链接双层拦截。</text>
+  <rect x="44" y="336" width="128" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="108.0" y="352" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">X / 抖音 / 小红书</text>
+      <rect x="180" y="336" width="93" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="226.5" y="352" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">先预览再勾选</text>
+      <rect x="281" y="336" width="96" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="329.0" y="352" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">1-3 并发排队</text>
+      <rect x="385" y="336" width="68" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="419.0" y="352" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">钓鱼拦截</text>
+
+  <!-- Card 4: 工具箱 -->
+  <g filter="url(#cardShadow)">
+    <rect x="490" y="208" width="446" height="168" rx="16" fill="#161B22" stroke="#30363D" stroke-width="1"/>
+  </g>
+  <rect x="510" y="228" width="44" height="44" rx="12" fill="#1E1B4B"/>
+  <!-- Toolbox / play-spark icon -->
+  <rect x="521" y="241" width="22" height="16" rx="4" stroke="#818CF8" stroke-width="2" fill="none"/>
+  <polygon points="530,245.5 530,252.5 536.5,249" fill="#818CF8"/>
+  <path d="M527 241 V239 C527 237.9 527.9 237 529 237 H535 C536.1 237 537 237.9 537 239 V241" stroke="#818CF8" stroke-width="1.8"/>
+  <text x="568" y="247" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="17" font-weight="700" fill="#F0F6FC">全能离线工具箱</text>
+  <text x="696" y="246.5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" fill="#818CF8">TAB 04</text>
+  <text x="568" y="268" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" fill="#8B949E">视频播放 · 格式转换 · 实况 · 查重 · 改时间</text>
+  <text x="510" y="298" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#8B949E">三路温热池本地视频播放器、FFmpeg 全格式硬件转码、实况</text>
+  <text x="510" y="319" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="13" fill="#8B949E">制作拆分与 GIF、微信相册时间修正、SHA-256 / 缩略图 / 首帧查重。</text>
+  <rect x="510" y="336" width="105" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="562.5" y="352" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">本地视频播放器</text>
+      <rect x="623" y="336" width="92" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="669.0" y="352" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">FFmpeg 转码</text>
+      <rect x="723" y="336" width="68" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="757.0" y="352" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">实况工坊</text>
+      <rect x="799" y="336" width="112" height="24" rx="12" fill="#21262D" stroke="#30363D" stroke-width="1"/><text x="855.0" y="352" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="11.5" font-weight="500" fill="#C9D1D9">相册/文件夹查重</text>
+
+  <!-- Bottom Architecture Strip -->
+  <rect x="24" y="394" width="912" height="38" rx="11" fill="#131C2E" stroke="#1F3354" stroke-width="1"/>
+  <text x="480" y="418" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" fill="#93C5FD">iOS 16+ 原生 SwiftUI&#160;&#160;·&#160;&#160;内置 FFmpegKit 离线引擎&#160;&#160;·&#160;&#160;跨标签后台保活&#160;&#160;·&#160;&#160;纯本地零上传&#160;&#160;·&#160;&#160;124 项自动单测验证</text>
+</svg>
