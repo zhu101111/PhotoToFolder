@@ -3789,6 +3789,38 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertEqual(sortedParts, ["番剧（上）.mp4", "番剧（中）.mp4", "番剧（下）.mp4"])
     }
 
+    func testFullscreenUsesDisplayedVideoSizeAndWaitsForUnknownSize() {
+        let landscape = FolderVideoFeedPagingMath.prefersLandscape
+        XCTAssertEqual(landscape(CGSize(width: 1920, height: 1080)), true)
+        XCTAssertEqual(landscape(CGSize(width: 1080, height: 1920)), false)
+        XCTAssertEqual(landscape(CGSize(width: 1080, height: 1080)), false)
+        XCTAssertNil(landscape(.zero))
+        XCTAssertNil(landscape(CGSize(width: CGFloat.nan, height: 720)))
+        XCTAssertNil(landscape(CGSize(width: 1080, height: CGFloat.infinity)))
+    }
+
+    func testPlaybackBackgroundProgressSurvivesFastSwipesAndClear() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let file = tempRoot.appendingPathComponent("progress-async.json")
+        let store = VideoPlaybackProgressStore(defaults: defaults, fileURL: file, backgroundWrites: true)
+        let item = FolderVideoItem(id: "episode", folderId: "folder", rootFolderURL: tempRoot,
+            fileURL: tempRoot.appendingPathComponent("video.mp4"), fileName: "video.mp4",
+            relativePath: "video.mp4", subfolderName: nil, fileSize: 100, modificationDate: nil,
+            isExtendedFormat: false)
+        for second in 10...30 {
+            store.savePosition(for: item, positionSeconds: Double(second), durationSeconds: 120)
+            XCTAssertEqual(store.position(for: item)?.positionSeconds, Double(second))
+        }
+        store.flushPendingWrites()
+        XCTAssertEqual(VideoPlaybackProgressStore(defaults: defaults, fileURL: file).position(for: item)?.positionSeconds, 30)
+        store.markCompleted(for: item, durationSeconds: 120)
+        store.clearPosition(for: item)
+        store.flushPendingWrites()
+        XCTAssertNil(VideoPlaybackProgressStore(defaults: defaults, fileURL: file).position(for: item))
+    }
+
     func testFolderVideoFeedPagingMathCalculatesSettledPageAndPrefetchWindow() {
         // Rounding and clamping across page boundaries
         XCTAssertEqual(FolderVideoFeedPagingMath.settledPage(contentOffsetY: -60, pageHeight: 800, pageCount: 5), 0)

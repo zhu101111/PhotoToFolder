@@ -536,13 +536,19 @@ final class VideoPlaybackProgressStore {
     private let fileURL: URL?
     private let fileManager: FileManager
     private let maxEntries = 2_000
+    private let backgroundWrites: Bool
+    private let writer = DispatchQueue(label: "PhotoToFolder.playback.progress", qos: .utility)
+    private let cacheLock = NSLock()
+    private var snapshot: [String: VideoPlaybackPositionRecord]?
 
     init(
         defaults: UserDefaults = .standard,
         storageKey: String = "com.local.phototofolder.videoPlaybackProgress.v1",
         fileURL: URL? = nil,
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        backgroundWrites: Bool = false
     ) {
+        self.backgroundWrites = backgroundWrites
         self.defaults = defaults
         self.storageKey = storageKey
         self.fileManager = fileManager
@@ -604,6 +610,9 @@ final class VideoPlaybackProgressStore {
     }
 
     func loadAll() -> [String: VideoPlaybackPositionRecord] {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        if backgroundWrites, let snapshot { return snapshot }
         var merged: [String: VideoPlaybackPositionRecord] = [:]
 
         if let data = defaults.data(forKey: storageKey),
@@ -625,6 +634,7 @@ final class VideoPlaybackProgressStore {
             }
         }
 
+        if backgroundWrites { snapshot = merged }
         return merged
     }
 
@@ -710,6 +720,23 @@ final class VideoPlaybackProgressStore {
             let trimmed = bounded.sorted { $0.value.updatedAt > $1.value.updatedAt }.prefix(maxEntries)
             bounded = Dictionary(uniqueKeysWithValues: trimmed.map { ($0.key, $0.value) })
         }
+        if backgroundWrites {
+            // Keep resume reads synchronous while serializing both disk copies in order.
+            let next = bounded
+            cacheLock.lock()
+            snapshot = next
+            writer.async { self.writeSnapshot(next) }
+            cacheLock.unlock()
+        } else {
+            writeSnapshot(bounded)
+        }
+    }
+
+    func flushPendingWrites() {
+        if backgroundWrites { writer.sync {} }
+    }
+
+    private func writeSnapshot(_ bounded: [String: VideoPlaybackPositionRecord]) {
         guard let data = try? JSONEncoder().encode(bounded) else { return }
 
         defaults.set(data, forKey: storageKey)

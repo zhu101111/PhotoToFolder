@@ -34,7 +34,7 @@ final class FolderVideoPlayerViewModel: ObservableObject {
         progressStore: VideoPlaybackProgressStore? = nil
     ) {
         self.folderStore = folderStore ?? VideoLibraryFolderStore()
-        self.progressStore = progressStore ?? VideoPlaybackProgressStore()
+        self.progressStore = progressStore ?? VideoPlaybackProgressStore(backgroundWrites: true)
     }
 
     var isSearching: Bool {
@@ -335,7 +335,8 @@ final class FolderVideoPlayerViewModel: ObservableObject {
     }
 
     func savedProgress(for item: FolderVideoItem) -> VideoPlaybackPositionRecord? {
-        VideoPlaybackProgressStore.lookup(for: item, in: playbackProgressMap)
+        if activePlaybackSession != nil { return progressStore.position(for: item) }
+        return VideoPlaybackProgressStore.lookup(for: item, in: playbackProgressMap)
     }
 
     func savePlaybackPosition(
@@ -348,12 +349,12 @@ final class FolderVideoPlayerViewModel: ObservableObject {
             positionSeconds: positionSeconds,
             durationSeconds: durationSeconds
         )
-        playbackProgressMap = progressStore.loadAll()
+        if activePlaybackSession == nil { playbackProgressMap = progressStore.loadAll() }
     }
 
     func markCompleted(for item: FolderVideoItem, durationSeconds: Double) {
         progressStore.markCompleted(for: item, durationSeconds: durationSeconds)
-        playbackProgressMap = progressStore.loadAll()
+        if activePlaybackSession == nil { playbackProgressMap = progressStore.loadAll() }
     }
 
     func clearProgress(for item: FolderVideoItem) {

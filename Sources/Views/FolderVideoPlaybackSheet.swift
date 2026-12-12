@@ -3,6 +3,12 @@ import SwiftUI
 import UIKit
 
 enum FolderVideoFeedPagingMath {
+    // presentationSize already includes the track's preferred rotation and pixel aspect.
+    static func prefersLandscape(_ size: CGSize) -> Bool? {
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }
+        return size.width > size.height
+    }
+
     static func settledPage(contentOffsetY: CGFloat, pageHeight: CGFloat, pageCount: Int) -> Int {
         guard pageCount > 0, pageHeight > 0 else { return 0 }
         let raw = Int(round(contentOffsetY / pageHeight))
@@ -119,6 +125,10 @@ private final class WarmVideoSlotView: UIView {
     private(set) var pendingResumeBanner: String?
 
     private var posterTask: Task<Void, Never>?
+    private var sizeObservation: NSKeyValueObservation?
+    private var scopedURL: URL?
+    private var warmed = false
+    var onDisplaySizeChanged: ((WarmVideoSlotView) -> Void)?
     private var itemStatusObservation: NSKeyValueObservation?
     private var readyForDisplayObservation: NSKeyValueObservation?
     var onNativePlaybackFailed: ((WarmVideoSlotView, FolderVideoItem) -> Void)?
@@ -142,7 +152,7 @@ private final class WarmVideoSlotView: UIView {
         readyForDisplayObservation = playerHostView.playerLayer.observe(\.isReadyForDisplay, options: [.new]) { [weak self] layer, _ in
             let ready = layer.isReadyForDisplay
             Task { @MainActor [weak self] in
-                guard let self, ready, self.player.currentItem != nil else { return }
+                guard let self, ready, self.playerHostView.playerLayer.isReadyForDisplay, self.player.currentItem != nil else { return }
                 self.revealOpaquePlayerLayer()
             }
         }
@@ -178,6 +188,7 @@ private final class WarmVideoSlotView: UIView {
     func prepare(
         item: FolderVideoItem,
         pageIndex: Int,
+        scopeURL: URL,
         savedProgress: VideoPlaybackPositionRecord?,
         playbackRate: Float
     ) {
@@ -188,6 +199,7 @@ private final class WarmVideoSlotView: UIView {
         }
 
         resetSlot()
+        if scopeURL.startAccessingSecurityScopedResource() { scopedURL = scopeURL }
         boundPageIndex = pageIndex
         boundItemId = item.id
         boundItem = item
@@ -224,11 +236,11 @@ private final class WarmVideoSlotView: UIView {
         if let saved = savedProgress, !saved.isCompleted, saved.positionSeconds >= 3 {
             let targetTime = CMTime(seconds: saved.positionSeconds, preferredTimescale: 600)
             pendingResumeBanner = "已从 \(FolderVideoLibraryService.formatDuration(saved.positionSeconds)) 续播（\(saved.shortProgressLabel)）"
-            let expectedId = item.id
             player.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    guard let self, self.boundItemId == expectedId else { return }
+                    guard let self, self.player.currentItem === avItem else { return }
                     self.didFinishInitialSeek = true
+                    self.prewarmIfReady()
                 }
             }
         } else {
@@ -256,11 +268,11 @@ private final class WarmVideoSlotView: UIView {
         if let saved = savedProgress, !saved.isCompleted, saved.positionSeconds >= 3 {
             let targetTime = CMTime(seconds: saved.positionSeconds, preferredTimescale: 600)
             pendingResumeBanner = "已从 \(FolderVideoLibraryService.formatDuration(saved.positionSeconds)) 续播（\(saved.shortProgressLabel)）"
-            let expectedId = item.id
             player.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    guard let self, self.boundItemId == expectedId else { return }
+                    guard let self, self.player.currentItem === avItem else { return }
                     self.didFinishInitialSeek = true
+                    self.prewarmIfReady()
                 }
             }
         } else {
@@ -268,7 +280,16 @@ private final class WarmVideoSlotView: UIView {
         }
     }
 
+    private func prewarmIfReady() {
+        guard !warmed, didFinishInitialSeek, player.isMuted, player.rate == 0,
+              player.status == .readyToPlay, player.currentItem?.status == .readyToPlay else { return }
+        warmed = true
+        player.preroll(atRate: 1) { _ in }
+    }
+
     func activateAndPlay(rate: Float) {
+        if warmed { player.cancelPendingPrerolls() }
+        warmed = true
         player.isMuted = false
         if abs(player.defaultRate - rate) > 0.01 {
             player.defaultRate = rate
@@ -284,10 +305,7 @@ private final class WarmVideoSlotView: UIView {
                 player.seek(to: .zero)
             }
         }
-        player.play()
-        if abs(rate - 1.0) > 0.01 {
-            player.rate = rate
-        }
+        player.playImmediately(atRate: rate)
     }
 
     func deactivateAndPause() {
@@ -306,9 +324,15 @@ private final class WarmVideoSlotView: UIView {
         posterTask = nil
         itemStatusObservation?.invalidate()
         itemStatusObservation = nil
+        sizeObservation?.invalidate()
+        sizeObservation = nil
+        player.cancelPendingPrerolls()
+        warmed = false
         player.pause()
         player.isMuted = true
         player.replaceCurrentItem(with: nil)
+        scopedURL?.stopAccessingSecurityScopedResource()
+        scopedURL = nil
         playerHostView.isHidden = true
         posterImageView.image = nil
         posterImageView.isHidden = false
@@ -325,15 +349,22 @@ private final class WarmVideoSlotView: UIView {
     private func observeItemStatus(_ avItem: AVPlayerItem, for item: FolderVideoItem) {
         itemStatusObservation?.invalidate()
         let targetId = item.id
-        itemStatusObservation = avItem.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
+        sizeObservation = avItem.observe(\.presentationSize, options: [.initial, .new]) { [weak self] observed, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.player.currentItem === observed else { return }
+                self.onDisplaySizeChanged?(self)
+            }
+        }
+        itemStatusObservation = avItem.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
             let status = observedItem.status
             Task { @MainActor [weak self] in
-                guard let self, self.boundItemId == targetId else { return }
+                guard let self, self.boundItemId == targetId, self.player.currentItem === observedItem else { return }
                 if status == .failed {
                     self.hasItemFailed = true
                     self.onNativePlaybackFailed?(self, item)
-                } else if status == .readyToPlay && self.playerHostView.playerLayer.isReadyForDisplay {
-                    self.revealOpaquePlayerLayer()
+                } else if status == .readyToPlay {
+                    self.prewarmIfReady()
+                    if self.playerHostView.playerLayer.isReadyForDisplay { self.revealOpaquePlayerLayer() }
                 }
             }
         }
@@ -367,6 +398,7 @@ private final class WarmVideoSlotView: UIView {
             posterTask = nil
             itemStatusObservation?.invalidate()
             itemStatusObservation = nil
+            resetSlot()
             readyForDisplayObservation?.invalidate()
             readyForDisplayObservation = nil
         }
@@ -374,14 +406,15 @@ private final class WarmVideoSlotView: UIView {
 }
 
 private final class VerticalVideoFeedScrollView: UIScrollView {
+    var immersive = false
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === panGestureRecognizer {
             let refView = superview ?? self
             let location = panGestureRecognizer.location(in: refView)
             let height = refView.bounds.height
             // Keep top bar and bottom scrubber / controls bar untouched.
-            let topExclusion: CGFloat = 72
-            let bottomExclusion: CGFloat = 128
+            let topExclusion: CGFloat = immersive ? 52 : 72
+            let bottomExclusion: CGFloat = immersive ? 28 : 128
             if location.y <= topExclusion || location.y >= max(topExclusion + 40, height - bottomExclusion) {
                 return false
             }
@@ -502,12 +535,46 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
     private var currentIndex: Int = 0
     private var isAspectFill: Bool = false
     private var playbackRate: Float = 1.0
+    private var rotationTask: Task<Void, Never>?
+    var followsVideo = false {
+        didSet {
+            guard followsVideo != oldValue else { return }
+            scrollView.immersive = followsVideo
+            scheduleRotation()
+        }
+    }
+
+    private func scheduleRotation() {
+        rotationTask?.cancel()
+        guard followsVideo, let slot = activeSlotRef, let item = slot.player.currentItem else { return }
+        rotationTask = Task { @MainActor [weak self, weak slot] in
+            // Avoid resizing the scroll view under the finger or during a rapid series of flicks.
+            try? await Task.sleep(nanoseconds: 160_000_000)
+            guard !Task.isCancelled, let self, let slot, self.followsVideo,
+                  self.activeSlotRef === slot, slot.player.currentItem === item,
+                  slot.boundPageIndex == self.currentIndex,
+                  !self.scrollView.isDragging, !self.scrollView.isDecelerating,
+                  abs(self.scrollView.contentOffset.y - CGFloat(self.currentIndex) * self.view.bounds.height) < 1,
+                  let landscape = FolderVideoFeedPagingMath.prefersLandscape(item.presentationSize),
+                  let scene = self.view.window?.windowScene, scene.activationState == .foregroundActive,
+                  scene.interfaceOrientation.isLandscape != landscape else { return }
+            let mask: UIInterfaceOrientationMask = landscape ? .landscape : .portrait
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in
+                Diagnostics.record("系统未允许播放器自动旋转，保持当前方向")
+            }
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        scheduleRotation()
+    }
+
     private var lastLayoutSize: CGSize = .zero
     private var activeTranscodeTask: Task<Void, Never>?
     private var activeSlotRef: WarmVideoSlotView?
     private var endOfItemObserver: NSObjectProtocol?
     private var progressTickTimer: Timer?
-    private var activeScopedURL: URL?
     var isAdHocFileSelection: Bool = false
 
     weak var bridge: VideoFeedPlaybackBridge?
@@ -536,6 +603,10 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
 
         for slot in slots {
             slot.isHidden = true
+            slot.onDisplaySizeChanged = { [weak self] slot in
+                guard let self, self.activeSlotRef === slot else { return }
+                self.scheduleRotation()
+            }
             slot.onNativePlaybackFailed = { [weak self] failedSlot, item in
                 self?.handleNativePlaybackFailure(in: failedSlot, for: item)
             }
@@ -651,19 +722,8 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
         }
     }
 
-    /// Assigns the 3 pooled `WarmVideoSlotView`s to `[center - 1, center, center + 1]`,
-    /// reusing any slot that ALREADY holds the target item (0ms rotation, zero decoder teardown!).
-    private func ensureSecurityScope(for item: FolderVideoItem) {
-        let scopeTarget = isAdHocFileSelection ? item.fileURL : item.rootFolderURL
-        if activeScopedURL != scopeTarget {
-            activeScopedURL?.stopAccessingSecurityScopedResource()
-            activeScopedURL = scopeTarget.startAccessingSecurityScopedResource() ? scopeTarget : nil
-        }
-    }
-
     private func syncWarmSlots(around centerIndex: Int, activateCurrent: Bool) {
         guard playlist.indices.contains(centerIndex) else { return }
-        ensureSecurityScope(for: playlist[centerIndex])
 
         let desiredPages = FolderVideoFeedPagingMath.warmSlotWindow(around: centerIndex, pageCount: playlist.count)
         let desiredSet = Set(desiredPages)
@@ -684,8 +744,12 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
             }
         }
 
-        // 2. Assign free slots to any missing pages in `desiredPages`.
-        for page in desiredPages where assignedByPage[page] == nil {
+        // Start the selected player before preparing a new neighbor.
+        if activateCurrent, let current = assignedByPage[centerIndex] {
+            activateSlot(current, for: playlist[centerIndex])
+        }
+        let order = [centerIndex] + desiredPages.filter { $0 != centerIndex }
+        for page in order where assignedByPage[page] == nil {
             guard let slot = freeSlots.popLast() else { break }
             let item = playlist[page]
             slot.frame = pageFrame(for: page)
@@ -693,10 +757,14 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
             slot.prepare(
                 item: item,
                 pageIndex: page,
+                scopeURL: isAdHocFileSelection ? item.fileURL : item.rootFolderURL,
                 savedProgress: savedProgressProvider?(item),
                 playbackRate: playbackRate
             )
             assignedByPage[page] = slot
+            if activateCurrent && page == centerIndex {
+                activateSlot(slot, for: item)
+            }
         }
 
         // 3. Reset any leftover unused slot (e.g. when playlist has only 1–2 items).
@@ -707,28 +775,30 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
         // 4. Ensure frames & pause state of neighbor slots.
         for (page, slot) in assignedByPage {
             slot.frame = pageFrame(for: page)
-            if page != centerIndex {
+            if page != centerIndex && !slot.player.isMuted {
                 slot.deactivateAndPause()
             }
         }
 
-        guard activateCurrent, let currentSlot = assignedByPage[centerIndex] else { return }
-        activateSlot(currentSlot, for: playlist[centerIndex])
     }
 
     private func activateSlot(_ slot: WarmVideoSlotView, for item: FolderVideoItem) {
-        activeTranscodeTask?.cancel()
-        activeTranscodeTask = nil
-        VideoTranscoderService.cancelActiveTranscode()
+        if activeSlotRef !== slot { activeSlotRef?.deactivateAndPause() }
+        if let task = activeTranscodeTask {
+            task.cancel()
+            activeTranscodeTask = nil
+            VideoTranscoderService.cancelActiveTranscode()
+        }
 
         activeSlotRef = slot
+        scheduleRotation()
         bridge?.errorMessage = nil
         bridge?.transcodeProgress = nil
         bridge?.isPreparingTranscode = false
         bridge?.didConvertForPreview = slot.didConvertForPreview
         bridge?.resumeBannerText = nil
 
-        if item.isExtendedFormat && slot.player.currentItem == nil {
+        if slot.hasItemFailed || (item.isExtendedFormat && slot.player.currentItem == nil) {
             startTranscodeForActiveSlot(slot, item: item)
             return
         }
@@ -772,6 +842,7 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
                 self.bridge?.transcodeProgress = nil
                 self.bridge?.didConvertForPreview = (playableURL != item.fileURL)
 
+                self.activeTranscodeTask = nil
                 slot.attachConvertedPlayableURL(
                     playableURL,
                     for: item,
@@ -859,6 +930,7 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
         slot.prepare(
             item: item,
             pageIndex: page,
+            scopeURL: isAdHocFileSelection ? item.fileURL : item.rootFolderURL,
             savedProgress: savedProgressProvider?(item),
             playbackRate: playbackRate
         )
@@ -880,10 +952,13 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
     }
 
     func teardownAllSlots() {
+        rotationTask?.cancel()
         persistActivePosition()
-        activeTranscodeTask?.cancel()
-        activeTranscodeTask = nil
-        VideoTranscoderService.cancelActiveTranscode()
+        if let task = activeTranscodeTask {
+            task.cancel()
+            activeTranscodeTask = nil
+            VideoTranscoderService.cancelActiveTranscode()
+        }
         progressTickTimer?.invalidate()
         progressTickTimer = nil
         if let observer = endOfItemObserver {
@@ -894,8 +969,6 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
             slot.resetSlot()
         }
         activeSlotRef = nil
-        activeScopedURL?.stopAccessingSecurityScopedResource()
-        activeScopedURL = nil
     }
 
     private func tickActivePlaybackClock() {
@@ -923,7 +996,9 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
         let duration = endedItem.duration.isNumeric ? CMTimeGetSeconds(endedItem.duration) : 0
         onMarkCompleted?(item, duration)
         bridge?.isPlaying = false
-        onAutoPlayNextRequested?()
+        if !scrollView.isDragging && !scrollView.isDecelerating {
+            onAutoPlayNextRequested?()
+        }
     }
 
     // MARK: - UIScrollViewDelegate
@@ -950,7 +1025,7 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
             pageHeight: pageHeight,
             pageCount: playlist.count
         )
-        guard settled != currentIndex else { return }
+        guard settled != currentIndex else { scheduleRotation(); return }
 
         // 1. Save progress and pause the outgoing video immediately.
         persistActivePosition()
@@ -974,6 +1049,7 @@ private final class VerticalVideoFeedViewController: UIViewController, UIScrollV
 
 private struct NativeVerticalVideoFeedView: UIViewControllerRepresentable {
     let bridge: VideoFeedPlaybackBridge
+    let followsVideo: Bool
     let playlist: [FolderVideoItem]
     let currentIndex: Int
     let isAspectFill: Bool
@@ -987,6 +1063,7 @@ private struct NativeVerticalVideoFeedView: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> VerticalVideoFeedViewController {
         let vc = VerticalVideoFeedViewController()
+        vc.followsVideo = followsVideo
         vc.bridge = bridge
         bridge.controller = vc
         vc.isAdHocFileSelection = isAdHocFileSelection
@@ -1005,6 +1082,7 @@ private struct NativeVerticalVideoFeedView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: VerticalVideoFeedViewController, context: Context) {
+        uiViewController.followsVideo = followsVideo
         uiViewController.bridge = bridge
         bridge.controller = uiViewController
         uiViewController.isAdHocFileSelection = isAdHocFileSelection
@@ -1040,7 +1118,6 @@ struct FolderVideoPlaybackSheet: View {
     @State private var showPlaylistSheet: Bool = false
     @State private var isPureFullScreen: Bool = false
     @State private var isAspectFill: Bool = false
-    @State private var activeScopedURL: URL?
 
     private let progressPersistTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
     private static let availableRates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
@@ -1073,10 +1150,6 @@ struct FolderVideoPlaybackSheet: View {
         currentIndex + 1 < session.playlist.count
     }
 
-    private var isLandscape: Bool {
-        verticalSizeClass == .compact
-    }
-
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -1084,6 +1157,7 @@ struct FolderVideoPlaybackSheet: View {
             // Native 3-player warm-pool AVPlayerLayer vertical paging feed (TikTok / Douyin architecture).
             NativeVerticalVideoFeedView(
                 bridge: bridge,
+                followsVideo: isPureFullScreen,
                 playlist: session.playlist,
                 currentIndex: currentIndex,
                 isAspectFill: isAspectFill,
@@ -1096,7 +1170,6 @@ struct FolderVideoPlaybackSheet: View {
                     guard newIndex != currentIndex, session.playlist.indices.contains(newIndex) else { return }
                     AppHaptics.selection()
                     currentIndex = newIndex
-                    ensureSecurityScope(for: session.playlist[newIndex])
                 },
                 onAutoPlayNextRequested: {
                     if autoPlayNext && hasNext {
@@ -1204,21 +1277,16 @@ struct FolderVideoPlaybackSheet: View {
         .statusBarHidden(isPureFullScreen)
         .onAppear {
             configureAudioSession()
-            if let item = currentItem {
-                ensureSecurityScope(for: item)
-            }
             if verticalSizeClass == .compact {
                 isPureFullScreen = true
             }
         }
         .onChange(of: verticalSizeClass) { newClass in
-            withAnimation(.easeInOut(duration: 0.2)) {
-                isPureFullScreen = (newClass == .compact)
-            }
+            // A portrait clip is still full-screen after automatic rotation.
+            if newClass == .compact { isPureFullScreen = true }
         }
         .onDisappear {
             bridge.teardownAll()
-            releaseActiveSecurityScope()
             requestOrientation(.portrait)
             if !BackgroundKeepAliveCoordinator.shared.isKeepAliveAudioActive {
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -1356,13 +1424,7 @@ struct FolderVideoPlaybackSheet: View {
 
                     Button {
                         AppHaptics.lightTap()
-                        if isLandscape {
-                            exitPureFullScreen()
-                        } else {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                isPureFullScreen = false
-                            }
-                        }
+                        exitPureFullScreen()
                     } label: {
                         Image(systemName: "arrow.down.right.and.arrow.up.left")
                             .font(.caption2.weight(.bold))
@@ -1442,7 +1504,7 @@ struct FolderVideoPlaybackSheet: View {
 
             Button {
                 AppHaptics.selection()
-                enterLandscapeFullScreen()
+                enterAdaptiveFullScreen()
             } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.subheadline.weight(.semibold))
@@ -1709,33 +1771,16 @@ struct FolderVideoPlaybackSheet: View {
         }
     }
 
-    // MARK: - Orientation & Security Scope Helpers
+    // MARK: - Orientation
 
-    private func ensureSecurityScope(for item: FolderVideoItem) {
-        let scopeTarget = session.isAdHocFileSelection ? item.fileURL : item.rootFolderURL
-        if activeScopedURL != scopeTarget {
-            releaseActiveSecurityScope()
-            if scopeTarget.startAccessingSecurityScopedResource() {
-                activeScopedURL = scopeTarget
-            }
-        }
-    }
-
-    private func releaseActiveSecurityScope() {
-        if let scoped = activeScopedURL {
-            scoped.stopAccessingSecurityScopedResource()
-            activeScopedURL = nil
-        }
-    }
-
-    private func enterLandscapeFullScreen() {
+    private func enterAdaptiveFullScreen() {
         withAnimation(.easeInOut(duration: 0.2)) {
             isPureFullScreen = true
         }
-        requestOrientation(.landscapeRight)
     }
 
     private func exitPureFullScreen() {
+        bridge.controller?.followsVideo = false
         withAnimation(.easeInOut(duration: 0.2)) {
             isPureFullScreen = false
         }
