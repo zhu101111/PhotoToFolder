@@ -10,9 +10,7 @@
   <a href="https://github.com/zhu101111/PhotoToFolder/actions/workflows/build-ipa.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/zhu101111/PhotoToFolder/build-ipa.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=Build%20IPA" alt="Build IPA" />
   </a>
-  <img src="https://img.shields.io/badge/Version-v3.16.0 青绿色新图标和浅深色背景。工具箱支持拖动排序。导入、导出、文件夹复制和链接下载支持锁屏实时活动与灵动岛，iOS 16.1 起可用，安装时需保留并签名 MediaTransferWidget.appex。导入按项保存临时记录，继续或重试沿用原批次，撤销后复核残留。旧版本中已经缺失标识的照片不会自动删除。
-
-v3.15.0%20(Build%2056)-4F46E5?style=flat-square" alt="Version v3.15.0" />
+  <img src="https://img.shields.io/badge/Version-v3.16.0%20(Build%2057)-006E71?style=flat-square" alt="Version v3.16.0" />
   <img src="https://img.shields.io/badge/iOS-16.0%2B-0EA5E9?style=flat-square&logo=apple&logoColor=white" alt="iOS 16.0+" />
   <img src="https://img.shields.io/badge/Swift-5%20%C2%B7%20SwiftUI-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 5 SwiftUI" />
   <a href="LICENSE">
@@ -102,6 +100,7 @@ v3.15.0%20(Build%2056)-4F46E5?style=flat-square" alt="Version v3.15.0" />
 ## 后台引擎与原生体验
 
 - **跨标签真后台长时间运行**：内置引用计数后台保活引擎（默认开启，下载 / 文件夹同步 / 相册导出并发互不干扰，全部任务结束后自动释放零后台耗电）；采用纯零静音 PCM + `mixWithOthers` 混音会话，不打断音乐、视频或语音通话，具备 20 秒心跳自检与来电/蓝牙中断自动续保，同时提供纯黑低亮 **「暗屏挂机」** 模式。
+- **锁屏与灵动岛进度** 支持相册导出、导入、文件夹复制与链接下载。iOS 16.1 起可用。签名时请保留并签署 MediaTransferWidget.appex，开启实时活动权限。灵动岛需要支持的机型，点击进度返回对应标签页。
 - **新版分组本地通知**：带模块副标题（`媒体魔盒 · 链接快下 / 文件夹同步 / 相册导出`）、具体保存文件名与目标目录摘要，按模块自动折叠分组。
 - **原生苹果交互与无损升级**：iOS 16+ 原生 `.insetGrouped` 列表、全屏双指缩放预览、分级轻触觉反馈与青绿相片盒图标；保留原 Bundle ID（`com.local.phototofolder.app`），旧版覆盖安装不丢失已登录 Cookie 与同步记录。
 
@@ -137,13 +136,14 @@ open PhotoToFolder.xcodeproj
 
 ## 版本更新日志
 
-> **最新版本 `v3.15.0`（Build 56）**：本地播放器全屏按实际画面自动选择横竖屏，上下滑动停稳后切换方向，预加载相邻视频，播放进度改为后台顺序写入。
+> **最新版本 v3.16.0（Build 57）** 更新青绿相片盒图标和深浅色背景，支持工具排序、锁屏和灵动岛进度。导入中断后继续或重试沿用同一批次，撤销后重新核对相册。
 
 <details>
-<summary><b>展开查看完整历史更新记录（v3.7.2 – v3.15.0）</b></summary>
+<summary><b>展开查看完整历史更新记录（v3.7.2 – v3.16.0）</b></summary>
 
 | 版本 | 更新内容 |
 | :--- | :--- |
+| **v3.16.0** | 工具箱排序、按压反馈和实时活动。新增导入记录临时保存与撤销后核对。 |
 | **v3.15.0** | 本地播放器全屏按实际画面选择横竖屏；上下滑动停稳后切换方向，预加载相邻视频，播放进度改为后台顺序写入。 |
 | **v3.14.1** | 工具箱新增「修正相册时间」：选择相簿后从原文件名查找早于当前相册日期 ≥24 小时的项目（默认只看微信），核对勾选后批量修正，支持当前页撤销上一次修正。 |
 | **v3.14.0** | 文件夹导入相册时优先读取 EXIF 与视频拍摄时间，缺失时默认尝试微信等文件名（仅有日期时取本地中午），可选使用文件修改时间（默认关闭）；结果页显示通过文件名恢复时间的成功导入数（仅影响新导入项目）。 |
@@ -176,7 +176,8 @@ open PhotoToFolder.xcodeproj
 
 ```text
 PhotoToFolder/
-├── project.yml                         # XcodeGen 工程配置（iOS 16.0 / v3.15.0）
+├── Widget/                             # 锁屏和灵动岛实时活动扩展
+├── project.yml                         # XcodeGen 工程配置（iOS 16.0 / v3.16.0）
 ├── .github/workflows/build-ipa.yml     # macOS-15 云单测、Info.plist 门禁与 IPA 打包
 ├── Sources/
 │   ├── PhotoToFolderApp.swift          # 应用入口
