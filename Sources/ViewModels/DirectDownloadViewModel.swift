@@ -26,6 +26,8 @@ final class DirectDownloadViewModel: ObservableObject {
     @Published var isResolvingXPosts: Bool = false
     @Published var isCheckingDuplicates: Bool = false
     @Published var pendingDuplicatePrompt: PendingDownloadDuplicatePrompt?
+    @Published var previewLinks: [XResolvedMediaItem] = []
+    private var previewRemainder = ""
     @Published var resolvedXPosts: [XResolvedPost] = []
     @Published var showXPreviewSheet: Bool = false
     @Published var browserLaunchRequest: WebBrowserLaunchRequest?
@@ -171,15 +173,8 @@ final class DirectDownloadViewModel: ObservableObject {
         destinationFolderURL?.lastPathComponent ?? "选择保存文件夹"
     }
 
-    var canStartDownload: Bool {
-        guard !isResolvingXPosts, !isCheckingDuplicates, !parsedURLs.isEmpty else { return false }
-        if isBrowserOnlyInput {
-            return true
-        }
-        if needsDestinationFolder && destinationFolderURL == nil {
-            return false
-        }
-        return true
+    var canPreview: Bool {
+        !isResolvingXPosts && !isCheckingDuplicates && !parsedURLs.isEmpty
     }
 
     func queuePosition(for item: DownloadTaskItem) -> Int? {
@@ -228,7 +223,28 @@ final class DirectDownloadViewModel: ObservableObject {
 
     func previewXPostsFromInput() {
         let postURLs = parsedResolvablePostURLs
-        guard !postURLs.isEmpty, !isResolvingXPosts else { return }
+        guard !isResolvingXPosts, !isCheckingDuplicates else { return }
+        let links = parsedDirectURLs
+        let browserLinks = parsedBrowserRequiredURLs
+        if postURLs.isEmpty && links.isEmpty {
+            if let url = browserLinks.first { openEmbeddedBrowser(url: url) }
+            return
+        }
+        let safe = links.filter { !FakeVideoLinkDetector.assessURL($0).isHighConfidenceFake }
+        let blocked = links.filter { !safe.contains($0) }
+        previewLinks = safe.map { url in
+            let image = MediaFileClassifier.classifyForFolderSync(fileURL: url) == .image
+            return XResolvedMediaItem(id: "direct:" + url.absoluteString, mediaURL: url,
+                thumbnailURL: image ? url : nil, isVideo: !image, width: nil, height: nil,
+                durationSeconds: nil, suggestedFileName: url.lastPathComponent, qualityOptions: [])
+        }
+        resolvedXPosts = []
+        previewRemainder = (browserLinks + blocked).map(\.absoluteString).joined(separator: "\n")
+        if postURLs.isEmpty {
+            if safe.isEmpty { errorMessage = "已拦截疑似虚假链接，请检查输入。" }
+            else { showXPreviewSheet = true }
+            return
+        }
 
         isResolvingXPosts = true
         let xPostResolver = xResolver
@@ -237,6 +253,7 @@ final class DirectDownloadViewModel: ObservableObject {
 
         Task.detached(priority: .userInitiated) {
             var posts: [XResolvedPost] = []
+            var unresolved: [URL] = []
             var firstErrorMessage: String?
 
             for url in postURLs {
@@ -251,17 +268,20 @@ final class DirectDownloadViewModel: ObservableObject {
                     }
                     posts.append(post)
                 } catch {
+                    unresolved.append(url)
                     if firstErrorMessage == nil {
                         firstErrorMessage = error.localizedDescription
                     }
                 }
             }
 
+            let failedLinks = unresolved.map(\.absoluteString)
             let resolvedSnapshot = posts
             let errSnapshot = firstErrorMessage
             await MainActor.run {
                 self.isResolvingXPosts = false
-                if !resolvedSnapshot.isEmpty {
+                if !resolvedSnapshot.isEmpty || !self.previewLinks.isEmpty {
+                    self.previewRemainder = ([self.previewRemainder] + failedLinks).filter { !$0.isEmpty }.joined(separator: "\n")
                     self.resolvedXPosts = resolvedSnapshot
                     self.showXPreviewSheet = true
                 } else {
@@ -279,6 +299,7 @@ final class DirectDownloadViewModel: ObservableObject {
         }
         let runBatchId = UUID().uuidString
         let newTasks = items.map { media -> DownloadTaskItem in
+            if media.id.hasPrefix("direct:") { return DownloadTaskItem(url: media.mediaURL, status: .queued) }
             let ownerPost = resolvedXPosts.first { post in
                 post.mediaItems.contains { $0.id == media.id }
             }
@@ -300,7 +321,7 @@ final class DirectDownloadViewModel: ObservableObject {
                 status: .queued
             )
         }
-        prepareAndEnqueueTasks(newTasks, clearInputTo: "")
+        prepareAndEnqueueTasks(newTasks, clearInputTo: previewRemainder)
     }
 
     // MARK: - Embedded Persistent Browser (X / Douyin / Xiaohongshu)
@@ -367,68 +388,6 @@ final class DirectDownloadViewModel: ObservableObject {
     }
 
     // MARK: - One-Tap Download (Auto-expands X & Xiaohongshu Posts + Direct Links)
-
-    func startDownloadFromInput() {
-        let urls = parsedURLs
-        guard !urls.isEmpty else {
-            errorMessage = "未识别到有效的 http / https 链接，请先粘贴媒体直链或 X / 抖音 / 小红书链接。"
-            return
-        }
-
-        let browserURLs = parsedBrowserRequiredURLs
-        let resolvablePostURLs = parsedResolvablePostURLs
-        let directURLs = parsedDirectURLs
-
-        if directURLs.isEmpty && resolvablePostURLs.isEmpty, let firstBrowserURL = browserURLs.first {
-            openEmbeddedBrowser(url: firstBrowserURL)
-            return
-        }
-
-        if needsDestinationFolder && destinationFolderURL == nil {
-            errorMessage = "请先选择一个用于保存文件的目标文件夹。"
-            return
-        }
-
-        let remainingBrowserInput = browserURLs.map(\.absoluteString).joined(separator: "\n")
-
-        // Separate high-confidence fake/phishing video links from normal direct URLs before starting downloads.
-        var safeDirectURLs: [URL] = []
-        var blockedFakeTasks: [DownloadTaskItem] = []
-        for dURL in directURLs {
-            let check = FakeVideoLinkDetector.assessURL(dURL)
-            if check.isHighConfidenceFake, let reason = check.reason {
-                blockedFakeTasks.append(DownloadTaskItem(
-                    url: dURL,
-                    status: .failed(reason: "⚠️ 疑似虚假/钓鱼视频链接（已拦截）：\(reason)")
-                ))
-            } else {
-                safeDirectURLs.append(dURL)
-            }
-        }
-
-        if resolvablePostURLs.isEmpty {
-            if !blockedFakeTasks.isEmpty {
-                tasks.append(contentsOf: blockedFakeTasks)
-            }
-            if safeDirectURLs.isEmpty {
-                if let firstFake = blockedFakeTasks.first, case .failed(let reason) = firstFake.status {
-                    errorMessage = "\(reason)\n\n提示：若该链接来自推特正文，请直接复制整条推文链接粘贴即可提取原视频。"
-                }
-                return
-            }
-            let newItems = safeDirectURLs.map { DownloadTaskItem(url: $0, status: .queued) }
-            prepareAndEnqueueTasks(newItems, clearInputTo: remainingBrowserInput)
-            return
-        }
-
-        // Resolve X, Douyin, and Xiaohongshu post links into direct media URLs first, then enqueue into live download queue.
-        resolveAndEnqueuePosts(
-            resolvablePostURLs,
-            directURLs: safeDirectURLs,
-            preBlockedTasks: blockedFakeTasks,
-            clearInputTo: remainingBrowserInput
-        )
-    }
 
     private func resolveAndEnqueuePosts(
         _ resolvablePostURLs: [URL],

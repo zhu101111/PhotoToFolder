@@ -1,8 +1,10 @@
+import AVKit
 import SwiftUI
 import UIKit
 
 struct XPostPreviewSheet: View {
     let posts: [XResolvedPost]
+    let links: [XResolvedMediaItem]
     let onDownloadSelected: ([XResolvedMediaItem]) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -18,12 +20,14 @@ struct XPostPreviewSheet: View {
 
     init(
         posts: [XResolvedPost],
+        links: [XResolvedMediaItem],
         onDownloadSelected: @escaping ([XResolvedMediaItem]) -> Void
     ) {
+        self.links = links
         self.posts = posts
         self.onDownloadSelected = onDownloadSelected
-        let allItems = posts.flatMap(\.mediaItems)
-        self._selectedIds = State(initialValue: Set(allItems.map(\.id)))
+        let allItems = links + posts.flatMap(\.mediaItems)
+        self._selectedIds = State(initialValue: [])
         var defaults: [String: XMediaQualityOption] = [:]
         for item in allItems {
             if let first = item.qualityOptions.first {
@@ -34,7 +38,7 @@ struct XPostPreviewSheet: View {
     }
 
     private var allMediaItems: [XResolvedMediaItem] {
-        posts.flatMap(\.mediaItems)
+        links + posts.flatMap(\.mediaItems)
     }
 
     private var remotePreviewItems: [RemotePreviewItem] {
@@ -53,6 +57,7 @@ struct XPostPreviewSheet: View {
     }
 
     private var sheetTitle: String {
+        if !links.isEmpty { return "媒体预览" }
         let platforms = Set(posts.map(\.platform))
         if platforms == [.xiaohongshu] {
             return "小红书媒体预览"
@@ -70,6 +75,18 @@ struct XPostPreviewSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 List {
+                    if !links.isEmpty {
+                        Section("媒体直链") {
+                            LazyVGrid(columns: columns, spacing: 12) {
+                                ForEach(links) { item in
+                                    VStack {
+                                        mediaCard(item)
+                                        Text(item.suggestedFileName).font(.caption).lineLimit(1)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     ForEach(posts) { post in
                         Section {
                             VStack(alignment: .leading, spacing: 10) {
@@ -249,7 +266,9 @@ struct XPostPreviewSheet: View {
             }
             .buttonStyle(SubtlePressButtonStyle())
             .overlay(alignment: .bottomTrailing) {
-                if let previewIdx {
+                if media.isVideo {
+                    StreamPreviewButton(url: media.mediaURL)
+                } else if let previewIdx {
                     Button {
                         AppHaptics.lightTap()
                         quickLookStartIndex = previewIdx
@@ -300,49 +319,30 @@ struct XPostPreviewSheet: View {
         }
     }
 
+    private func download(all: Bool) {
+        let chosen = allMediaItems.filter { all || selectedIds.contains($0.id) }.map { item in
+            if let quality = selectedQualityByMediaId[item.id] { return item.withSelectedQuality(quality) }
+            return item
+        }
+        guard !chosen.isEmpty else { return }
+        AppHaptics.mediumAction()
+        dismiss()
+        onDownloadSelected(chosen)
+    }
+
     private var bottomBar: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 8) {
             Divider()
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("已选 \(selectedIds.count) / \(allMediaItems.count) 个媒体")
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                    Text("将按所选画质下载保存")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Button {
-                    AppHaptics.mediumAction()
-                    let chosen: [XResolvedMediaItem] = allMediaItems.compactMap { item in
-                        guard selectedIds.contains(item.id) else { return nil }
-                        if let chosenQuality = selectedQualityByMediaId[item.id] {
-                            return item.withSelectedQuality(chosenQuality)
-                        }
-                        return item
-                    }
-                    dismiss()
-                    if !chosen.isEmpty {
-                        onDownloadSelected(chosen)
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.down.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                        Text("下载所选")
-                            .font(.headline)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                }
-                .buttonStyle(SubtleProminentCapsuleStyle())
-                .disabled(selectedIds.isEmpty)
+                Button("全部下载（\(allMediaItems.count)）") { download(all: true) }
+                    .buttonStyle(.bordered)
+                    .disabled(allMediaItems.isEmpty)
+                Button("下载所选（\(selectedIds.count)）") { download(all: false) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(selectedIds.isEmpty)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .font(.subheadline.weight(.medium))
+            .padding(.bottom, 8)
         }
         .background(.ultraThinMaterial)
     }
@@ -385,5 +385,33 @@ struct XPostPreviewSheet: View {
             return firstPart
         }
         return fullLabel
+    }
+}
+
+struct StreamPreviewButton: View {
+    let url: URL
+    @State private var showing = false
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        Button {
+            player = AVPlayer(url: url)
+            showing = true
+        } label: {
+            Image(systemName: "play.circle.fill")
+                .font(.title).foregroundStyle(.white).shadow(radius: 3).padding(6)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("播放预览")
+        .fullScreenCover(isPresented: $showing, onDismiss: {
+            player?.pause()
+            player = nil
+        }) {
+            NavigationStack {
+                VideoPlayer(player: player)
+                    .onAppear { player?.play() }
+                    .toolbar { Button("关闭") { showing = false } }
+            }
+        }
     }
 }

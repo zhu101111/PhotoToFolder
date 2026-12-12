@@ -33,7 +33,7 @@ struct CapturedMediaPickerSheet: View {
         self.onClear = onClear
         self.onDownloadSelected = onDownloadSelected
 
-        self._selectedIds = State(initialValue: Set(items.map(\.id)))
+        self._selectedIds = State(initialValue: [])
         var defaults: [String: XMediaQualityOption] = [:]
         for item in items {
             if let first = item.qualityOptions.first {
@@ -76,6 +76,7 @@ struct CapturedMediaPickerSheet: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .onChange(of: kindFilter) { _ in selectedIds.removeAll() }
 
                     HStack {
                         Text("共捕获 \(filteredItems.count) 项（自动携带当前浏览器登录态）")
@@ -255,7 +256,9 @@ struct CapturedMediaPickerSheet: View {
             }
             .buttonStyle(SubtlePressButtonStyle())
             .overlay(alignment: .bottomTrailing) {
-                if let previewIdx {
+                if item.isVideo {
+                    StreamPreviewButton(url: item.primaryURL)
+                } else if let previewIdx {
                     Button {
                         AppHaptics.lightTap()
                         quickLookStartIndex = previewIdx
@@ -310,50 +313,30 @@ struct CapturedMediaPickerSheet: View {
         }
     }
 
+    private func download(all: Bool) {
+        let chosen = filteredItems.filter { all || selectedIds.contains($0.id) }.map { item in
+            if let quality = selectedQualityById[item.id] { return item.withSelectedQuality(quality) }
+            return item
+        }
+        guard !chosen.isEmpty else { return }
+        AppHaptics.mediumAction()
+        dismiss()
+        onDownloadSelected(chosen)
+    }
+
     private var bottomBar: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 8) {
             Divider()
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("已选 \(selectedIds.count) 项")
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                    Text("实况存相册时将自动合成为原生 Live Photo")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                Button {
-                    AppHaptics.mediumAction()
-                    let chosen: [CapturedMediaItem] = filteredItems.compactMap { item in
-                        guard selectedIds.contains(item.id) else { return nil }
-                        if let q = selectedQualityById[item.id] {
-                            return item.withSelectedQuality(q)
-                        }
-                        return item
-                    }
-                    dismiss()
-                    if !chosen.isEmpty {
-                        onDownloadSelected(chosen)
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.down.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                        Text("下载所选")
-                            .font(.headline)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                }
-                .buttonStyle(SubtleProminentCapsuleStyle())
-                .disabled(selectedIds.isEmpty)
+                Button("全部下载（\(filteredItems.count)）") { download(all: true) }
+                    .buttonStyle(.bordered)
+                    .disabled(filteredItems.isEmpty)
+                Button("下载所选（\(selectedIds.count)）") { download(all: false) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(selectedIds.isEmpty)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .font(.subheadline.weight(.medium))
+            .padding(.bottom, 8)
         }
         .background(.ultraThinMaterial)
     }

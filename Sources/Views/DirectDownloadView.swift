@@ -118,7 +118,7 @@ struct DirectDownloadView: View {
             }
         }
         .sheet(isPresented: $viewModel.showXPreviewSheet) {
-            XPostPreviewSheet(posts: viewModel.resolvedXPosts) { selectedMedia in
+            XPostPreviewSheet(posts: viewModel.resolvedXPosts, links: viewModel.previewLinks) { selectedMedia in
                 viewModel.downloadResolvedXMedia(selectedMedia)
             }
         }
@@ -271,34 +271,6 @@ struct DirectDownloadView: View {
                     }
                     .buttonStyle(SubtlePressButtonStyle())
 
-                    if !viewModel.parsedResolvablePostURLs.isEmpty {
-                        Button {
-                            AppHaptics.lightTap()
-                            dismissKeyboard()
-                            viewModel.previewXPostsFromInput()
-                        } label: {
-                            HStack(spacing: 5) {
-                                if viewModel.isResolvingXPosts {
-                                    ProgressView()
-                                        .tint(.white)
-                                        .scaleEffect(0.75)
-                                } else {
-                                    Image(systemName: "sparkles")
-                                }
-                                Text(viewModel.isResolvingXPosts ? "解析中" : "解析预览")
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 7)
-                            .foregroundStyle(.white)
-                            .background(Color.accentColor, in: Capsule())
-                        }
-                        .buttonStyle(SubtlePressButtonStyle())
-                        .disabled(viewModel.isResolvingXPosts)
-                    }
-
                     if !viewModel.parsedBrowserRequiredURLs.isEmpty || !viewModel.parsedResolvablePostURLs.isEmpty {
                         Button {
                             AppHaptics.lightTap()
@@ -417,7 +389,7 @@ struct DirectDownloadView: View {
                 }
             }
         } footer: {
-            Text("公开 X 推文、抖音与小红书分享链接均支持一键解析下载（无水印视频/原图/实况）；受限贴或触发风控时可用内置浏览器打开提取。")
+            Text("公开 X 推文、抖音与小红书分享链接均支持先预览再下载（无水印视频/原图/实况）；受限贴或触发风控时可用内置浏览器打开提取。")
         }
     }
 
@@ -573,7 +545,7 @@ struct DirectDownloadView: View {
             }
         } footer: {
             if viewModel.isDownloading {
-                Text("支持下载时随时继续粘贴新链接加入队列；左滑单条任务可单独停止或移出排队。")
+                Text("支持下载时随时继续粘贴新链接并预览；左滑单条任务可单独停止或移出排队。")
             }
         }
     }
@@ -931,7 +903,7 @@ struct DirectDownloadView: View {
                             .foregroundStyle(.secondary)
                     } else if viewModel.isDownloading {
                         if !viewModel.parsedURLs.isEmpty {
-                            Text("加入 \(recognizedSummaryText)")
+                            Text("预览 \(recognizedSummaryText)")
                                 .font(.subheadline.weight(.semibold))
                                 .monospacedDigit()
                                 .lineLimit(1)
@@ -946,7 +918,7 @@ struct DirectDownloadView: View {
                             )
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
-                            Text("可继续粘贴链接加入排队")
+                            Text("可继续粘贴链接预览")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -987,38 +959,38 @@ struct DirectDownloadView: View {
                             Button {
                                 AppHaptics.mediumAction()
                                 dismissKeyboard()
-                                viewModel.startDownloadFromInput()
+                                viewModel.previewXPostsFromInput()
                             } label: {
                                 HStack(spacing: 5) {
                                     Image(systemName: viewModel.isBrowserOnlyInput ? "safari.fill" : "plus.circle.fill")
                                         .font(.subheadline.weight(.semibold))
-                                    Text(viewModel.isBrowserOnlyInput ? "浏览器打开" : "加入队列")
+                                    Text(viewModel.isBrowserOnlyInput ? "浏览器打开" : "提取预览")
                                         .font(.headline)
                                 }
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 10)
                             }
                             .buttonStyle(SubtleProminentCapsuleStyle())
-                            .disabled(!viewModel.canStartDownload)
+                            .disabled(!viewModel.canPreview)
                         }
                     }
                 } else {
                     Button {
                         AppHaptics.mediumAction()
                         dismissKeyboard()
-                        viewModel.startDownloadFromInput()
+                        viewModel.previewXPostsFromInput()
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: viewModel.isBrowserOnlyInput ? "safari.fill" : "arrow.down.circle.fill")
                                 .font(.subheadline.weight(.semibold))
-                            Text(viewModel.isBrowserOnlyInput ? "浏览器打开" : "开始下载")
+                            Text(viewModel.isBrowserOnlyInput ? "浏览器打开" : "提取预览")
                                 .font(.headline)
                         }
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)
                     }
                     .buttonStyle(SubtleProminentCapsuleStyle())
-                    .disabled(!viewModel.canStartDownload)
+                    .disabled(!viewModel.canPreview)
                 }
             }
             .padding(.horizontal, 16)

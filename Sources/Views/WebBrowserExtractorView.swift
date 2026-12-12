@@ -504,8 +504,8 @@ struct WebBrowserExtractorView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.down.circle.fill")
                         Text(controller.capturedItems.isEmpty
-                             ? "提取当前页媒体"
-                             : "已嗅探 \(controller.capturedItems.count) 项 · 下载")
+                             ? "提取并预览"
+                             : "已嗅探 \(controller.capturedItems.count) 项 · 预览")
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
                     }

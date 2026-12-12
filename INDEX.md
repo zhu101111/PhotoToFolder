@@ -1,6 +1,6 @@
 # 媒体魔盒（原「相册转文件夹」/ PhotoToFolder）
 
-v3.11.0 支持点击查重缩略图全屏预览。文件夹同步页左上角可按导入批次查看来源路径、筛选和集中到新相簿。旧记录按日期和来源文件夹名分组。
+v3.11.0 链接快下和内置浏览器提取后先预览，再选择「下载所选」或「全部下载」。支持点击查重缩略图全屏预览。文件夹同步页左上角可按导入批次查看来源路径、筛选和集中到新相簿。旧记录按日期和来源文件夹名分组。
 
 v3.10.0 在文件夹清理中新增「视频首帧查重」。逐张核对后确认删除图片，视频保留。日志自动保存到「文件 → 我的 iPhone → 媒体魔盒 → 诊断日志 → 运行日志.txt」，也可在工具箱右上角分享或清空。
 
@@ -18,8 +18,8 @@ v3.7.2 将工具箱按「视频」和「照片与实况」分组，统一入口�
 
 ## 源码与构建入口
 
-- 工程配置：`project.yml`（XcodeGen 配置，当前版本 `3.11.0` / Build `49`，桌面显示名「媒体魔盒」，集成 Swift Package `jaywcjlove/ffmpeg-kit` `v1.7.0`，含全新磨砂玻璃立体风 1024×1024 `AppIcon.png`）
-- 云编译工作流：`.github/workflows/build-ipa.yml`（GitHub Actions `macos-15` 跑 102 项单测、强制校验 `Info.plist` 显示名与内嵌框架 `@rpath` 依赖并产出 `PhotoToFolder-unsigned.ipa`）
+- 工程配置：`project.yml`（XcodeGen 配置，当前版本 `3.11.0` / Build `50`，桌面显示名「媒体魔盒」，集成 Swift Package `jaywcjlove/ffmpeg-kit` `v1.7.0`，含全新磨砂玻璃立体风 1024×1024 `AppIcon.png`）
+- 云编译工作流：`.github/workflows/build-ipa.yml`（GitHub Actions `macos-15` 跑 103 项单测、强制校验 `Info.plist` 显示名与内嵌框架 `@rpath` 依赖并产出 `PhotoToFolder-unsigned.ipa`）
 - 应用入口：`Sources/PhotoToFolderApp.swift`、`Sources/Info.plist`
 - 数据与索引：`Sources/Models/AlbumItem.swift`、`Sources/Models/ExportModels.swift`、`Sources/Models/SyncManifest.swift`（正向主索引 + `.bak` + 逐文件 `.jsonl` WAL）、`Sources/Models/ImportModels.swift`（导入目标双模式、目录布局、同名冲突策略与逐项增量状态）、`Sources/Models/ImportSyncManifest.swift`（反向导入沙盒去重索引 + 文件名/大小抗漂移查重）、`Sources/Models/DownloadModels.swift`（直链/实况下载队列与选项）、`Sources/Models/BrowserMediaModels.swift`（内置浏览器平台与嗅探媒体模型）、`Sources/Models/VideoPlayerModels.swift`（本地文件夹视频播放器条目、排序/布局与断点续播记录）
 - 核心服务：
@@ -39,7 +39,7 @@ v3.7.2 将工具箱按「视频」和「照片与实况」分组，统一入口�
 - 界面与状态：
   - `Sources/ViewModels/MainViewModel.swift`、`Sources/ViewModels/FolderImportViewModel.swift`、`Sources/ViewModels/DirectDownloadViewModel.swift`、`Sources/ViewModels/FolderVideoPlayerViewModel.swift`
   - `Sources/Views/RootTabView.swift`、`Sources/Views/ToolboxView.swift`、`Sources/Views/FolderVideoPlayerView.swift`、`Sources/Views/FolderVideoPlaybackSheet.swift`、`Sources/Views/LivePhotoStudioView.swift`、`Sources/Views/VideoConverterView.swift`、`Sources/Views/DuplicatePhotosCleanerView.swift`、`Sources/Views/UIStyleComponents.swift`、`Sources/Views/ContentView.swift`、`Sources/Views/FolderImportView.swift`、`Sources/Views/FolderMediaBrowserView.swift`、`Sources/Views/DirectDownloadView.swift`、`Sources/Views/DownloadRecordDetailSheet.swift`、`Sources/Views/XPostPreviewSheet.swift`、`Sources/Views/WebBrowserExtractorView.swift`、`Sources/Views/PlatformCookieImportSheet.swift`、`Sources/Views/CapturedMediaPickerSheet.swift`、`Sources/Views/RecentlySavedPickerView.swift`、`Sources/Views/ExportProgressSheet.swift`、`Sources/Views/ImportProgressSheet.swift`、`Sources/Views/AlbumRowView.swift`、`Sources/Views/FolderPicker.swift`、`Sources/Views/AssetPicker.swift`、`Sources/Views/PermissionView.swift`
-- 单元测试：`Tests/PhotoToFolderTests.swift`（102 项核心逻辑、上下滑动切集判定/中文数字剧集自然排序/多级目录逐级钻取/同目录选集隔离/删加文件夹进度不丢/排序/筛选与转码缓存清理单测、跨标签引用计数后台保活与升级迁移、新版通知摘要、多任务动态队列/并发/插队/单任务取消、虚假/钓鱼视频链接静态与运行时拦截、双源+队列重复下载提醒、实况工坊、外链视频多模式提取/魔数嗅探、重复照片分组策略与真实 FFmpeg 换壳/强制重编/实时进度/缩略图单测）
+- 单元测试：`Tests/PhotoToFolderTests.swift`（103 项核心逻辑、上下滑动切集判定/中文数字剧集自然排序/多级目录逐级钻取/同目录选集隔离/删加文件夹进度不丢/排序/筛选与转码缓存清理单测、跨标签引用计数后台保活与升级迁移、新版通知摘要、多任务动态队列/并发/插队/单任务取消、虚假/钓鱼视频链接静态与运行时拦截、双源+队列重复下载提醒、实况工坊、外链视频多模式提取/魔数嗅探、重复照片分组策略与真实 FFmpeg 换壳/强制重编/实时进度/缩略图单测）
 
 ## 原件与不可改名文件
 

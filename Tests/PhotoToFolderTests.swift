@@ -487,6 +487,20 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertNil(PhotoImportService.resolveTargetAlbumName(for: nestedFile, rootFolderName: "导出合集", options: recents))
     }
 
+    @MainActor
+    func testMediaPreviewDoesNotEnqueueDirectLinks() {
+        let model = DirectDownloadViewModel()
+        model.inputText = "https://example.com/a.jpg\nhttps://example.com/b.mp4"
+        model.previewXPostsFromInput()
+        XCTAssertTrue(model.showXPreviewSheet)
+        XCTAssertEqual(model.previewLinks.count, 2)
+        XCTAssertEqual(model.previewLinks.filter(\.isVideo).count, 1)
+        XCTAssertTrue(model.tasks.isEmpty)
+        model.showXPreviewSheet = false
+        XCTAssertTrue(model.tasks.isEmpty)
+        XCTAssertFalse(model.inputText.isEmpty)
+    }
+
     func testDirectLinkParserExtractsTwimgAndMixedChineseText() {
         let pasted = """
         https://video.twimg.com/amplify_video/1000000000000000001/vid/avc1/714x1280/SampleVideoClip.mp4，这是测试视频

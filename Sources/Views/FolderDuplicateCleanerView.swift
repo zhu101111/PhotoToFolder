@@ -7,6 +7,7 @@ struct FolderDuplicateCleanerView: View {
     @State private var visibleGroups = 40
     @State private var mode: FolderDuplicateScanner.Mode = .exact
     @State private var folder: URL?
+    @State private var previewAccess: URL?
     @State private var preview: FolderDuplicateScanner.Item?
     @State private var showFolderPicker = false
     @State private var scan: FolderDuplicateScanner.Scan?
@@ -99,7 +100,10 @@ struct FolderDuplicateCleanerView: View {
                 showFolderPicker = false
             }
         }
-        .fullScreenCover(item: $preview) { item in
+        .fullScreenCover(item: $preview, onDismiss: {
+            previewAccess?.stopAccessingSecurityScopedResource()
+            previewAccess = nil
+        }) { item in
             if let folder {
                 NavigationStack {
                     ZStack {
@@ -110,6 +114,11 @@ struct FolderDuplicateCleanerView: View {
                                 isActive: true)
                         } else {
                             LocalZoomableImageView(fileURL: item.fileURL, rootFolderURL: folder)
+                        }
+                    }
+                    .onAppear {
+                        if previewAccess == nil && folder.startAccessingSecurityScopedResource() {
+                            previewAccess = folder
                         }
                     }
                     .navigationTitle(item.fileURL.lastPathComponent)
