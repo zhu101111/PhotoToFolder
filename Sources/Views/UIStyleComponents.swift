@@ -405,3 +405,41 @@ private struct RemoteZoomableImagePage: View {
         }
     }
 }
+
+struct MediaSectionTitle: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(.primary)
+            .textCase(nil)
+            .padding(.bottom, 3)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct MediaShortcut: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    let tint: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: symbol)
+                .font(.title2.weight(.medium))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            Text(title).font(.headline).foregroundStyle(.primary)
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(Rectangle())
+    }
+}

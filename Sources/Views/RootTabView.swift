@@ -17,15 +17,15 @@ struct RootTabView: View {
                         }
 
                     FolderImportView()
-                        .onAppear { Diagnostics.record("打开文件夹同步") }
+                        .onAppear { Diagnostics.record("打开文件夹导入") }
                         .tabItem {
-                            Label("文件夹同步", systemImage: "square.and.arrow.down.on.square.fill")
+                            Label("文件夹导入", systemImage: "square.and.arrow.down.on.square.fill")
                         }
 
                     DirectDownloadView()
-                        .onAppear { Diagnostics.record("打开链接快下") }
+                        .onAppear { Diagnostics.record("打开链接下载") }
                         .tabItem {
-                            Label("链接快下", systemImage: "link.circle.fill")
+                            Label("链接下载", systemImage: "link.circle.fill")
                         }
 
                     ToolboxView()

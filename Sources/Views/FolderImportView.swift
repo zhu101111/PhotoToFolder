@@ -30,8 +30,8 @@ struct FolderImportView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 List {
-                    destinationModeSection
                     sourceFolderSection
+                    destinationModeSection
                     importSettingsSection
 
                     if !viewModel.filteredFolderGroups.isEmpty {
@@ -48,7 +48,8 @@ struct FolderImportView: View {
 
                 bottomBar
             }
-            .navigationTitle("文件夹导入")
+            .navigationTitle(viewModel.isFolderSyncMode ? "复制到文件夹" : "导入到相册")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     NavigationLink("导入记录") { ImportHistoryView() }
@@ -158,8 +159,8 @@ struct FolderImportView: View {
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             Text(viewModel.destinationFolderURL == nil
-                                 ? "选择要复制到的目标文件夹（我的 iPhone / iCloud / 硬盘）"
-                                 : "自动对比目标已有文件，仅复制新增部分，不覆盖旧文件")
+                                 ? "选择接收文件的位置"
+                                 : "文件将复制到这里")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -180,9 +181,7 @@ struct FolderImportView: View {
                 .buttonStyle(SubtleRowButtonStyle())
             }
         } header: {
-            Text("导入目标")
-        } footer: {
-            Text(viewModel.options.destinationMode.shortDescription)
+            MediaSectionTitle("保存到哪里")
         }
     }
 
@@ -203,14 +202,12 @@ struct FolderImportView: View {
                             .font(.body.weight(.medium))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
-                        Text(viewModel.sourceFolderURL == nil
-                             ? "选择包含视频或图片的来源目录（支持 U 盘 / 本机 / iCloud）"
-                             : (viewModel.isFolderSyncMode
-                                ? viewModel.options.folderSyncLayout.shortDescription
-                                : viewModel.options.albumMode.shortDescription))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        if let scan = viewModel.scanResult {
+                            Text("\(scan.totalCount) 项 · \(formattedBytes(scan.totalBytes))")
+                                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                        } else {
+                            Text("本机、iCloud 云盘或 U 盘").font(.caption).foregroundStyle(.secondary)
+                        }
                     }
 
                     Spacer()
@@ -237,70 +234,18 @@ struct FolderImportView: View {
                         .foregroundStyle(.secondary)
                 }
             } else if let scan = viewModel.scanResult {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        let stillPhotoCount = max(0, scan.photoCount - scan.livePhotoCount)
-                        if stillPhotoCount > 0 || (scan.livePhotoCount == 0 && scan.videoCount == 0 && scan.otherFileCount == 0) {
-                            statPill(icon: "photo", text: "\(stillPhotoCount) 图", color: Color.accentColor)
-                        }
-                        if scan.livePhotoCount > 0 {
-                            statPill(icon: "livephoto", text: "\(scan.livePhotoCount) 实况", color: .orange)
-                        }
-                        if scan.videoCount > 0 {
-                            statPill(icon: "video", text: "\(scan.videoCount) 视频", color: .indigo)
-                        }
-                        if scan.incompatibleVideoCount > 0 {
-                            statPill(icon: "film.stack", text: "不兼容 \(scan.incompatibleVideoCount)", color: .indigo)
-                        }
-                        if scan.otherFileCount > 0 {
-                            statPill(icon: "doc", text: "\(scan.otherFileCount) 其他", color: .teal)
-                        }
-                        Spacer()
-                        Text(formattedBytes(scan.totalBytes))
-                            .font(.footnote.weight(.medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if viewModel.options.incrementalSkip && (!viewModel.isFolderSyncMode || viewModel.destinationFolderURL != nil) {
-                        HStack(spacing: 8) {
-                            if scan.pendingCount > 0 || scan.relocateCount == 0 {
-                                statPill(
-                                    icon: "sparkles",
-                                    text: "新增 \(scan.pendingCount) 项",
-                                    color: scan.pendingCount > 0 ? .green : .secondary
-                                )
-                            }
-                            if scan.relocateCount > 0 {
-                                statPill(
-                                    icon: "arrow.triangle.swap",
-                                    text: "归位 \(scan.relocateCount) 项",
-                                    color: .purple
-                                )
-                            }
-                            if scan.alreadyImportedCount > 0 {
-                                statPill(
-                                    icon: "checkmark.circle",
-                                    text: "已有 \(scan.alreadyImportedCount) 项",
-                                    color: .secondary
-                                )
-                            }
-                            if scan.conflictCount > 0 {
-                                statPill(
-                                    icon: "exclamationmark.triangle",
-                                    text: "同名差异 \(scan.conflictCount)",
-                                    color: .orange
-                                )
-                            }
-                            Spacer()
-                            if scan.alreadyImportedCount > 0 || scan.relocateCount > 0 {
-                                Text("待写 \(formattedBytes(scan.pendingBytes))")
-                                    .font(.caption.weight(.medium).monospacedDigit())
-                                    .foregroundStyle(.green)
-                            }
-                        }
+                if scan.totalCount > 0 {
+                    let stills = max(0, scan.photoCount - scan.livePhotoCount)
+                    let counts = [(stills, "张照片"), (scan.livePhotoCount, "张实况照片"),
+                                  (scan.videoCount, "个视频"), (scan.otherFileCount, "个其他文件")]
+                    Text(counts.filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: "  ·  "))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    if scan.conflictCount > 0 {
+                        Label("\(scan.conflictCount) 个同名文件大小不同，请检查处理方式", systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(.orange)
                     }
                 }
-                .padding(.vertical, 2)
 
                 if !scan.files.isEmpty {
                     Button {
@@ -313,23 +258,10 @@ struct FolderImportView: View {
                         HStack(spacing: 12) {
                             AppIconBadge(systemName: "photo.on.rectangle", tint: Color.accentColor)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("预览与挑选全部文件")
-                                    .font(.body.weight(.medium))
-                                    .foregroundStyle(.primary)
-                                Text(scan.relocateCount > 0
-                                     ? "已标出「原地归位」「新增」「已有」项，可预览并单选操作"
-                                     : (scan.alreadyImportedCount > 0
-                                        ? "已自动标出「已有」旧文件，可筛选仅看新增并单选操作"
-                                        : "查看缩略图、全屏看图/播放视频或单选操作"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                Text("查看照片和视频").font(.body.weight(.medium)).foregroundStyle(.primary)
+                                Text("可只看新增，也可单独挑选").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text(scan.alreadyImportedCount > 0 || scan.relocateCount > 0
-                                 ? "待处理 \(scan.actionableCount)/\(scan.totalCount)"
-                                 : "\(scan.totalCount) 项")
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(.secondary)
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(Color(.tertiaryLabel))
@@ -351,7 +283,7 @@ struct FolderImportView: View {
                             HStack(spacing: 12) {
                                 AppIconBadge(systemName: "film.stack.fill", tint: .indigo)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("查看手机播不了的视频")
+                                    Text("需要转换的视频")
                                         .font(.body.weight(.medium))
                                         .foregroundStyle(.primary)
                                     Text("已自动检测出 \(scan.incompatibleVideoCount) 个不兼容视频，可点开带进度预览或手动挑选转码")
@@ -374,32 +306,10 @@ struct FolderImportView: View {
                 }
             }
         } header: {
-            Text("来源文件夹")
+            MediaSectionTitle("从哪个文件夹导入")
         } footer: {
-            if let scan = viewModel.scanResult {
-                if scan.totalCount == 0 {
-                    Text(viewModel.isFolderSyncMode
-                         ? "该文件夹内未发现符合筛选条件的文件（可开启「包含非媒体文件」同步任意文件）。"
-                         : "该文件夹内未发现受支持的图片或视频（支持 JPG / PNG / HEIC / RAW / GIF / MP4 / MOV，以及 MKV / WebM / AVI / FLV / WMV / TS / RMVB 等，内置 FFmpeg 自动转码兼容）。")
-                } else if viewModel.isFolderSyncMode && viewModel.destinationFolderURL == nil {
-                    Text("已扫描到 \(scan.totalCount) 项。请先在上方选择「目标文件夹」，系统会自动比对并标出哪些是新增文件。")
-                } else if scan.alreadyImportedCount > 0 || scan.relocateCount > 0 {
-                    if viewModel.isFolderSyncMode {
-                        if scan.relocateCount > 0 {
-                            Text("共 \(scan.totalCount) 项 · 其中 \(scan.relocateCount) 项在目标其他位置已存在游离原件（同盘瞬移归位、零重拷），新复制 \(scan.pendingCount) 项，跳过已有 \(scan.alreadyImportedCount) 项；未匹配的杂乱旧文件绝不删除。")
-                        } else {
-                            Text("共 \(scan.totalCount) 项 · 目标文件夹已存在 \(scan.alreadyImportedCount) 项（自动跳过），仅复制其余 \(scan.pendingCount) 项新增文件，不会覆盖原文件。")
-                        }
-                    } else if scan.matchedByDestinationCount > 0 {
-                        Text("共 \(scan.totalCount) 项 · 已自动识别 \(scan.alreadyImportedCount) 项在相册中（含 \(scan.matchedByDestinationCount) 项直接比对相册原有文件），仅导入新增 \(scan.pendingCount) 项。")
-                    } else {
-                        Text("共 \(scan.totalCount) 项 · 其中 \(scan.alreadyImportedCount) 项已在相册中（增量跳过）。导入不会修改或删除来源文件夹内容。")
-                    }
-                } else {
-                    Text("已按文件名自然排序，操作仅读取来源文件，绝不修改或删除 U 盘与原文件夹内容。")
-                }
-            } else {
-                Text("选择 U 盘或本地目录后，自动扫描并识别目标里已有的旧文件，只导入/复制新增加的部分。")
+            if viewModel.scanResult?.totalCount == 0 {
+                Text("没有符合条件的文件，请检查文件类型和子文件夹设置。")
             }
         }
     }
@@ -413,13 +323,13 @@ struct FolderImportView: View {
                     }
                 }
 
-                Picker("同名不同大小处理", selection: $viewModel.options.folderConflictPolicy) {
+                Picker("同名但大小不同", selection: $viewModel.options.folderConflictPolicy) {
                     ForEach(FolderConflictPolicy.allCases) { policy in
                         Text(policy.displayName).tag(policy)
                     }
                 }
             } else {
-                Picker("相簿归类", selection: $viewModel.options.albumMode) {
+                Picker("存入相簿", selection: $viewModel.options.albumMode) {
                     ForEach(ImportAlbumMode.allCases) { mode in
                         Text(mode.displayName).tag(mode)
                     }
@@ -462,7 +372,7 @@ struct FolderImportView: View {
                     Toggle("包含非媒体文件（字幕 / 文档等）", isOn: $viewModel.options.includeNonMediaFiles)
                 }
                 Toggle("不兼容视频自动转为兼容 MP4", isOn: $viewModel.options.transcodeIncompatibleVideosToMP4)
-                Toggle("增量跳过目标已存在文件（不覆盖）", isOn: $viewModel.options.incrementalSkip)
+                Toggle("跳过已有文件", isOn: $viewModel.options.incrementalSkip)
                 if viewModel.options.incrementalSkip {
                     Picker("目标其他位置已有相同文件", selection: $viewModel.options.folderDuplicatePolicy) {
                         ForEach(FolderDuplicateMatchPolicy.allCases) { policy in
@@ -471,25 +381,21 @@ struct FolderImportView: View {
                     }
                 }
             } else {
-                Toggle("自动配对实况照片（同名图 + 视频）", isOn: $viewModel.options.pairLivePhotos)
-                Toggle("增量去重（跳过已导入相册的文件）", isOn: $viewModel.options.incrementalSkip)
+                Toggle("将同名照片和视频合成实况照片", isOn: $viewModel.options.pairLivePhotos)
+                Toggle("跳过已导入的文件", isOn: $viewModel.options.incrementalSkip)
                 if viewModel.options.incrementalSkip {
-                    Toggle("自动识别相册中原有的旧文件", isOn: $viewModel.options.smartMatchExistingDestination)
+                    Toggle("也检查通过其他方式保存的照片和视频", isOn: $viewModel.options.smartMatchExistingDestination)
                 }
             }
 
-            Toggle("后台长时间运行（切后台不中断）", isOn: $viewModel.options.experimentalBackgroundKeepAlive)
+            Toggle("切换应用后继续处理", isOn: $viewModel.options.experimentalBackgroundKeepAlive)
         } header: {
-            Text(viewModel.isFolderSyncMode ? "复制设置" : "导入设置")
+            MediaSectionTitle(viewModel.isFolderSyncMode ? "复制方式" : "如何整理照片")
         } footer: {
             if viewModel.isFolderSyncMode {
-                Text(
-                    viewModel.options.transcodeIncompatibleVideosToMP4
-                        ? "已开启「不兼容视频自动转为兼容 MP4」：遇到手机播不了的视频（MKV / WebM / AVI / VP9 / AV1 等）会自动无损换壳或硬编转为 MP4 写入目标文件夹，源文件不受影响。\(viewModel.options.folderDuplicatePolicy.shortDescription)"
-                        : "默认原样复制视频不转码；如需让目标文件夹中的视频可直接用 iPhone 播放，可开启上方「不兼容视频自动转为兼容 MP4」。\(viewModel.options.folderDuplicatePolicy.shortDescription)"
-                )
+                if viewModel.options.incrementalSkip { Text(viewModel.options.folderDuplicatePolicy.shortDescription) }
             } else {
-                Text("导入苹果相册时，手机不兼容的视频会自动由内置 FFmpeg 优先无损换壳、必要时硬件转码为 MP4（不改动源文件），也可点上方「查看手机播不了的视频」手动挑选转换。开启「自动识别相册中原有的旧文件」后，以前通过其他方式导入的旧文件也能自动跳过。")
+                Text("不兼容的视频将转为 MP4。来源文件保留在原处。")
             }
         }
     }
@@ -529,7 +435,7 @@ struct FolderImportView: View {
                                             .padding(.vertical, 2)
                                             .background(Color.green.opacity(0.14), in: Capsule())
                                     } else if group.relocateCount > 0 {
-                                        Text("可归位 \(group.relocateCount)")
+                                        Text("可移动 \(group.relocateCount)")
                                             .font(.caption2.weight(.semibold).monospacedDigit())
                                             .foregroundStyle(.purple)
                                             .padding(.horizontal, 6)
@@ -603,8 +509,16 @@ struct FolderImportView: View {
                 }
             }
         } footer: {
-            Text("可自由勾选要处理的子文件夹，点击任意行右侧「预览」即可看缩略图、区分新增/已有文件并播放视频。")
+            Text("勾选要处理的文件夹。点「预览」查看内容。")
         }
+    }
+
+    private var primaryActionTitle: String {
+        guard viewModel.sourceFolderURL != nil else { return "选来源" }
+        guard viewModel.isFolderSyncMode else { return "导入到相册" }
+        guard viewModel.destinationFolderURL != nil else { return "选目标" }
+        guard viewModel.selectedRelocateCount > 0 else { return "开始复制" }
+        return viewModel.selectedPendingCount == 0 ? "移动已有文件" : "复制并移动"
     }
 
     private var bottomBar: some View {
@@ -626,22 +540,22 @@ struct FolderImportView: View {
                     } else if viewModel.isFolderSyncMode && viewModel.destinationFolderURL == nil {
                         Text("尚未选择目标文件夹")
                             .font(.subheadline.weight(.semibold))
-                        Text("请在顶部「导入目标」中选择目标目录")
+                        Text("在「保存到哪里」中选择文件夹")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else if viewModel.scanResult != nil {
                         if viewModel.options.incrementalSkip && (skippedCount > 0 || relocateCount > 0) {
                             Text(
                                 relocateCount > 0
-                                    ? "新增 \(pendingCount) · 归位 \(relocateCount) · 跳过 \(skippedCount)"
-                                    : "新增 \(pendingCount) 项 · 跳过已有 \(skippedCount) 项"
+                                    ? "新增 \(pendingCount) · 移动 \(relocateCount) · 跳过 \(skippedCount)"
+                                    : "新增 \(pendingCount) 项 · 跳过 \(skippedCount) 项"
                             )
                                 .font(.subheadline.weight(.semibold))
                                 .monospacedDigit()
                             Text(pendingCount > 0
-                                 ? "预计写入 \(formattedBytes(viewModel.selectedPendingBytes))"
+                                 ? "需要空间 \(formattedBytes(viewModel.selectedPendingBytes))"
                                  : (relocateCount > 0
-                                    ? "纯同盘原地归位（0 字节额外写入）"
+                                    ? "只移动已有文件"
                                     : "所选文件均已存在于目标中"))
                                 .font(.caption)
                                 .foregroundStyle((pendingCount > 0 || relocateCount > 0) ? Color.secondary : Color.green)
@@ -668,19 +582,21 @@ struct FolderImportView: View {
 
                 Button {
                     AppHaptics.mediumAction()
-                    viewModel.startImport()
+                    if viewModel.sourceFolderURL == nil { activePicker = .source }
+                    else if viewModel.isFolderSyncMode && viewModel.destinationFolderURL == nil { activePicker = .destination }
+                    else { viewModel.startImport() }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: viewModel.isFolderSyncMode ? (viewModel.selectedRelocateCount > 0 ? "arrow.triangle.2.circlepath" : "doc.on.doc") : "square.and.arrow.down")
                             .font(.subheadline.weight(.semibold))
-                        Text(viewModel.isFolderSyncMode ? (viewModel.selectedRelocateCount > 0 && viewModel.selectedPendingCount == 0 ? "原地归位" : (viewModel.selectedRelocateCount > 0 ? "同步整理" : "增量复制")) : "导入到相册")
+                        Text(primaryActionTitle)
                             .font(.headline)
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
                 }
                 .buttonStyle(SubtleProminentCapsuleStyle())
-                .disabled(!viewModel.canStartImport)
+                .disabled(!viewModel.canStartImport && viewModel.sourceFolderURL != nil && (!viewModel.isFolderSyncMode || viewModel.destinationFolderURL != nil))
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -692,7 +608,7 @@ struct FolderImportView: View {
         var parts: [String] = []
         if group.alreadyImportedCount > 0 || group.relocateCount > 0 {
             if group.pendingCount > 0 { parts.append("新增 \(group.pendingCount)") }
-            if group.relocateCount > 0 { parts.append("归位 \(group.relocateCount)") }
+            if group.relocateCount > 0 { parts.append("移动 \(group.relocateCount)") }
             if group.alreadyImportedCount > 0 { parts.append("已有 \(group.alreadyImportedCount)") }
         }
         if group.photoCount > 0 { parts.append("\(group.photoCount) 图") }
@@ -701,10 +617,6 @@ struct FolderImportView: View {
         if group.otherFileCount > 0 { parts.append("\(group.otherFileCount) 其他") }
         parts.append(formattedBytes((group.alreadyImportedCount > 0 || group.relocateCount > 0) ? group.pendingBytes : group.totalBytes))
         return parts.joined(separator: " · ")
-    }
-
-    private func statPill(icon: String, text: String, color: Color) -> some View {
-        AppStatPill(icon: icon, text: text, tint: color)
     }
 
     private func formattedBytes(_ bytes: Int64) -> String {

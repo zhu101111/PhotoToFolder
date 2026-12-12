@@ -29,8 +29,8 @@ struct DirectDownloadView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 List {
-                    embeddedBrowserSection
                     linkInputSection
+                    embeddedBrowserSection
                     saveTargetSection
 
                     if !viewModel.tasks.isEmpty {
@@ -68,7 +68,8 @@ struct DirectDownloadView: View {
             } message: { prompt in
                 Text(prompt.alertMessage)
             }
-            .navigationTitle("链接快下")
+            .navigationTitle("链接下载")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if focusedField != nil {
                     ToolbarItem(placement: .navigationBarLeading) {
@@ -179,38 +180,22 @@ struct DirectDownloadView: View {
                         dismissKeyboard()
                         viewModel.openEmbeddedBrowser(for: platform)
                     } label: {
-                        VStack(spacing: 7) {
-                            AppPlatformBadge(platform: platform, size: 36)
-                            VStack(spacing: 1) {
-                                Text(platform.shortName)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                Text(platformSubtitle(platform))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
+                        VStack(spacing: 6) {
+                            AppPlatformBadge(platform: platform, size: 32)
+                            Text(platform.shortName).font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .padding(.horizontal, 4)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color(.tertiarySystemGroupedBackground))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(Color(.separator).opacity(0.25), lineWidth: 0.5)
-                        )
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(SubtlePressButtonStyle())
                 }
             }
-            .padding(.vertical, 4)
         } header: {
-            Text("内置浏览器嗅探（持久化登录）")
+            MediaSectionTitle("从网页提取")
         } footer: {
-            Text("登录一次即可长期保持登录态：X（含 18+/受限贴）为主，抖音其次，小红书支持图文/视频/实况照片自动合成原生 Live Photo。")
+            Text("链接需要登录？点上方平台，登录后打开帖子再提取。")
         }
     }
 
@@ -218,7 +203,7 @@ struct DirectDownloadView: View {
         Section {
             ZStack(alignment: .topLeading) {
                 if viewModel.inputText.isEmpty {
-                    Text("在此粘贴 X、抖音、小红书分享链接或媒体直链（支持多条链接自动识别）")
+                    Text("粘贴帖子链接、图片或视频网址")
                         .font(.subheadline)
                         .foregroundStyle(Color(.placeholderText))
                         .padding(.top, 10)
@@ -227,7 +212,8 @@ struct DirectDownloadView: View {
                 }
 
                 TextEditor(text: $viewModel.inputText)
-                    .font(.subheadline.monospaced())
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
                     .frame(minHeight: 88, maxHeight: 144)
                     .padding(4)
                     .focused($focusedField, equals: .linkInput)
@@ -375,7 +361,7 @@ struct DirectDownloadView: View {
             }
         } header: {
             HStack(spacing: 8) {
-                Text("直链 / 社交平台链接")
+                MediaSectionTitle("粘贴链接")
                 Spacer()
                 if !viewModel.parsedURLs.isEmpty {
                     Text(recognizedSummaryText)
@@ -389,7 +375,7 @@ struct DirectDownloadView: View {
                 }
             }
         } footer: {
-            Text("公开 X 推文、抖音与小红书分享链接均支持先预览再下载（无水印视频/原图/实况）；受限贴或触发风控时可用内置浏览器打开提取。")
+            Text("可一次粘贴多条链接。预览后勾选要下载的照片和视频。")
         }
     }
 
@@ -456,16 +442,16 @@ struct DirectDownloadView: View {
                     .font(.subheadline)
             }
 
-            Picker("同时下载数", selection: $viewModel.options.maxConcurrentDownloads) {
-                Text("1 个（顺序排队）").tag(1)
-                Text("2 个（推荐）").tag(2)
-                Text("3 个（极速）").tag(3)
-            }
+            DisclosureGroup("更多下载设置", isExpanded: $showAdvancedHeaders) {
+                Picker("同时下载数", selection: $viewModel.options.maxConcurrentDownloads) {
+                    Text("1 个（顺序排队）").tag(1)
+                    Text("2 个（推荐）").tag(2)
+                    Text("3 个").tag(3)
+                }
 
-            Toggle("后台长时间运行（切后台不中断）", isOn: $viewModel.options.experimentalBackgroundKeepAlive)
-                .font(.subheadline)
+                Toggle("尝试在后台继续下载", isOn: $viewModel.options.experimentalBackgroundKeepAlive)
+                    .font(.subheadline)
 
-            DisclosureGroup("高级选项（自定义防盗链 / Cookie）", isExpanded: $showAdvancedHeaders) {
                 HStack {
                     Text("Referer")
                         .font(.subheadline)
@@ -497,7 +483,7 @@ struct DirectDownloadView: View {
                 }
             }
         } header: {
-            Text("保存设置")
+            MediaSectionTitle("保存到哪里")
         } footer: {
             Text("\(viewModel.options.saveTarget.shortDescription)；非实况静态图将自动保存为无损 PNG。")
         }
@@ -924,10 +910,10 @@ struct DirectDownloadView: View {
                         }
                     } else {
                         let count = viewModel.parsedURLs.count
-                        Text(count > 0 ? "准备处理 \(recognizedSummaryText)" : "粘贴链接或打开内置浏览器")
+                        Text(count > 0 ? "准备处理 \(recognizedSummaryText)" : "请先粘贴链接")
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
-                        Text("\(viewModel.options.saveTarget.displayName) · 最多 \(viewModel.options.clampedMaxConcurrentDownloads) 并发")
+                        Text("\(viewModel.options.saveTarget.displayName)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -964,7 +950,7 @@ struct DirectDownloadView: View {
                                 HStack(spacing: 5) {
                                     Image(systemName: viewModel.isBrowserOnlyInput ? "safari.fill" : "plus.circle.fill")
                                         .font(.subheadline.weight(.semibold))
-                                    Text(viewModel.isBrowserOnlyInput ? "浏览器打开" : "提取预览")
+                                    Text(viewModel.isBrowserOnlyInput ? "打开网页" : "预览内容")
                                         .font(.headline)
                                 }
                                 .padding(.horizontal, 16)
@@ -983,7 +969,7 @@ struct DirectDownloadView: View {
                         HStack(spacing: 6) {
                             Image(systemName: viewModel.isBrowserOnlyInput ? "safari.fill" : "arrow.down.circle.fill")
                                 .font(.subheadline.weight(.semibold))
-                            Text(viewModel.isBrowserOnlyInput ? "浏览器打开" : "提取预览")
+                            Text(viewModel.isBrowserOnlyInput ? "打开网页" : "预览内容")
                                 .font(.headline)
                         }
                         .padding(.horizontal, 18)
@@ -1029,14 +1015,6 @@ struct DirectDownloadView: View {
             parts.append("\(directCount) 条直链")
         }
         return parts.joined(separator: " + ")
-    }
-
-    private func platformSubtitle(_ platform: SupportedWebPlatform) -> String {
-        switch platform {
-        case .x: return "含受限贴"
-        case .douyin: return "无水印视频"
-        case .xiaohongshu: return "原图 · 实况"
-        }
     }
 
     private func taskTitle(for item: DownloadTaskItem) -> String {

@@ -18,9 +18,9 @@ enum ImportDestinationMode: String, Codable, CaseIterable, Identifiable {
     var shortDescription: String {
         switch self {
         case .photoLibrary:
-            return "无损导入到苹果相册，自动跳过相册里已有的旧文件"
+            return "复制照片和视频到系统相册，保留来源文件。"
         case .destinationFolder:
-            return "增量复制到另一文件夹（U 盘 / 本机 / iCloud），自动跳过已有文件不覆盖"
+            return "复制到本机、iCloud 云盘或 U 盘，保留来源文件。"
         }
     }
 }
@@ -36,7 +36,7 @@ enum FolderSyncLayoutMode: String, Codable, CaseIterable, Identifiable {
         case .preserveSubfolders:
             return "保持原文件夹结构"
         case .flatToRoot:
-            return "全部平铺到目标目录"
+            return "放在同一文件夹"
         }
     }
 
@@ -60,7 +60,7 @@ enum FolderConflictPolicy: String, Codable, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .keepBothRename:
-            return "保留两者（自动编号重命名）"
+            return "自动改名，保留两份"
         case .skipSameName:
             return "跳过同名文件"
         case .overwriteExisting:
@@ -79,22 +79,22 @@ enum FolderDuplicateMatchPolicy: String, Codable, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .relocateInPlace:
-            return "原地移动归位（同步整理，秒级不重复）"
+            return "移动目标中的已有文件"
         case .skipDuplicate:
-            return "仅跳过不复制（保留原位置不动）"
+            return "跳过已有文件"
         case .copyToNewPath:
-            return "在新位置另存一份（保留目标原文件）"
+            return "在新位置再复制一份"
         }
     }
 
     var shortDescription: String {
         switch self {
         case .relocateInPlace:
-            return "若目标中存在游离的相同文件（含整理时改名），核验精确大小与头/中/尾内容哈希后直接同盘移入新子目录，不重拷、不留重复，且绝不删除未匹配文件。"
+            return "核对文件内容后，将目标文件夹里的匹配文件移到新位置。原位置不再保留。"
         case .skipDuplicate:
-            return "跨子目录按文件名与精确大小识别已有旧文件并跳过，不改动目标现有目录结构。"
+            return "目标文件夹里有同名、同大小的文件时跳过，保留原位置。"
         case .copyToNewPath:
-            return "仅当目标完全相同路径已有同大小文件时跳过，其他位置存在相同文件时仍照常复制到新目录。"
+            return "只跳过同一路径下同大小的文件。其他位置的副本会保留。"
         }
     }
 }
@@ -116,11 +116,11 @@ enum ImportAlbumMode: String, Codable, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .bySubfolder:
-            return "按文件夹名自动建相簿"
+            return "按文件夹分相簿"
         case .singleCustomAlbum:
-            return "全部导入到指定相簿"
+            return "放进同一相簿"
         case .recentsOnly:
-            return "仅导入到最近项目（不建相簿）"
+            return "仅存入图库"
         }
     }
 

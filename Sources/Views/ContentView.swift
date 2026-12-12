@@ -21,7 +21,8 @@ struct ContentView: View {
                     )
                 }
             }
-            .navigationTitle("相册导出")
+            .navigationTitle("导出到文件夹")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if viewModel.authStatus == .authorized || viewModel.authStatus == .limited {
                     ToolbarItem(placement: .navigationBarLeading) {
@@ -29,7 +30,7 @@ struct ContentView: View {
                             AppHaptics.lightTap()
                             showOptionsSheet = true
                         } label: {
-                            Image(systemName: "slider.horizontal.3")
+                            Text("导出设置")
                         }
                         .accessibilityLabel("导出选项")
                     }
@@ -263,12 +264,12 @@ struct ContentView: View {
                     )
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(viewModel.destinationDisplayName)
+                        Text(viewModel.destinationURL == nil ? "选择保存文件夹" : viewModel.destinationDisplayName)
                             .font(.body.weight(.medium))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         Text(viewModel.destinationURL == nil
-                             ? "支持「我的 iPhone」、iCloud Drive 或外接 U 盘"
+                             ? "本机、iCloud 云盘或 U 盘"
                              : viewModel.options.organizationMode.shortDescription)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -299,7 +300,7 @@ struct ContentView: View {
                 }
             }
         } header: {
-            Text("导出目标")
+            MediaSectionTitle("保存到哪里")
         } footer: {
             preflightFooterView
         }
@@ -308,75 +309,47 @@ struct ContentView: View {
     @ViewBuilder
     private var preflightFooterView: some View {
         if viewModel.destinationURL == nil {
-            Text("选定后将自动记住该目录，支持断电/中断后一键续传。")
+            EmptyView()
         } else if viewModel.isEstimatingPreflight {
-            Text("正在预估增量跳过与所需空间…")
+            Text("正在计算需要复制的文件大小…")
         } else if let estimate = viewModel.preflightEstimate {
             Text(preflightSummaryText(estimate))
         } else {
-            Text("请勾选下方相簿，或使用「自选照片或视频」快速导出。")
+            EmptyView()
         }
     }
 
+    @ViewBuilder
     private var quickToolsSection: some View {
-        Section("方式与筛选") {
-            Button {
-                AppHaptics.lightTap()
-                if viewModel.destinationURL == nil {
-                    showFolderPicker = true
-                } else {
-                    showRecentlySavedPicker = true
+        Section {
+            HStack(alignment: .top, spacing: 10) {
+                Button {
+                    AppHaptics.lightTap()
+                    if viewModel.destinationURL == nil { showFolderPicker = true }
+                    else { showRecentlySavedPicker = true }
+                } label: {
+                    MediaShortcut(symbol: "clock.arrow.circlepath", title: "最近保存",
+                                  detail: "按保存时间从新到旧选", tint: .teal)
                 }
-            } label: {
-                HStack(spacing: 12) {
-                    AppIconBadge(systemName: "clock.arrow.circlepath", tint: .green)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("最近保存（按下载/保存顺序）")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(.primary)
-                        Text("刚下载的旧日期图片或视频排在最前，支持一键快选")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color(.tertiaryLabel))
+                Button {
+                    AppHaptics.lightTap()
+                    if viewModel.destinationURL == nil { showFolderPicker = true }
+                    else { showAssetPicker = true }
+                } label: {
+                    MediaShortcut(symbol: "photo.on.rectangle", title: "从图库挑选",
+                                  detail: "选好照片或视频后导出", tint: .indigo)
                 }
-                .padding(.vertical, 3)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(SubtleRowButtonStyle())
+            .buttonStyle(SubtlePressButtonStyle())
+            .fixedSize(horizontal: false, vertical: true)
+            .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+        } header: {
+            MediaSectionTitle("挑选照片和视频")
+        }
 
-            Button {
-                AppHaptics.lightTap()
-                if viewModel.destinationURL == nil {
-                    showFolderPicker = true
-                } else {
-                    showAssetPicker = true
-                }
-            } label: {
-                HStack(spacing: 12) {
-                    AppIconBadge(systemName: "photo.on.rectangle.angled", tint: .indigo)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("从系统图库自选照片或视频")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(.primary)
-                        Text("调用系统选择器自由挑选后直接导出")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color(.tertiaryLabel))
-                }
-                .padding(.vertical, 3)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(SubtleRowButtonStyle())
-
-            Picker("目录结构", selection: $viewModel.options.organizationMode) {
+        Section {
+            DisclosureGroup("文件夹和照片类型") {
+            Picker("如何分文件夹", selection: $viewModel.options.organizationMode) {
                 ForEach(FolderOrganizationMode.allCases) { mode in
                     Text(mode.displayName).tag(mode)
                 }
@@ -394,6 +367,9 @@ struct ContentView: View {
                 .pickerStyle(.segmented)
             }
             .padding(.vertical, 4)
+            }
+        } header: {
+            MediaSectionTitle("按相簿批量导出")
         }
     }
 
@@ -402,7 +378,7 @@ struct ContentView: View {
             Divider()
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("已选 \(viewModel.selectedAlbumIds.count) 个相簿")
+                    Text(viewModel.selectedAlbumIds.isEmpty ? "勾选相簿可批量导出" : "已选 \(viewModel.selectedAlbumIds.count) 个相簿")
                         .font(.subheadline.weight(.semibold))
                     if let estimate = viewModel.preflightEstimate {
                         Text("待新增 \(estimate.pendingAssets) 项 · 跳过 \(estimate.alreadyExportedAssets) 项")
@@ -410,7 +386,7 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     } else {
-                        Text("共 \(viewModel.selectedAssetCount) 个项目")
+                        Text(viewModel.destinationURL == nil ? "请先选择保存位置" : "共 \(viewModel.selectedAssetCount) 项")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
@@ -421,19 +397,20 @@ struct ContentView: View {
 
                 Button {
                     AppHaptics.mediumAction()
-                    viewModel.startAlbumExport()
+                    if viewModel.destinationURL == nil { showFolderPicker = true }
+                    else { viewModel.startAlbumExport() }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "square.and.arrow.up")
                             .font(.subheadline.weight(.semibold))
-                        Text("开始导出")
+                        Text(viewModel.destinationURL == nil ? "选保存位置" : "导出相簿")
                             .font(.headline)
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
                 }
                 .buttonStyle(SubtleProminentCapsuleStyle())
-                .disabled(!viewModel.canStartExport)
+                .disabled(viewModel.destinationURL != nil && !viewModel.canStartExport)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -459,7 +436,7 @@ struct ContentView: View {
                 }
 
                 Section {
-                    Toggle("增量去重（跳过已导出文件）", isOn: $viewModel.options.incrementalSkip)
+                    Toggle("跳过已导出的文件", isOn: $viewModel.options.incrementalSkip)
                     Toggle("自动下载 iCloud 原件", isOn: $viewModel.options.allowNetworkAccess)
                     Picker("文件日期", selection: $viewModel.options.fileDateStrategy) {
                         ForEach(FileDateStrategy.allCases) { strategy in
@@ -520,7 +497,7 @@ struct ContentView: View {
             parts.append("所选内容已全部同步")
         }
         if estimate.alreadyExportedAssets > 0 {
-            parts.append("增量跳过 \(estimate.alreadyExportedAssets) 项")
+            parts.append("已跳过 \(estimate.alreadyExportedAssets) 项")
         }
         if let avail = estimate.availableDestinationBytes {
             parts.append("目标可用 \(formattedBytes(avail))")
