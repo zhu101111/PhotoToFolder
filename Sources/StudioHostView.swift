@@ -82,6 +82,7 @@ struct StudioHostView: View {
     @StateObject private var link = StudioLink(host: true)
     @State private var photos: [PhotosPickerItem] = []
     @State private var picking = false
+    @State private var login = false
     @State private var browser: WebBrowserLaunchRequest?
     @State private var query = ""
     @State private var site = "Pixiv"
@@ -110,6 +111,7 @@ struct StudioHostView: View {
                 Picker("搜索站点", selection: $site) {
                     ForEach(StudioSites.names, id: \.self) { Text($0) }
                 }
+                Button { login = true } label: { Label("站点登录配置 · Cookie", systemImage: "key") }
                 Button("打开网页选素材") {
                     if let url = StudioItem.web(query) ?? StudioSites.search(site, query) { open(url) }
                 }
@@ -138,6 +140,7 @@ struct StudioHostView: View {
         .navigationTitle("角色素材联动")
         .onAppear { current = true; link.start() }
         .onDisappear { current = false; link.stop(); link.clear(); downloads = [:] }
+        .sheet(isPresented: $login) { StudioLoginView(site: site) }
         .sheet(item: $browser) { req in
             WebBrowserExtractorView(initialURL: req.initialURL, initialPlatform: req.platform) { items, _ in
                 download(items.map(\.primaryURL))

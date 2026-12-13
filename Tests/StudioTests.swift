@@ -25,4 +25,14 @@ final class StudioTests: XCTestCase {
         XCTAssertNotNil(PixivStudio.original("https://i.pximg.net/img-original/a.png"))
         XCTAssertNil(PixivStudio.original("https://badpximg.net/a.png"))
     }
+    func testLoginScope() {
+        XCTAssertEqual(Set(StudioSites.names), Set(StudioLogin.sites.keys))
+        XCTAssertTrue(StudioLogin.matches(".pixiv.net", site: "Pixiv"))
+        XCTAssertFalse(StudioLogin.matches("fakepixiv.net", site: "Pixiv"))
+        XCTAssertFalse(StudioLogin.matches("pixiv.net.example.org", site: "Pixiv"))
+        let json = #"[{"name":"color","value":"blue","domain":"www.pinterest.com"}]"#
+        XCTAssertTrue(StudioLogin.parse(json, site: "Pixiv").isEmpty)
+        XCTAssertEqual(StudioLogin.parse(json, site: "Pinterest").first?.name, "color")
+        XCTAssertEqual(StudioLogin.parse("Cookie: color=blue; fruit=apple", site: "哔哩哔哩").count, 2)
+    }
 }

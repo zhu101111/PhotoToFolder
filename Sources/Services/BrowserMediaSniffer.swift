@@ -1099,22 +1099,13 @@ enum BrowserMediaSniffer {
         let store = WKWebsiteDataStore.default().httpCookieStore
         let allCookies = await store.allCookies()
         let host = (url.host ?? "").lowercased()
-        let extraSuffixes = platform?.cookieDomainSuffixes ?? []
-
+        guard url.scheme == "https", !host.isEmpty else { return nil }
         let matched = allCookies.filter { cookie in
             let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            guard !domain.isEmpty else { return false }
-            if !host.isEmpty && (host == domain || host.hasSuffix("." + domain)) {
-                return true
-            }
-            for suffix in extraSuffixes {
-                if domain == suffix || domain.hasSuffix("." + suffix) {
-                    return true
-                }
-            }
-            return false
+            guard !domain.isEmpty, host == domain || (cookie.domain.hasPrefix(".") && host.hasSuffix("." + domain)) else { return false }
+            let path = url.path.isEmpty ? "/" : url.path
+            return path == cookie.path || path.hasPrefix(cookie.path.hasSuffix("/") ? cookie.path : cookie.path + "/")
         }
-
         guard !matched.isEmpty else { return nil }
         return matched.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
     }

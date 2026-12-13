@@ -314,6 +314,7 @@ struct WebBrowserExtractorView: View {
     @StateObject private var controller = WebBrowserController()
     @State private var showCapturedPicker = false
     @State private var showCookieImportSheet = false
+    @State private var showSiteLogin = false
     @State private var hasLoadedInitial = false
 
     var body: some View {
@@ -373,6 +374,9 @@ struct WebBrowserExtractorView: View {
                             )
                         }
 
+                        Button { showSiteLogin = true } label: {
+                            Label("七站登录配置 · Cookie", systemImage: "lock.shield")
+                        }
                         Button {
                             showCookieImportSheet = true
                         } label: {
@@ -403,6 +407,11 @@ struct WebBrowserExtractorView: View {
         }
         .onDisappear {
             controller.detachScriptHandler()
+        }
+        .sheet(isPresented: $showSiteLogin) {
+            StudioLoginView(site: StudioSites.names.first {
+                StudioLogin.matches(controller.webView.url?.host ?? "", site: $0)
+            } ?? "Pixiv")
         }
         .sheet(isPresented: $showCookieImportSheet) {
             PlatformCookieImportSheet(initialPlatform: controller.activePlatform ?? .x) { rawInput, platform in
