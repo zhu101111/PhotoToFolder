@@ -2711,11 +2711,11 @@ final class PhotoToFolderTests: XCTestCase {
             "FFmpeg thumbnail extraction failed: \(VideoTranscoderService.lastThumbnailDiagnostics ?? "no diagnostics")"
         )
 
-        // Create a non-H.264 MPEG-4 AVI so Tier 1 lossless remux is bypassed and real transcoding runs.
-        let aviOK = await VideoTranscoderService.runCustomCommand(arguments: [
-            "-y", "-i", mp4URL.path, "-c:v", "mpeg4", "-q:v", "5", aviURL.path
-        ])
-        XCTAssertTrue(aviOK)
+        // Use a known MPEG-4 Part 2 input independent of the simulator's H.264 decoder.
+        // Generated locally with FFmpeg from a 160x120 blue frame with a red rectangle, 10 fps, 1 s.
+        let fixture = try XCTUnwrap(Bundle(for: PhotoToFolderTests.self).url(forResource: "LegacyMPEG4", withExtension: "avi"))
+        try FileManager.default.copyItem(at: fixture, to: aviURL)
+        XCTAssertEqual(try Data(contentsOf: aviURL).count, 7324)
 
         let probedAVI = await VideoTranscoderService.probeVideoInfoAsync(at: aviURL)
         XCTAssertEqual(probedAVI?.videoCodec, "mpeg4")
