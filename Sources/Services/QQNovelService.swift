@@ -192,7 +192,7 @@ enum QQNovelService {
     }
 
     static func parseCatalogHTML(_ html: String, bid: Int) -> [QQNovelChapterItem] {
-        let cleanPattern = "book-read/\(bid)/(\\d+)[\"'][^>]*>(.*?)</a>"
+        let cleanPattern = "book-read/\(bid)/(\\d+)([^>]*)>(.*?)</a>"
         guard let regex = try? NSRegularExpression(pattern: cleanPattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else {
             return []
         }
@@ -202,10 +202,11 @@ enum QQNovelService {
         var byCID: [Int: QQNovelChapterItem] = [:]
 
         for match in matches {
-            guard match.numberOfRanges >= 3 else { continue }
+            guard match.numberOfRanges >= 4 else { continue }
             let cidRaw = ns.substring(with: match.range(at: 1))
             guard let cid = Int(cidRaw), cid > 0 else { continue }
-            let innerHTML = ns.substring(with: match.range(at: 2))
+            let attrs = ns.substring(with: match.range(at: 2))
+            let innerHTML = ns.substring(with: match.range(at: 3))
             let stripped = stripHTMLTags(innerHTML)
                 .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -214,7 +215,9 @@ enum QQNovelService {
                   !stripped.contains("const url ="),
                   !stripped.contains("QQ阅读小说网"),
                   stripped.count <= 120 else { continue }
-            let isVIP = innerHTML.localizedCaseInsensitiveContains("vip") || stripped.contains("VIP")
+            let isVIP = attrs.localizedCaseInsensitiveContains("vip")
+                || innerHTML.localizedCaseInsensitiveContains("vip")
+                || stripped.contains("VIP")
             if let old = byCID[cid] {
                 if stripped.count < old.title.count && !stripped.hasPrefix("第") {
                     continue

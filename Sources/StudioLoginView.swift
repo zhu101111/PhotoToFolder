@@ -3,16 +3,19 @@ import WebKit
 
 enum StudioLogin {
     static let sites = ["Pixiv":"pixiv.net", "Pinterest":"pinterest.com", "哔哩哔哩":"bilibili.com",
-                        "抖音":"douyin.com", "小红书":"xiaohongshu.com", "X":"x.com", "Wikimedia":"commons.wikimedia.org",
-                        "QQ阅读":"qq.com"]
+                        "抖音":"douyin.com", "小红书":"xiaohongshu.com", "X":"x.com", "Wikimedia":"commons.wikimedia.org"]
     static let siteNames = StudioSites.names + ["QQ阅读"]
+    static func baseDomain(for site: String) -> String? {
+        if site == "QQ阅读" { return "qq.com" }
+        return sites[site]
+    }
     static func matches(_ domain: String, site: String) -> Bool {
         let normalized = domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        guard let base = sites[site] else { return false }
+        guard let base = baseDomain(for: site) else { return false }
         return normalized == base || normalized.hasSuffix("." + base)
     }
     static func parse(_ raw: String, site: String) -> [HTTPCookie] {
-        guard let base = sites[site], raw.utf8.count <= 131072 else { return [] }
+        guard let base = baseDomain(for: site), raw.utf8.count <= 131072 else { return [] }
         let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         var output: [HTTPCookie] = []
         func add(_ key: String, _ value: String, _ domain: String, _ path: String, _ expiry: Double?) {
@@ -57,7 +60,7 @@ struct StudioLoginView: View {
                     Picker("目标网站", selection: $site) {
                         ForEach(StudioLogin.siteNames, id: \.self) { Text($0) }
                     }.onChange(of: site) { _ in input = ""; status = "" }
-                    Text(StudioLogin.sites[site] ?? "").font(.caption).foregroundColor(.secondary)
+                    Text(StudioLogin.baseDomain(for: site) ?? "").font(.caption).foregroundColor(.secondary)
                 }
                 Section {
                     SecureField("粘贴自己的 Cookie 或 JSON 数组", text: $input)
@@ -73,7 +76,7 @@ struct StudioLoginView: View {
             .navigationTitle("站点登录配置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("完成") { input = ""; dismiss() }.disabled(busy) }
-            .confirmationDialog("确认将登录信息写入 \(StudioLogin.sites[site] ?? "")？", isPresented: $confirmWrite, titleVisibility: .visible) {
+            .confirmationDialog("确认将登录信息写入 \(StudioLogin.baseDomain(for: site) ?? "")？", isPresented: $confirmWrite, titleVisibility: .visible) {
                 Button("确认导入") { change(clear: false) }
             }
             .confirmationDialog("清除 \(site) 的 Cookie？可能需要重新登录。", isPresented: $confirmClear, titleVisibility: .visible) {
