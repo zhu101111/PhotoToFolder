@@ -192,8 +192,7 @@ enum QQNovelService {
     }
 
     static func parseCatalogHTML(_ html: String, bid: Int) -> [QQNovelChapterItem] {
-        let pattern = #"book-read/\#(bid)/(\d+)["'][^>]*>(.*?)</a>"#
-        let cleanPattern = pattern.replacingOccurrences(of: #"\#"#, with: "")
+        let cleanPattern = "book-read/\(bid)/(\\d+)[\"'][^>]*>(.*?)</a>"
         guard let regex = try? NSRegularExpression(pattern: cleanPattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else {
             return []
         }
