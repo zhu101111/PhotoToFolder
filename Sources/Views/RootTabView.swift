@@ -3,6 +3,8 @@ import SwiftUI
 
 struct RootTabView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @State private var studio = false
+    @ObservedObject private var outbox = StudioOutbox.shared
     @State private var tab = 0
     @State private var authStatus: PHAuthorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
     private let photoService = PhotoLibraryService()
@@ -50,7 +52,19 @@ struct RootTabView: View {
             }
         }
         .onChange(of: tab) { _ in AppHaptics.selection() }
+        .fullScreenCover(isPresented: $studio) {
+            NavigationStack {
+                StudioHostView(link: outbox)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { studio = false } } }
+            }
+        }
         .onOpenURL { url in
+            if url.scheme == "phototofolder", url.host == "studio" {
+                outbox.request = StudioBridge.target(url)
+                outbox.status = ""
+                studio = true
+                return
+            }
             guard url.scheme == "phototofolder", url.host == "transfer",
                   let index = Int(url.lastPathComponent), (0...2).contains(index) else { return }
             tab = index

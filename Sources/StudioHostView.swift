@@ -79,7 +79,9 @@ private final class StudioRedirect: NSObject, URLSessionDownloadDelegate {
 }
 
 struct StudioHostView: View {
-    @StateObject private var link = StudioLink(host: true)
+    @ObservedObject var link: StudioOutbox
+    init(link: StudioOutbox) { self.link = link }
+    init() { self.link = StudioOutbox.shared }
     @State private var photos: [PhotosPickerItem] = []
     @State private var picking = false
     @State private var login = false
@@ -89,21 +91,28 @@ struct StudioHostView: View {
     @State private var note = ""
     @State private var busy = false
     @State private var current = true
-    @State private var downloads: [UUID:URL] = [:]
+
 
     var body: some View {
         List {
             Section {
-                Label(link.status, systemImage: link.ready ? "checkmark.circle.fill" : "wifi")
-                if !link.ready { Text(link.pin).font(.largeTitle.monospacedDigit().bold()).tracking(6) }
-                Button(link.ready ? "断开并更新配对码" : "重新开始配对") { link.stop(); link.start() }
-            } footer: { Text("另一台设备打开私人邻域 → 联网制卡，同一 Wi-Fi 下输入配对码。仅共享下方素材，离开此页停止共享。") }
+                Label("私人邻域 · 本机联动", systemImage: "iphone")
+                Text("选择素材后点「带回制卡页」。首次请在私人邻域选择「我的 iPhone → 媒体魔盒 → 角色制卡」。").font(.caption)
+                if !link.status.isEmpty { Text(link.status).font(.caption) }
+            }
+            Button("返回私人邻域") {
+                if let url = URL(string: "privatedomain://studio") {
+                    UIApplication.shared.open(url, options: [:]) { ok in
+                        if !ok { link.status = "请在本机安装私人邻域" }
+                    }
+                }
+            }
             if let u = link.request {
                 Section("来自私人邻域") {
                     Text(u.absoluteString).font(.caption).lineLimit(4)
                     Button("在魔盒网页中打开") { link.request = nil; open(u) }
-                    Button("下载直链并共享") { link.request = nil; download([u]) }.disabled(busy)
-                    Button("忽略", role: .cancel) { link.request = nil; link.notify("魔盒已忽略请求") }
+                    Button("下载直链到素材列表") { link.request = nil; download([u]) }.disabled(busy)
+                    Button("忽略", role: .cancel) { link.request = nil }
                 }
             }
             Section("找图与视频") {
@@ -116,7 +125,7 @@ struct StudioHostView: View {
                     if let url = StudioItem.web(query) ?? StudioSites.search(site, query) { open(url) }
                 }
                 if let direct = StudioItem.web(query) {
-                    Button("直接下载并共享") { download([direct]) }.disabled(busy)
+                    Button("直接下载到素材列表") { download([direct]) }.disabled(busy)
                 }
                 PhotosPicker(selection: $photos, maxSelectionCount: 20, matching: .any(of: [.images,.videos]), preferredItemEncoding: .current) {
                     Label("选择照片或视频", systemImage: "photo.stack")
@@ -125,21 +134,23 @@ struct StudioHostView: View {
                 if busy { ProgressView() }
                 if !note.isEmpty { Text(note).font(.caption) }
             }
-            Section("已共享 \(link.items.count) / 40") {
+            Section("待选素材 \(link.items.count) / 40") {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 124))]) {
                     ForEach(link.items) { item in
                         VStack {
                             StudioTile(item: item)
-                            if let u = downloads[item.id] { ShareLink(item: u) { Label("另存", systemImage: "square.and.arrow.up") }.buttonStyle(.borderless) }
+                            Button("带回制卡页") { link.send(item) }.buttonStyle(.borderedProminent).disabled(link.saving)
+                            if let u = link.files[item.id] { ShareLink(item: u) { Label("另存", systemImage: "square.and.arrow.up") }.buttonStyle(.borderless) }
                         }
                     }
                 }
-                Button("停止共享并清空临时文件", role: .destructive) { link.clear(); downloads = [:] }.disabled(busy)
+                Button("清空待选列表（保留已带回文件）", role: .destructive) { link.clear() }.disabled(busy)
             }
         }
         .navigationTitle("角色素材联动")
-        .onAppear { current = true; link.start() }
-        .onDisappear { current = false; link.stop(); link.clear(); downloads = [:] }
+        .onAppear { current = true }
+        .onChange(of: link.request) { value in if value != nil { browser = nil; login = false } }
+        .onDisappear { current = false }
         .sheet(isPresented: $login) { StudioLoginView(site: site) }
         .sheet(item: $browser) { req in
             WebBrowserExtractorView(initialURL: req.initialURL, initialPlatform: req.platform) { items, _ in
@@ -193,7 +204,7 @@ struct StudioHostView: View {
         }
         item = StudioItem(name: item.name, ext: item.ext, bytes: size, thumb: thumb?.jpegData(compressionQuality: 0.7))
         guard current, link.items.count < 40, item.valid else { throw CocoaError(.fileWriteOutOfSpace) }
-        link.publish(item, url: file); downloads[item.id] = file; keep = true
+        link.files[item.id] = file; link.items.insert(item, at: 0); keep = true
     }
 
     private func download(_ urls: [URL]) {
@@ -227,8 +238,8 @@ struct StudioHostView: View {
                     count += 1
                 } catch { continue }
             }
-            note = "成功 \(count) / \(urls.count)。下载暂存在本页，点另存可永久保留。" + (count < urls.count ? " 请检查访问权限、格式和 96 MB 上限，网页请用浏览器选取。" : "")
-            if count == 0 { link.notify("下载失败，请在魔盒打开作品页选取素材") }
+            note = "成功 \(count) / \(urls.count)。下载暂存在本页，点带回或另存可永久保留。" + (count < urls.count ? " 请检查访问权限、格式和 96 MB 上限，网页请用浏览器选取。" : "")
+
         }
     }
 }

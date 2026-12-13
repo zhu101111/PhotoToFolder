@@ -2,10 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>与同一局域网中的私人邻域或媒体魔盒配对，传送所选角色素材。</string>
-	<key>NSBonjourServices</key>
-	<array><string>_pd-studio-v1._tcp</string><string>_pd-studio-v1._udp</string></array>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>CFBundleURLTypes</key>

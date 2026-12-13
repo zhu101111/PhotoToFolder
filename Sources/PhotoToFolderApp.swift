@@ -10,6 +10,7 @@ struct PhotoToFolderApp: App {
                 .onAppear {
                     if !hasRestored {
                         hasRestored = true
+                        _ = try? StudioOutbox.directory()
                         LiveTransfer.clearInterruptedActivities()
                     }
                     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
