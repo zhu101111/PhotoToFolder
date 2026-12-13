@@ -184,7 +184,9 @@ struct CapturedMediaPickerSheet: View {
                 Color(.tertiarySystemFill)
                     .aspectRatio(1, contentMode: .fit)
                     .overlay {
-                        if let thumb = item.thumbnailURL {
+                        if let thumb = item.thumbnailURL, PixivStudio.original(thumb.absoluteString) != nil {
+                            PixivThumbnail(url: thumb)
+                        } else if let thumb = item.thumbnailURL {
                             AsyncImage(url: thumb) { phase in
                                 switch phase {
                                 case .success(let image):
@@ -364,5 +366,27 @@ struct CapturedMediaPickerSheet: View {
 
     private func shortQualityLabel(_ fullLabel: String) -> String {
         fullLabel.components(separatedBy: " · ").first ?? fullLabel
+    }
+}
+
+private struct PixivThumbnail: View {
+    let url: URL
+    @State private var preview: UIImage?
+    @State private var failed = false
+    var body: some View {
+        Group {
+            if let preview { Image(uiImage: preview).resizable().scaledToFill() }
+            else if failed { Image(systemName: "photo") }
+            else { ProgressView() }
+        }.task(id: url) {
+            var request = URLRequest(url: url)
+            request.setValue("https://www.pixiv.net/", forHTTPHeaderField: "Referer")
+            do {
+                let (file,_) = try await URLSession.shared.download(for: request)
+                defer { try? FileManager.default.removeItem(at: file) }
+                preview = StudioItem.image(file, size: 320)
+                failed = preview == nil
+            } catch { failed = true }
+        }
     }
 }

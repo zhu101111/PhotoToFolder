@@ -919,6 +919,20 @@ enum BrowserMediaSniffer {
             var h = im.naturalHeight || im.height || 0;
             if (w < 240 && h < 240) continue;
             var iu = safeHttpUrl(im.currentSrc || im.src);
+            // Prefer the largest explicitly published srcset candidate, retaining signed URLs.
+            if (iu && (iu.indexOf(".pinimg.com/") >= 0 || iu.indexOf(".hdslb.com/") >= 0)) {
+              try {
+                var best = 0;
+                (im.srcset || "").split(",").forEach(function(part) {
+                  var bits = part.trim().split(/ +/);
+                  var rank = parseFloat(bits[1]);
+                  var full = new URL(bits[0], document.baseURI);
+                  if (rank > best && full.protocol === "https:" && (full.hostname.endsWith(".pinimg.com") || full.hostname.endsWith(".hdslb.com"))) {
+                    best = rank; iu = full.href;
+                  }
+                });
+              } catch(e) {}
+            }
             if (!iu || pairedDomImages.has(iu)) continue;
             if (iu.indexOf("profile_images") !== -1 || iu.indexOf("emoji") !== -1 || iu.indexOf("avatar") !== -1 || iu.indexOf("pcweb_cover") !== -1) continue;
             out.push({

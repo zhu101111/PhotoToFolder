@@ -251,7 +251,7 @@ struct StudioTile: View {
     }
 }
 enum StudioSites {
-    static let names = ["Pixiv", "抖音", "小红书", "哔哩哔哩", "X", "Wikimedia"]
+    static let names = ["Pixiv", "抖音", "小红书", "哔哩哔哩", "X", "Pinterest", "Wikimedia"]
     static func search(_ name: String, _ term: String) -> URL? {
         let clean = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, let q = clean.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
@@ -261,6 +261,7 @@ enum StudioSites {
         case "小红书": return URL(string: "https://www.xiaohongshu.com/search_result?keyword=\(q)")
         case "哔哩哔哩": return URL(string: "https://search.bilibili.com/all?keyword=\(q)")
         case "X": return URL(string: "https://x.com/search?q=\(q)&f=media")
+        case "Pinterest": return URL(string: "https://www.pinterest.com/search/pins/?q=\(q)")
         case "Wikimedia": return URL(string: "https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&search=\(q)")
         default: return nil
         }

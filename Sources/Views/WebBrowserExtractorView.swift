@@ -21,6 +21,22 @@ final class WebBrowserController: NSObject, ObservableObject {
     @Published var statusBanner: String?
 
     let webView: WKWebView
+    private var pixivScan: Task<Void, Never>?
+    private var pixivWork: String?
+    private func trackPixiv(_ url: URL) {
+        let next = PixivStudio.artwork(url)
+        guard next != pixivWork else { return }
+        pixivWork = next
+        pixivScan?.cancel()
+        guard let id = next else { return }
+        pixivScan = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 650_000_000)
+            guard !Task.isCancelled, let self, PixivStudio.artwork(self.webView.url) == id else { return }
+            if self.webView.isLoading { self.pixivWork = nil; return }
+            await self.loadPixivOriginals()
+        }
+    }
+
     private var observations: [NSKeyValueObservation] = []
 
     private static let desktopUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
@@ -203,6 +219,7 @@ final class WebBrowserController: NSObject, ObservableObject {
                 Task { @MainActor in
                     if let url = wv.url {
                         self?.urlInput = url.absoluteString
+                        self?.trackPixiv(url)
                         if let detected = DirectLinkParser.detectPlatform(for: url) {
                             self?.activePlatform = detected
                         }
@@ -237,6 +254,10 @@ extension WebBrowserController: WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let url = webView.url, !BrowserMediaSniffer.isSensitiveAuthURL(url) else { return }
+        if PixivStudio.artwork(url) != nil {
+            trackPixiv(url)
+            return
+        }
         let platform = DirectLinkParser.detectPlatform(for: url) ?? activePlatform
         guard platform == .xiaohongshu || platform == .douyin else { return }
         Task { @MainActor [weak self] in

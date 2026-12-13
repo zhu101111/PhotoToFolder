@@ -67,7 +67,12 @@ private struct StudioPicked: Transferable {
     }
 }
 
-private final class StudioRedirect: NSObject, URLSessionTaskDelegate {
+private final class StudioRedirect: NSObject, URLSessionDownloadDelegate {
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        if max(totalBytesExpectedToWrite, totalBytesWritten) > 96 * 1024 * 1024 { downloadTask.cancel() }
+    }
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(StudioItem.web(request.url?.absoluteString ?? "") == nil ? nil : request)
     }
@@ -193,7 +198,8 @@ struct StudioHostView: View {
         busy = true
         Task {
             defer { busy = false }
-            let client = URLSession(configuration: .ephemeral, delegate: StudioRedirect(), delegateQueue: nil)
+            let delegate = StudioRedirect()
+            let client = URLSession(configuration: .ephemeral)
             defer { client.invalidateAndCancel() }
             var count = 0
             for u in urls.prefix(40) {
@@ -203,7 +209,7 @@ struct StudioHostView: View {
                     note = "正在下载 \(u.host ?? "")"
                     var req = URLRequest(url: u, timeoutInterval: 45)
                     if PixivStudio.original(u.absoluteString) != nil { req.setValue("https://www.pixiv.net/", forHTTPHeaderField: "Referer") }
-                    let (tmp, response) = try await client.download(for: req)
+                    let (tmp, response) = try await client.download(for: req, delegate: delegate)
                     defer { try? FileManager.default.removeItem(at: tmp) }
                     guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { continue }
                     let ext: String
