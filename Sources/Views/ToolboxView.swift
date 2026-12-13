@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ToolboxItem: String, CaseIterable, Identifiable {
-    case player, cleanup, dates, converter, live
+    case player, novel, cleanup, dates, converter, live
 
     var id: String { rawValue }
 
@@ -16,6 +16,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
     var name: String {
         switch self {
         case .player: return "本地播放器"
+        case .novel: return "QQ 阅读下载"
         case .cleanup: return "重复清理"
         case .dates: return "修正相册时间"
         case .converter: return "视频转格式"
@@ -26,6 +27,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .player: return "上下滑动切换视频，自动续播"
+        case .novel: return "搜书名爬取 TXT 与 EPUB"
         case .cleanup: return "找出重复照片和视频"
         case .dates: return "从文件名还原日期"
         case .converter: return "将视频转为 MP4"
@@ -36,6 +38,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .player: return "play.rectangle.fill"
+        case .novel: return "book.fill"
         case .cleanup: return "square.on.square"
         case .dates: return "calendar.badge.clock"
         case .converter: return "film"
@@ -46,6 +49,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
     var tint: Color {
         switch self {
         case .player, .cleanup: return Color.accentColor
+        case .novel: return .teal
         case .dates: return .indigo
         case .converter: return .blue
         case .live: return Color(red: 0.83, green: 0.42, blue: 0.18)
@@ -55,6 +59,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
     @ViewBuilder var destination: some View {
         switch self {
         case .player: FolderVideoPlayerView()
+        case .novel: QQNovelDownloaderView()
         case .cleanup: DuplicatePhotosCleanerView()
         case .dates: AlbumDateRepairView()
         case .converter: VideoConverterView()

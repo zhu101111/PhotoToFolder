@@ -3,7 +3,9 @@ import WebKit
 
 enum StudioLogin {
     static let sites = ["Pixiv":"pixiv.net", "Pinterest":"pinterest.com", "哔哩哔哩":"bilibili.com",
-                        "抖音":"douyin.com", "小红书":"xiaohongshu.com", "X":"x.com", "Wikimedia":"commons.wikimedia.org"]
+                        "抖音":"douyin.com", "小红书":"xiaohongshu.com", "X":"x.com", "Wikimedia":"commons.wikimedia.org",
+                        "QQ阅读":"qq.com"]
+    static let siteNames = StudioSites.names + ["QQ阅读"]
     static func matches(_ domain: String, site: String) -> Bool {
         let normalized = domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         guard let base = sites[site] else { return false }
@@ -53,7 +55,7 @@ struct StudioLoginView: View {
             Form {
                 Section("站点") {
                     Picker("目标网站", selection: $site) {
-                        ForEach(StudioSites.names, id: \.self) { Text($0) }
+                        ForEach(StudioLogin.siteNames, id: \.self) { Text($0) }
                     }.onChange(of: site) { _ in input = ""; status = "" }
                     Text(StudioLogin.sites[site] ?? "").font(.caption).foregroundColor(.secondary)
                 }
