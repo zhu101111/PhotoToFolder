@@ -1,5 +1,10 @@
 <div align="center">
 
+## 3.17.0 (58)
+
+私人邻域的角色库打开联网制卡，媒体魔盒打开工具箱的角色素材联动。两台设备允许本地网络，保持页面在前台，输入魔盒六位码。可分享 40 个临时素材，单个不超过 96 MB。离开前请另存。Pixiv 打开作品详情提取原图，其他站点由内置浏览器选取可访问的媒体。DeepSeek 制卡需支持图片与联网工具的连接，可能产生 API 费用。
+
+
 <img src="docs/assets/icon-squircle.png" width="124" height="124" alt="媒体魔盒 App Icon" />
 
 # 媒体魔盒 · PhotoToFolder

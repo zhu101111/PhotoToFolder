@@ -80,6 +80,10 @@ struct ToolboxView: View {
                         ForEach(Array(items.dropFirst())) { item in tile(item, featured: false) }
                     }
                     VStack(spacing: 0) {
+                        NavigationLink { StudioHostView() } label: {
+                            utility("角色素材联动", symbol: "antenna.radiowaves.left.and.right")
+                        }
+                        Divider().padding(.leading, 52)
                         NavigationLink { ImportHistoryView() } label: {
                             utility("导入记录与撤销", symbol: "clock.arrow.circlepath")
                         }

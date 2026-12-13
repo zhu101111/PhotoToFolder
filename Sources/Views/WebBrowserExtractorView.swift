@@ -299,6 +299,11 @@ struct WebBrowserExtractorView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 platformAndAddressHeader
+                if controller.urlInput.contains("pixiv.net") || initialURL.host == "www.pixiv.net" {
+                    Button("提取当前 Pixiv 作品原图（含多页）") {
+                        Task { await controller.loadPixivOriginals() }
+                    }.buttonStyle(.bordered)
+                }
 
                 if controller.isLoading {
                     ProgressView(value: controller.estimatedProgress)

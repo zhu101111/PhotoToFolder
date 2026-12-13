@@ -904,6 +904,14 @@ enum BrowserMediaSniffer {
             }
           }
 
+          document.querySelectorAll('meta[property="og:image"],meta[name="twitter:image"],video[poster]').forEach(function(el) {
+            try {
+              var cover = safeHttpUrl(new URL(el.content || el.poster, document.baseURI).href);
+              if (!cover || pairedDomImages.has(cover)) return;
+              pairedDomImages.add(cover);
+              out.push({platform:"",kind:"image",id:"dom_img_"+cover,title:"网页封面",author:"",primaryURL:cover,thumbnailURL:cover,variants:[]});
+            } catch(e) {}
+          });
           var imgs = document.querySelectorAll("img");
           for (var j = 0; j < imgs.length; j++) {
             var im = imgs[j];
