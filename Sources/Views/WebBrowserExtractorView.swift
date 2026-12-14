@@ -314,6 +314,9 @@ struct WebBrowserExtractorView: View {
     @StateObject private var controller = WebBrowserController()
     @State private var showCapturedPicker = false
     @State private var showCookieImportSheet = false
+    @State private var searchTerm = ""
+    @State private var searchSite = "Pixiv"
+    @State private var showSearch = false
     @State private var showSiteLogin = false
     @State private var hasLoadedInitial = false
 
@@ -374,6 +377,7 @@ struct WebBrowserExtractorView: View {
                             )
                         }
 
+                        Button { showSearch = true } label: { Label("站内搜索", systemImage: "magnifyingglass") }
                         Button { showSiteLogin = true } label: {
                             Label("七站登录配置 · Cookie", systemImage: "lock.shield")
                         }
@@ -407,6 +411,23 @@ struct WebBrowserExtractorView: View {
         }
         .onDisappear {
             controller.detachScriptHandler()
+        }
+        .sheet(isPresented: $showSearch) {
+            NavigationStack {
+                Form {
+                    Picker("网站", selection: $searchSite) {
+                        ForEach(StudioSites.names, id: \.self) { Text($0) }
+                    }
+                    TextField("关键词", text: $searchTerm)
+                    Button("搜索") {
+                        guard let url = StudioSites.search(searchSite, searchTerm) else { return }
+                        showSearch = false
+                        controller.load(url: url)
+                    }.disabled(StudioSites.search(searchSite, searchTerm) == nil)
+                }
+                .navigationTitle("站内搜索")
+                .toolbar { Button("取消") { showSearch = false } }
+            }
         }
         .sheet(isPresented: $showSiteLogin) {
             StudioLoginView(site: StudioSites.names.first {

@@ -4,9 +4,8 @@ import WebKit
 enum StudioLogin {
     static let sites = ["Pixiv":"pixiv.net", "Pinterest":"pinterest.com", "哔哩哔哩":"bilibili.com",
                         "抖音":"douyin.com", "小红书":"xiaohongshu.com", "X":"x.com", "Wikimedia":"commons.wikimedia.org"]
-    static let siteNames = StudioSites.names + ["QQ阅读"]
+    static let siteNames = StudioSites.names
     static func baseDomain(for site: String) -> String? {
-        if site == "QQ阅读" { return "qq.com" }
         return sites[site]
     }
     static func matches(_ domain: String, site: String) -> Bool {
