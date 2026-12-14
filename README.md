@@ -1,5 +1,7 @@
 <div align="center">
 
+网页提取和链接预览中，识别到实况时可选「实况照片」或「普通视频」。默认保留实况（相册中合成实况，文件夹中保留成对资源）；选视频时只下载动态部分，其余图片和视频不变。
+
 内置浏览器支持 Pixiv 作品原图提取、七站独立登录配置和站内搜索。
 
 <img src="docs/assets/icon-squircle.png" width="124" height="124" alt="媒体魔盒 App Icon" />

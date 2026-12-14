@@ -1,5 +1,7 @@
 # 媒体魔盒（原「相册转文件夹」/ PhotoToFolder）
 
+网页提取和链接预览中，识别到实况时可选「实况照片」或「普通视频」。默认保留实况（相册中合成实况，文件夹中保留成对资源）；选视频时只下载动态部分，其余图片和视频不变。
+
 内置浏览器支持 Pixiv 作品原图提取、七站独立登录配置和站内搜索。
 
 v3.16.0 青绿色新图标和浅深色背景。工具箱支持拖动排序。导入、导出、文件夹复制和链接下载支持锁屏实时活动与灵动岛，iOS 16.1 起可用，安装时需保留并签名 MediaTransferWidget.appex。导入按项保存临时记录，继续或重试沿用原批次，撤销后复核残留。旧版本中已经缺失标识的照片不会自动删除。
@@ -32,7 +34,7 @@ v3.7.2 将工具箱按「视频」和「照片与实况」分组，统一入口�
 
 ## 源码与构建入口
 
-- 工程配置：`project.yml`（XcodeGen 配置，当前版本 `3.20.0` / Build `62`，桌面显示名「媒体魔盒」，集成 Swift Package `jaywcjlove/ffmpeg-kit` `v1.7.0`，含全新青绿相片盒 1024×1024 `AppIcon.png`）
+- 工程配置：`project.yml`（XcodeGen 配置，当前版本 `3.21.0` / Build `63`，桌面显示名「媒体魔盒」，集成 Swift Package `jaywcjlove/ffmpeg-kit` `v1.7.0`，含全新青绿相片盒 1024×1024 `AppIcon.png`）
 - 云编译工作流：`.github/workflows/build-ipa.yml`（GitHub Actions `macos-15` 跑 103 项单测、强制校验 `Info.plist` 显示名与内嵌框架 `@rpath` 依赖并产出 `PhotoToFolder-unsigned.ipa`）
 - 应用入口：`Sources/PhotoToFolderApp.swift`、`Sources/Info.plist`
 - 数据与索引：`Sources/Models/AlbumItem.swift`、`Sources/Models/ExportModels.swift`、`Sources/Models/SyncManifest.swift`（正向主索引 + `.bak` + 逐文件 `.jsonl` WAL）、`Sources/Models/ImportModels.swift`（导入目标双模式、目录布局、同名冲突策略与逐项增量状态）、`Sources/Models/ImportSyncManifest.swift`（反向导入沙盒去重索引 + 文件名/大小抗漂移查重）、`Sources/Models/DownloadModels.swift`（直链/实况下载队列与选项）、`Sources/Models/BrowserMediaModels.swift`（内置浏览器平台与嗅探媒体模型）、`Sources/Models/VideoPlayerModels.swift`（本地文件夹视频播放器条目、排序/布局与断点续播记录）

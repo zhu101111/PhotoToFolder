@@ -30,10 +30,15 @@ enum DownloadSaveTarget: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum LiveDownloadFormat: String, Codable, Sendable {
+    case livePhoto, video
+}
+
 struct DownloadOptions: Codable, Equatable {
     static let defaultMaxConcurrentDownloads = 2
     static let supportedConcurrencyRange = 1...3
 
+    var liveFormat: LiveDownloadFormat = .livePhoto
     var saveTarget: DownloadSaveTarget = .photosAlbum
     var targetAlbumName: String = "链接下载"
     var organizeByPlatformSubfolder: Bool = false
@@ -68,6 +73,7 @@ struct DownloadOptions: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case liveFormat
         case saveTarget
         case targetAlbumName
         case organizeByPlatformSubfolder
@@ -79,6 +85,7 @@ struct DownloadOptions: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.liveFormat = try c.decodeIfPresent(LiveDownloadFormat.self, forKey: .liveFormat) ?? .livePhoto
         self.saveTarget = try c.decodeIfPresent(DownloadSaveTarget.self, forKey: .saveTarget) ?? .photosAlbum
         self.targetAlbumName = try c.decodeIfPresent(String.self, forKey: .targetAlbumName) ?? "链接下载"
         self.organizeByPlatformSubfolder = try c.decodeIfPresent(Bool.self, forKey: .organizeByPlatformSubfolder) ?? false
@@ -136,6 +143,7 @@ struct DownloadTaskItem: Identifiable, Equatable {
     let url: URL
     let fallbackURL: URL?
     let pairedVideoURL: URL?
+    var requiresMotionVideo = false
     let sourcePageURL: URL?
     let platform: SupportedWebPlatform?
     let batchKey: String?
@@ -183,6 +191,23 @@ struct DownloadTaskItem: Identifiable, Equatable {
         self.destinationFolderSnapshot = destinationFolderSnapshot
         self.status = status
         self.createdAt = createdAt
+    }
+
+    /// Resolve before duplicate checks so retries and history describe the actual output.
+    func resolvingLiveFormat(_ format: LiveDownloadFormat) -> Self {
+        guard format == .video, let video = pairedVideoURL else { return self }
+        let ext = video.pathExtension.lowercased() == "mov" ? "mov" : "mp4"
+        let stem = ((preferredFileName ?? url.lastPathComponent) as NSString).deletingPathExtension
+        var result = Self(
+            id: id, url: video, sourcePageURL: sourcePageURL, platform: platform,
+            batchKey: batchKey, batchTitle: batchTitle,
+            preferredFileName: "\(stem.isEmpty ? "Live" : stem)_video.\(ext)",
+            preferredCreationDate: preferredCreationDate, overrideReferer: overrideReferer,
+            overrideCookie: overrideCookie, saveOptionsSnapshot: saveOptionsSnapshot,
+            destinationFolderSnapshot: destinationFolderSnapshot, status: status, createdAt: createdAt
+        )
+        result.requiresMotionVideo = true
+        return result
     }
 
     var isLivePhotoTask: Bool {

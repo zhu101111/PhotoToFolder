@@ -166,8 +166,9 @@ final class WebBrowserController: NSObject, ObservableObject {
         return .success("已导入 \(pairs.count) 项 Cookie")
     }
 
-    func collectCookieHeader(for item: CapturedMediaItem) async -> String? {
-        await BrowserMediaSniffer.cookieHeader(for: item.primaryURL, platform: item.platform ?? activePlatform)
+    func collectCookieHeader(for item: CapturedMediaItem, format: LiveDownloadFormat) async -> String? {
+        let url = format == .video ? item.pairedVideoURL ?? item.primaryURL : item.primaryURL
+        return await BrowserMediaSniffer.cookieHeader(for: url, platform: item.platform ?? activePlatform)
     }
 
     fileprivate func handleSnifferMessage(_ body: Any) {
@@ -308,6 +309,7 @@ private struct WebViewContainer: UIViewRepresentable {
 struct WebBrowserExtractorView: View {
     let initialURL: URL
     let initialPlatform: SupportedWebPlatform?
+    @Binding var liveFormat: LiveDownloadFormat
     let onSubmitMediaForDownload: ([CapturedMediaItem], [String: String]) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -442,12 +444,13 @@ struct WebBrowserExtractorView: View {
         .sheet(isPresented: $showCapturedPicker) {
             CapturedMediaPickerSheet(
                 items: controller.capturedItems,
+                liveFormat: $liveFormat,
                 onClear: { controller.clearCapturedItems() }
             ) { selectedItems in
                 Task { @MainActor in
                     var cookiesByItemId: [String: String] = [:]
                     for item in selectedItems {
-                        if let header = await controller.collectCookieHeader(for: item) {
+                        if let header = await controller.collectCookieHeader(for: item, format: liveFormat) {
                             cookiesByItemId[item.id] = header
                         }
                     }

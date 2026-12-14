@@ -8,6 +8,7 @@ enum DirectDownloadError: LocalizedError {
     case suspectedFakeOrPhishingLink(String)
     case missingDestinationFolder
     case folderAccessDenied
+    case invalidMotionVideo
     case emptyDownloadedFile
     case cancelled
 
@@ -25,6 +26,8 @@ enum DirectDownloadError: LocalizedError {
             return "请先选择一个用于保存下载文件的目标文件夹。"
         case .folderAccessDenied:
             return "无法写入所选保存文件夹，请重新选择目录。"
+        case .invalidMotionVideo:
+            return "没有获取到实况动态视频，请重新提取。"
         case .emptyDownloadedFile:
             return "下载到的文件为空（0 字节）。"
         case .cancelled:
@@ -202,6 +205,7 @@ final class DirectMediaDownloadService: @unchecked Sendable {
         url: URL,
         fallbackURL: URL? = nil,
         pairedVideoURL: URL? = nil,
+        requiresMotionVideo: Bool = false,
         sourcePageURL: URL? = nil,
         platform: SupportedWebPlatform? = nil,
         preferredFileName: String? = nil,
@@ -245,6 +249,7 @@ final class DirectMediaDownloadService: @unchecked Sendable {
             try? fileManager.removeItem(at: staged.stagedURL)
         }
 
+        if requiresMotionVideo && !staged.isVideo { throw DirectDownloadError.invalidMotionVideo }
         var stagedPairedVideo: StagedDownload?
         if let pairedVideoURL {
             if control.isCancelled {

@@ -578,7 +578,9 @@ final class DirectDownloadViewModel: ObservableObject {
 
     // MARK: - Two-Source + Active Queue Duplicate Pre-Flight Check
 
-    private func prepareAndEnqueueTasks(_ candidateTasks: [DownloadTaskItem], clearInputTo: String?) {
+    private func prepareAndEnqueueTasks(_ items: [DownloadTaskItem], clearInputTo: String?) {
+        let format = options.liveFormat
+        let candidateTasks = items.map { $0.resolvingLiveFormat(format) }
         guard !candidateTasks.isEmpty else { return }
         if isCheckingDuplicates {
             commitAndRunTasks(candidateTasks, clearInputTo: clearInputTo)
@@ -753,6 +755,7 @@ final class DirectDownloadViewModel: ObservableObject {
                     url: item.url,
                     fallbackURL: item.fallbackURL,
                     pairedVideoURL: item.pairedVideoURL,
+                    requiresMotionVideo: item.requiresMotionVideo,
                     sourcePageURL: item.sourcePageURL,
                     platform: item.platform,
                     preferredFileName: item.preferredFileName,

@@ -1,6 +1,22 @@
 import SwiftUI
 import UIKit
 
+struct LiveDownloadFormatPicker: View {
+    @Binding var format: LiveDownloadFormat
+
+    var body: some View {
+        HStack {
+            Text("实况保存为")
+            Picker("实况保存为", selection: $format) {
+                Text("实况照片").tag(LiveDownloadFormat.livePhoto)
+                Text("普通视频").tag(LiveDownloadFormat.video)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+        }
+    }
+}
+
 struct DirectDownloadView: View {
     private enum InputField: Hashable {
         case linkInput
@@ -119,14 +135,15 @@ struct DirectDownloadView: View {
             }
         }
         .sheet(isPresented: $viewModel.showXPreviewSheet) {
-            XPostPreviewSheet(posts: viewModel.resolvedXPosts, links: viewModel.previewLinks) { selectedMedia in
+            XPostPreviewSheet(posts: viewModel.resolvedXPosts, links: viewModel.previewLinks, liveFormat: $viewModel.options.liveFormat) { selectedMedia in
                 viewModel.downloadResolvedXMedia(selectedMedia)
             }
         }
         .sheet(item: $viewModel.browserLaunchRequest) { req in
             WebBrowserExtractorView(
                 initialURL: req.initialURL,
-                initialPlatform: req.platform
+                initialPlatform: req.platform,
+                liveFormat: $viewModel.options.liveFormat
             ) { capturedItems, cookiesByItemId in
                 viewModel.enqueueCapturedMedia(capturedItems, cookiesByItemId: cookiesByItemId)
             }
@@ -381,6 +398,7 @@ struct DirectDownloadView: View {
 
     private var saveTargetSection: some View {
         Section {
+            LiveDownloadFormatPicker(format: $viewModel.options.liveFormat)
             Picker("保存位置", selection: $viewModel.options.saveTarget) {
                 ForEach(DownloadSaveTarget.allCases) { target in
                     Text(target.displayName).tag(target)

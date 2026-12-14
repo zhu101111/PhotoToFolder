@@ -3,6 +3,7 @@ import SwiftUI
 struct CapturedMediaPickerSheet: View {
     let items: [CapturedMediaItem]
     let onClear: () -> Void
+    @Binding var liveFormat: LiveDownloadFormat
     let onDownloadSelected: ([CapturedMediaItem]) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -26,11 +27,13 @@ struct CapturedMediaPickerSheet: View {
 
     init(
         items: [CapturedMediaItem],
+        liveFormat: Binding<LiveDownloadFormat>,
         onClear: @escaping () -> Void,
         onDownloadSelected: @escaping ([CapturedMediaItem]) -> Void
     ) {
         self.items = items
         self.onClear = onClear
+        self._liveFormat = liveFormat
         self.onDownloadSelected = onDownloadSelected
 
         self._selectedIds = State(initialValue: [])
@@ -69,6 +72,11 @@ struct CapturedMediaPickerSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if items.contains(where: { $0.isLivePhoto }) {
+                    LiveDownloadFormatPicker(format: $liveFormat)
+                        .padding(.horizontal)
+                        .padding(.vertical, 6)
+                }
                 VStack(spacing: 8) {
                     Picker("媒体类型", selection: $kindFilter) {
                         ForEach(KindFilter.allCases) { f in

@@ -5,6 +5,7 @@ import UIKit
 struct XPostPreviewSheet: View {
     let posts: [XResolvedPost]
     let links: [XResolvedMediaItem]
+    @Binding var liveFormat: LiveDownloadFormat
     let onDownloadSelected: ([XResolvedMediaItem]) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -21,10 +22,12 @@ struct XPostPreviewSheet: View {
     init(
         posts: [XResolvedPost],
         links: [XResolvedMediaItem],
+        liveFormat: Binding<LiveDownloadFormat>,
         onDownloadSelected: @escaping ([XResolvedMediaItem]) -> Void
     ) {
         self.links = links
         self.posts = posts
+        self._liveFormat = liveFormat
         self.onDownloadSelected = onDownloadSelected
         let allItems = links + posts.flatMap(\.mediaItems)
         self._selectedIds = State(initialValue: [])
@@ -74,6 +77,11 @@ struct XPostPreviewSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if allMediaItems.contains(where: { $0.isLivePhoto }) {
+                    LiveDownloadFormatPicker(format: $liveFormat)
+                        .padding(.horizontal)
+                        .padding(.vertical, 6)
+                }
                 List {
                     if !links.isEmpty {
                         Section("媒体直链") {

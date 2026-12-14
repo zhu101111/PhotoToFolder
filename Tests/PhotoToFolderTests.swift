@@ -8,6 +8,34 @@ import XCTest
 @testable import PhotoToFolder
 
 final class PhotoToFolderTests: XCTestCase {
+    func testLiveFormatDefaultsAndPersistence() throws {
+        var options = try JSONDecoder().decode(DownloadOptions.self, from: Data("{}".utf8))
+        XCTAssertEqual(options.liveFormat, .livePhoto)
+        options.liveFormat = .video
+        let data = try JSONEncoder().encode(options)
+        XCTAssertEqual(try JSONDecoder().decode(DownloadOptions.self, from: data), options)
+    }
+
+    func testLiveDownloadRoutesOnlyMotionWithoutCoverFallback() throws {
+        let still = try XCTUnwrap(URL(string: "https://example.org/cover.jpg"))
+        let motion = try XCTUnwrap(URL(string: "https://example.org/track.MOV?token=test"))
+        let source = DownloadTaskItem(url: still, fallbackURL: still, pairedVideoURL: motion,
+                                      sourcePageURL: still, batchKey: "post", preferredFileName: "sample.jpg")
+        XCTAssertEqual(source.resolvingLiveFormat(.livePhoto), source)
+        let video = source.resolvingLiveFormat(.video)
+        XCTAssertTrue(video.requiresMotionVideo)
+        XCTAssertEqual(video.url, motion)
+        XCTAssertNil(video.fallbackURL)
+        XCTAssertNil(video.pairedVideoURL)
+        XCTAssertEqual(video.preferredFileName, "sample_video.mov")
+        XCTAssertEqual(video.batchKey, source.batchKey)
+        XCTAssertEqual(video.id, source.id)
+        for url in [still, motion] {
+            let ordinary = DownloadTaskItem(url: url)
+            XCTAssertEqual(ordinary.resolvingLiveFormat(.video), ordinary)
+        }
+    }
+
     private var tempRoot: URL!
 
     override func setUpWithError() throws {
