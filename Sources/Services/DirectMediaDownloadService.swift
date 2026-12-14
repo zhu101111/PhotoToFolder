@@ -139,7 +139,7 @@ final class DirectMediaDownloadService: @unchecked Sendable {
                 return true
             case .invalidHTTPStatus(let code):
                 return code == 429 || code == 500 || code == 502 || code == 503 || code == 504
-            case .htmlResponseInsteadOfMedia, .suspectedFakeOrPhishingLink, .missingDestinationFolder, .folderAccessDenied, .emptyDownloadedFile, .cancelled:
+            case .htmlResponseInsteadOfMedia, .suspectedFakeOrPhishingLink, .missingDestinationFolder, .folderAccessDenied, .emptyDownloadedFile, .invalidMotionVideo, .cancelled:
                 return false
             }
         }
