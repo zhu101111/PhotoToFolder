@@ -42,7 +42,9 @@ jobs:
           ")
           if [ -n "$SIM_ID" ]; then
             echo "Running tests on simulator: $SIM_ID"
+            mkdir -p build
             xcodebuild test \
+              -resultBundlePath build/Tests.xcresult \
               -project PhotoToFolder.xcodeproj \
               -scheme PhotoToFolder \
               -destination "platform=iOS Simulator,id=$SIM_ID" \
@@ -51,6 +53,29 @@ jobs:
             echo "::error::No available iPhone simulator found"
             exit 1
           fi
+
+      - name: Export dumpling simulator frames
+        continue-on-error: true
+        run: |
+          xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/attachments
+          mkdir -p build/Dumpling
+          python3 - <<'PY'
+          import json, pathlib, re, shutil
+          root = pathlib.Path("build/attachments")
+          for test in json.loads((root / "manifest.json").read_text()):
+              for entry in test.get("attachments", []):
+                  frame = re.search(r"DumplingFrame[0-9]{2}", entry.get("suggestedHumanReadableName", ""))
+                  if frame:
+                      shutil.copyfile(root / entry["exportedFileName"], pathlib.Path("build/Dumpling") / (frame[0] + ".png"))
+          PY
+
+      - name: Upload dumpling simulator frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dumpling-frames
+          path: build/Dumpling/*.png
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Build unsigned Release app for iOS
         run: |

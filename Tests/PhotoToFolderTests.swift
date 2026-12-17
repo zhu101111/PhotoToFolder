@@ -5,9 +5,64 @@ import CoreVideo
 import ImageIO
 import UniformTypeIdentifiers
 import XCTest
+import SwiftUI
 @testable import PhotoToFolder
 
 final class PhotoToFolderTests: XCTestCase {
+    func testDumplingChasesInBothDirectionsAndSettles() {
+        XCTAssertEqual(DumplingPose(.working, elapsed: 0.5).reach, 1, accuracy: 0.001)
+        XCTAssertEqual(DumplingPose(.working, elapsed: 1.5).reach, -1, accuracy: 0.001)
+        XCTAssertGreaterThan(DumplingPose(.success, elapsed: 0.2).lift, 0)
+        XCTAssertEqual(DumplingPose(.success, elapsed: 1.2).lift, 0)
+        XCTAssertNotEqual(DumplingPose(.paused, elapsed: 0.5).stretch, DumplingPose(.paused, elapsed: 1.5).stretch)
+    }
+
+    func testDumplingReducedMotion() {
+        for mood in [DumplingMood.working, .success, .failure, .partial, .paused] {
+            let pose = DumplingPose(mood, elapsed: 0.45, reduced: true)
+            XCTAssertEqual(pose.lift, 0)
+            XCTAssertEqual(pose.stretch, 0)
+            XCTAssertEqual(pose.reach, 0)
+            XCTAssertEqual(pose.tilt, 0)
+            XCTAssertFalse(pose.blink)
+        }
+    }
+
+    @MainActor
+    func testDumplingRenderedStates() throws {
+        let moods: [DumplingMood] = [.working, .success, .failure, .partial, .paused]
+        var samples = Set<Data>()
+        for index in 0..<24 {
+            let t = Double(index) / 12
+            let row = HStack(spacing: 0) {
+                ForEach(moods.indices, id: \.self) { n in
+                    VStack(spacing: 6) {
+                        DumplingFrame(mood: moods[n], size: 108, symbol: "photo.fill",
+                                      pose: DumplingPose(moods[n], elapsed: t))
+                        Text(moods[n].extractionLine)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .frame(width: 136, height: 42, alignment: .top)
+                    }
+                    .frame(width: 152, height: 178)
+                }
+            }
+            .background(Obsidian.panel)
+            let renderer = ImageRenderer(content: row)
+            renderer.scale = 1
+            let image = try XCTUnwrap(renderer.uiImage)
+            XCTAssertEqual(image.size.width, 760)
+            let png = try XCTUnwrap(image.pngData())
+            samples.insert(png)
+            let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+            attachment.name = String(format: "DumplingFrame%02d", index)
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        XCTAssertGreaterThan(samples.count, 12)
+    }
+
     @MainActor
     func testCancelExtractionKeepsInputAndAllowsRestart() {
         let model = DirectDownloadViewModel()

@@ -20,7 +20,44 @@ enum DumplingMood: Equatable {
     }
 }
 
-/// A tiny rice dumpling, drawn in a 100-point local coordinate system.
+/// Motion is derived from elapsed time, independent of the display refresh rate.
+struct DumplingPose {
+    var reach: CGFloat = 0
+    var lift: CGFloat = 0
+    var stretch: CGFloat = 0
+    var tilt: Double = 0
+    var blink = false
+    var phase: CGFloat = 0
+
+    init(_ mood: DumplingMood, elapsed: Double, reduced: Bool = false) {
+        guard !reduced else { return }
+        let t = max(0, elapsed)
+        let cycle = Double.pi * t
+        phase = CGFloat(t.truncatingRemainder(dividingBy: 2) / 2)
+        switch mood {
+        case .working:
+            let reachWave = sin(cycle)
+            reach = CGFloat(reachWave)
+            lift = CGFloat(3 * (1 - cos(cycle * 2)))
+            tilt = reachWave * 0.075
+            stretch = CGFloat(-0.045 * cos(cycle * 2))
+            blink = phase > 0.93 && phase < 0.98
+        case .success:
+            guard t < 1 else { return }
+            lift = CGFloat(abs(sin(cycle * 2)) * exp(-2.2 * t) * 23)
+            stretch = CGFloat(-0.08 * cos(cycle * 4) * exp(-2.5 * t))
+        case .failure:
+            tilt = -0.08 + sin(t * 15) * exp(-3 * t) * 0.22
+            stretch = -0.045
+        case .partial:
+            tilt = 0.09 * (1 - exp(-5 * t))
+        case .paused:
+            stretch = CGFloat(-0.09 + 0.035 * sin(cycle))
+            tilt = -0.06
+        }
+    }
+}
+
 struct Dumpling: View {
     let mood: DumplingMood
     var size: CGFloat = 64
@@ -31,39 +68,50 @@ struct Dumpling: View {
     @State private var resting = false
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0,
-                                 paused: resting || reduceMotion || scenePhase != .active || mood == .paused)) { tick in
-            let time = reduceMotion ? 2.0 : max(0, tick.date.timeIntervalSince(start))
-            Canvas { context, _ in
-                context.scaleBy(x: size / 100, y: size / 100)
-                draw(in: context, time: time)
-            }
+        TimelineView(.animation(minimumInterval: mood == .paused ? 1.0 / 12 : 1.0 / 30,
+                                 paused: resting || reduceMotion || scenePhase != .active)) { tick in
+            DumplingFrame(mood: mood, size: size, symbol: symbol,
+                          pose: DumplingPose(mood, elapsed: tick.date.timeIntervalSince(start), reduced: reduceMotion))
         }
-        .frame(width: size, height: size)
         .task(id: mood) {
             start = Date()
             resting = false
-            guard mood != .working && !reduceMotion else { return }
-            do { try await Task.sleep(nanoseconds: 1_100_000_000) } catch { return }
+            guard mood != .working else { return }
+            let delay: UInt64 = mood == .paused ? 4_000_000_000 : 1_150_000_000
+            do { try await Task.sleep(nanoseconds: delay) } catch { return }
             resting = true
         }
         .accessibilityHidden(true)
     }
+}
 
-    private func draw(in original: GraphicsContext, time: Double) {
+struct DumplingFrame: View {
+    let mood: DumplingMood
+    let size: CGFloat
+    let symbol: String
+    let pose: DumplingPose
+
+    var body: some View {
+        Canvas { context, _ in
+            context.scaleBy(x: size / 100, y: size / 100)
+            draw(in: context)
+        }
+        .frame(width: size, height: size)
+    }
+
+    private func draw(in original: GraphicsContext) {
         var ctx = original
         let ink = Color(red: 0.09, green: 0.14, blue: 0.22)
         let blue = Obsidian.ice
-        let wave = reduceMotion ? 0 : CGFloat(sin(time * 5.6))
-        let grab = mood == .working ? (1 + wave) / 2 : 0
-        let bounce = mood == .success && time < 0.8
-            ? CGFloat(abs(sin(time * 8)) * exp(-time * 3) * 25) : 0
-        let shrug = mood == .failure || mood == .partial
-        let tilt = shrug && time < 0.8 ? sin(time * 14) * 0.085 : 0
-        ctx.fill(Path(ellipseIn: CGRect(x: 21, y: 84, width: 58, height: 7)), with: .color(.black.opacity(0.26)))
-        ctx.translateBy(x: 50, y: 86 - bounce - grab * 4)
-        ctx.rotate(by: .radians(tilt))
-        ctx.scaleBy(x: 1 - 0.045 * grab, y: 1 + 0.06 * grab)
+        let shrug = mood == .failure
+        let worried = shrug || mood == .partial
+        let reach = pose.reach
+        let shadowInset = pose.lift * 0.5
+        ctx.fill(Path(ellipseIn: CGRect(x: 21 + shadowInset, y: 84, width: 58 - 2 * shadowInset, height: 7)),
+                 with: .color(.black.opacity(0.26)))
+        ctx.translateBy(x: 50 + reach * 3, y: 86 - pose.lift)
+        ctx.rotate(by: .radians(pose.tilt))
+        ctx.scaleBy(x: 1 - pose.stretch * 0.6, y: 1 + pose.stretch)
         ctx.translateBy(x: -50, y: -86)
 
         let body = Path { p in
@@ -77,49 +125,71 @@ struct Dumpling: View {
                                             startPoint: CGPoint(x: 42, y: 25), endPoint: CGPoint(x: 60, y: 93)))
         let stroke = StrokeStyle(lineWidth: 3.2, lineCap: .round, lineJoin: .round)
         for sign: CGFloat in [-1, 1] {
-            let x = 50 + sign * 14
+            let x = 50 + sign * 14 + reach * 4
             let eye = Path { p in
                 p.move(to: CGPoint(x: x - 4, y: 48))
                 p.addQuadCurve(to: CGPoint(x: x + 4, y: 48),
                                control: CGPoint(x: x, y: mood == .success ? 39 : 48))
             }
-            if mood == .success || mood == .paused || (!reduceMotion && time.truncatingRemainder(dividingBy: 3.2) > 3.04) {
+            if mood == .success || mood == .paused || pose.blink {
                 ctx.stroke(eye, with: .color(ink), style: stroke)
             } else {
                 ctx.fill(Path(ellipseIn: CGRect(x: x - 3, y: 42, width: 6, height: 9)), with: .color(ink))
             }
-            if shrug {
+            if worried {
                 let brow = Path { p in
                     p.move(to: CGPoint(x: x - sign * 4, y: 35))
                     p.addLine(to: CGPoint(x: x + sign * 4, y: 38))
                 }
                 ctx.stroke(brow, with: .color(ink), style: stroke)
             }
+            if mood == .working || worried {
+                if !pose.blink {
+                    ctx.fill(Path(ellipseIn: CGRect(x: x - 1.8, y: 43, width: 2.4, height: 2.4)), with: .color(.white))
+                }
+            }
             ctx.fill(Path(ellipseIn: CGRect(x: x + sign * 8 - 6, y: 53, width: 12, height: 6)),
-                     with: .color(.pink.opacity(0.35)))
+                     with: .color(.pink.opacity(mood == .success ? 0.58 : 0.34)))
         }
         let mouth = Path { p in
             p.move(to: CGPoint(x: 46, y: 54))
             p.addQuadCurve(to: CGPoint(x: 54, y: 54), control: CGPoint(x: 50, y: shrug ? 49 : 61))
         }
         ctx.stroke(mouth, with: .color(ink), style: stroke)
-        if mood == .working || mood == .success {
-            let icon = Image(systemName: symbol).renderingMode(.template)
-            var stamp = ctx.resolve(icon)
-            stamp.shading = .color(ink)
-            ctx.draw(stamp, in: CGRect(x: 37, y: 62 + grab * 5, width: 26, height: 20))
+        let cardX = 50 + reach * 19
+        let cardY = 72 - abs(reach) * 5
+        if mood == .working || mood == .success || mood == .partial {
+            var card = ctx
+            card.translateBy(x: cardX, y: cardY)
+            card.rotate(by: .radians(Double(reach) * 0.18))
+            let shape = Path(roundedRect: CGRect(x: -14, y: -10, width: 28, height: 21), cornerRadius: 4)
+            card.fill(shape, with: .color(ink))
+            var stamp = card.resolve(Image(systemName: symbol).renderingMode(.template))
+            stamp.shading = .color(blue)
+            card.draw(stamp, in: CGRect(x: -10, y: -7, width: 20, height: 15))
         }
         for sign: CGFloat in [-1, 1] {
-            let distance: CGFloat = shrug ? 41 : 15 + grab * 14
-            let y: CGFloat = shrug ? 50 - abs(wave) * 4 : 65 + grab * 5
-            let hand = Path(ellipseIn: CGRect(x: 42 + sign * distance, y: y, width: 16, height: 13))
+            let raised = shrug || (mood == .partial && sign > 0)
+            let x = raised ? 50 + sign * 39 : 50 + sign * 15 + reach * 14
+            let y: CGFloat = raised ? 54 : 74 - abs(reach) * 5
+            let hand = Path(ellipseIn: CGRect(x: x - 7, y: y - 6, width: 14, height: 12))
             ctx.fill(hand, with: .color(.white))
             ctx.stroke(hand, with: .color(blue), lineWidth: 1.5)
         }
         if mood == .success {
-            ctx.draw(Text("✦").font(.system(size: 22)).foregroundColor(.yellow), at: CGPoint(x: 84, y: 22))
+            for sign: CGFloat in [-1, 1] {
+                let point = CGPoint(x: 50 + sign * 35, y: sign > 0 ? 26 : 36)
+                ctx.draw(Text("✦").font(.system(size: sign > 0 ? 21 : 14)).foregroundColor(.yellow), at: point)
+            }
         } else if shrug {
-            ctx.draw(Text("?").font(.system(size: 21, weight: .bold)).foregroundColor(blue), at: CGPoint(x: 86, y: 19))
+            ctx.fill(Path(ellipseIn: CGRect(x: 66, y: 50 + min(7, pose.phase * 14), width: 4, height: 7)),
+                     with: .color(.blue.opacity(0.66)))
+        } else if mood == .partial {
+            ctx.draw(Text("?").font(.system(size: 21, weight: .bold)).foregroundColor(blue), at: CGPoint(x: 82, y: 20))
+        } else if mood == .paused {
+            ctx.draw(Text("z").font(.system(size: 13, weight: .bold)).foregroundColor(blue), at: CGPoint(x: 74, y: 23))
+            ctx.draw(Text("Z").font(.system(size: 17, weight: .bold)).foregroundColor(blue),
+                     at: CGPoint(x: 87, y: 17 - pose.phase * 5))
         }
     }
 }
