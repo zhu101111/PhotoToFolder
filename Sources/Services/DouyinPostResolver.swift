@@ -150,7 +150,7 @@ final class DouyinPostResolver {
                     pairedVideoURL: liveVideoURL,
                     fallbackURL: nil,
                     overrideReferer: "https://www.douyin.com/",
-                    thumbnailURL: imageURL,
+                    thumbnailURL: previewImage(in: imgObj) ?? imageURL,
                     isVideo: false,
                     width: nil,
                     height: nil,
@@ -183,7 +183,7 @@ final class DouyinPostResolver {
                         pairedVideoURL: liveVideoURL,
                         fallbackURL: nil,
                         overrideReferer: "https://www.douyin.com/",
-                        thumbnailURL: imageURL,
+                        thumbnailURL: previewImage(in: imgDict) ?? imageURL,
                         isVideo: false,
                         width: (imgDict["width"] as? NSNumber)?.intValue,
                         height: (imgDict["height"] as? NSNumber)?.intValue,
@@ -267,6 +267,14 @@ final class DouyinPostResolver {
     private static func isAudioOnlyURL(_ urlString: String) -> Bool {
         let lower = urlString.lowercased()
         return lower.contains(".mp3") || lower.contains(".m4a") || lower.contains(".aac") || lower.contains("ies-music")
+    }
+
+    static func previewImage(in image: [String: Any]) -> URL? {
+        for key in ["thumbnail", "thumb_image", "thumbImage", "display_image", "displayImage"] {
+            if let node = image[key] as? [String: Any],
+               let url = pickBestImageURL(from: node), url.scheme == "https" { return url }
+        }
+        return nil
     }
 
     private static func pickBestImageURL(from dict: [String: Any]) -> URL? {
@@ -399,6 +407,8 @@ final class DouyinPostResolver {
     /// Merges Live Photo motion videos discovered on desktop `/note/<id>` into a mobile Stage-1 image post
     /// while preserving authoritative author, caption, and publish timestamp from Stage 1.
     static func mergeLivePhotoEnrichment(base: XResolvedPost, enrichment: XResolvedPost) -> XResolvedPost {
+        guard base.platform == .douyin, enrichment.platform == .douyin,
+              base.tweetId == enrichment.tweetId else { return base }
         let enrichedLiveItems = enrichment.mediaItems.filter { $0.pairedVideoURL != nil }
         guard !enrichedLiveItems.isEmpty else { return base }
 
@@ -410,7 +420,7 @@ final class DouyinPostResolver {
         }
 
         var matchedAny = false
-        let mergedByMatch: [XResolvedMediaItem] = base.mediaItems.enumerated().map { idx, item in
+        let mergedByMatch: [XResolvedMediaItem] = base.mediaItems.map { item in
             if item.pairedVideoURL != nil {
                 return item
             }
@@ -418,12 +428,9 @@ final class DouyinPostResolver {
                 if let key = imageResourceKey(for: item.mediaURL), let found = liveVideoByKey[key] {
                     return found
                 }
-                if base.mediaItems.count == enrichment.mediaItems.count,
-                   let byIndex = enrichment.mediaItems[idx].pairedVideoURL {
-                    return byIndex
-                }
-                if base.mediaItems.count == 1, enrichedLiveItems.count == 1 {
-                    return enrichedLiveItems[0].pairedVideoURL
+                if let exact = enrichedLiveItems.first(where: { $0.id == item.id }),
+                   imageResourceKey(for: item.mediaURL) == nil {
+                    return exact.pairedVideoURL
                 }
                 return nil
             }()
@@ -446,30 +453,8 @@ final class DouyinPostResolver {
             )
         }
 
-        let finalMedia: [XResolvedMediaItem] = matchedAny ? mergedByMatch : enrichment.mediaItems.enumerated().map { idx, item in
-            let cleanAuthor = FilenameSanitizer.sanitizeFolderName(base.authorName, fallback: "douyin")
-            let shortAuthor = String(cleanAuthor.prefix(16))
-            let ext = item.isVideo ? "mp4" : "jpg"
-            let fileName = FilenameSanitizer.sanitizeFileName(
-                String(format: "dy_%@_%@_%02d.%@", shortAuthor, base.tweetId, idx + 1, ext),
-                fallbackStem: String(format: "dy_%@_%02d", base.tweetId, idx + 1),
-                fallbackExtension: ext
-            )
-            return XResolvedMediaItem(
-                id: item.id,
-                mediaURL: item.mediaURL,
-                pairedVideoURL: item.pairedVideoURL,
-                fallbackURL: item.fallbackURL,
-                overrideReferer: "https://www.douyin.com/",
-                thumbnailURL: item.thumbnailURL,
-                isVideo: item.isVideo,
-                width: item.width,
-                height: item.height,
-                durationSeconds: item.durationSeconds,
-                suggestedFileName: fileName,
-                qualityOptions: item.qualityOptions
-            )
-        }
+        guard matchedAny else { return base }
+        let finalMedia = mergedByMatch
 
         return XResolvedPost(
             tweetId: base.tweetId,
@@ -705,32 +690,36 @@ final class DouyinPostResolver {
         }
     }
 
+    struct Preview {
+        let post: XResolvedPost
+        // Only the detail response still needs the mobile pass.
+        var mobilePage: URL? = nil
+        var checkedDesktop = false
+
+        var needsMotionCheck: Bool {
+            !checkedDesktop && !post.mediaItems.isEmpty &&
+                post.mediaItems.allSatisfy { !$0.isVideo && $0.pairedVideoURL == nil }
+        }
+    }
+
     func resolve(url: URL, timeoutSeconds: Double = 14.0) async throws -> XResolvedPost {
+        let preview = try await resolvePreview(url: url, timeoutSeconds: timeoutSeconds)
+        return try await enrich(preview)
+    }
+
+    func resolvePreview(url: URL, timeoutSeconds: Double = 14.0) async throws -> Preview {
+        try Task.checkCancellation()
         guard Self.isDouyinPostURL(url) else {
             throw DouyinPostResolveError.notADouyinPostURL
         }
 
         let redirectedURL = await resolveShortLinkRedirect(for: url)
+        try Task.checkCancellation()
         let loadURL = redirectedURL ?? Self.mobileShareURL(for: url)
         let initialAwemeId = Self.extractAwemeId(from: url)
             ?? redirectedURL.flatMap { Self.extractAwemeId(from: $0) }
             ?? Self.extractAwemeId(from: loadURL)
 
-        // Layer 1 (~0.3s): Fast signed web detail API using logged-in Douyin cookies from embedded browser.
-        // Returns full Live Photo `images[].video` / `image_info.live_photo` / `image_post_info.images` directly!
-        var authenticatedBasePost: XResolvedPost?
-        if let awemeId = initialAwemeId,
-           let detailPost = await fetchAuthenticatedWebDetail(awemeId: awemeId, originalURL: url) {
-            let hasVideoOrLive = detailPost.mediaItems.contains { $0.isVideo || $0.pairedVideoURL != nil }
-            if hasVideoOrLive {
-                return detailPost
-            }
-            authenticatedBasePost = detailPost
-        }
-
-        // Layer 2: Mobile iesdouyin.com WebKit session.
-        // For /note/ or /slides/ posts, prefer /share/slides/<id>/ so Douyin's own slides.js calls
-        // /web/api/v2/aweme/slidesinfo/ signed natively by secsdk.
         let lowerLoadPath = loadURL.path.lowercased()
         let isNoteOrSlides = lowerLoadPath.contains("/note/") || lowerLoadPath.contains("/slides/")
         let stage2LoadURL: URL = {
@@ -741,91 +730,58 @@ final class DouyinPostResolver {
             return loadURL
         }()
 
-        let hasAuthBase = (authenticatedBasePost != nil)
-        let stage1Session = await MainActor.run {
-            DouyinWebResolveSession(
-                originalURL: url,
-                loadURL: stage2LoadURL,
-                initialAwemeId: initialAwemeId,
-                timeoutSeconds: hasAuthBase ? 9.0 : timeoutSeconds,
-                desktopMode: false,
-                requireLivePhoto: hasAuthBase
-            )
+        if let id = initialAwemeId,
+           let detail = await fetchAuthenticatedWebDetail(awemeId: id, originalURL: url),
+           !detail.mediaItems.isEmpty {
+            try Task.checkCancellation()
+            return Preview(post: detail, mobilePage: stage2LoadURL)
         }
-
+        try Task.checkCancellation()
+        let mobile = await DouyinWebResolveSession(originalURL: url, loadURL: stage2LoadURL,
+            initialAwemeId: initialAwemeId, timeoutSeconds: timeoutSeconds, desktopMode: false, requireLivePhoto: false)
         do {
-            let mobilePost = try await stage1Session.run()
-            let basePost: XResolvedPost
-            if let authBase = authenticatedBasePost {
-                basePost = Self.mergeLivePhotoEnrichment(base: authBase, enrichment: mobilePost)
-            } else {
-                basePost = mobilePost
-            }
-
-            // Layer 3: When mobile still returned static images only, run desktop /note/<id> with
-            // live bdms-signed in-page detail fetch + __pace_f + .dySwiperSlide Live Photo pairing.
-            let isImageOnly = !basePost.mediaItems.isEmpty
-                && basePost.mediaItems.allSatisfy { !$0.isVideo && $0.pairedVideoURL == nil }
-            if isImageOnly, let noteURL = Self.desktopNoteURL(for: basePost.tweetId) {
-                let desktopSession = await MainActor.run {
-                    DouyinWebResolveSession(
-                        originalURL: url,
-                        loadURL: noteURL,
-                        initialAwemeId: basePost.tweetId,
-                        timeoutSeconds: 14.0,
-                        desktopMode: true,
-                        requireLivePhoto: true
-                    )
-                }
-                if let enriched = try? await desktopSession.run() {
-                    return Self.mergeLivePhotoEnrichment(base: basePost, enrichment: enriched)
+            return Preview(post: try await mobile.run())
+        } catch {
+            try Task.checkCancellation()
+            let id = await mobile.resolvedAwemeId ?? initialAwemeId
+            if let id, let page = Self.desktopNoteURL(for: id) {
+                let desktop = await DouyinWebResolveSession(originalURL: url, loadURL: page,
+                    initialAwemeId: id, timeoutSeconds: 14, desktopMode: true, requireLivePhoto: false)
+                if let post = try? await desktop.run() {
+                    return Preview(post: post, checkedDesktop: true)
                 }
             }
-
-            return basePost
-        } catch let stage1Error {
-            // If /share/slides/ failed and we didn't try the original /share/note/ yet, try desktop /note/<id>.
-            let discoveredId = await MainActor.run { stage1Session.resolvedAwemeId } ?? initialAwemeId
-            if let awemeId = discoveredId, let noteURL = Self.desktopNoteURL(for: awemeId) {
-                let fallbackSession = await MainActor.run {
-                    DouyinWebResolveSession(
-                        originalURL: url,
-                        loadURL: noteURL,
-                        initialAwemeId: awemeId,
-                        timeoutSeconds: 14.0,
-                        desktopMode: true,
-                        requireLivePhoto: hasAuthBase
-                    )
-                }
-                if let desktopPost = try? await fallbackSession.run() {
-                    if let authBase = authenticatedBasePost {
-                        return Self.mergeLivePhotoEnrichment(base: authBase, enrichment: desktopPost)
-                    }
-                    return desktopPost
-                }
-            }
-            if let authBase = authenticatedBasePost {
-                return authBase
-            }
-            // Last resort: if /share/slides/ failed for a note link, try the original mobile /share/note/ URL.
+            try Task.checkCancellation()
             if stage2LoadURL != loadURL {
-                let retryMobileSession = await MainActor.run {
-                    DouyinWebResolveSession(
-                        originalURL: url,
-                        loadURL: loadURL,
-                        initialAwemeId: discoveredId,
-                        timeoutSeconds: 10.0,
-                        desktopMode: false,
-                        requireLivePhoto: false
-                    )
-                }
-                if let mobileFallback = try? await retryMobileSession.run() {
-                    return mobileFallback
+                let retry = await DouyinWebResolveSession(originalURL: url, loadURL: loadURL,
+                    initialAwemeId: id, timeoutSeconds: 10, desktopMode: false, requireLivePhoto: false)
+                if let post = try? await retry.run() {
+                    return Preview(post: post, checkedDesktop: true)
                 }
             }
-            throw stage1Error
+            throw error
         }
     }
+
+    func enrich(_ preview: Preview) async throws -> XResolvedPost {
+        let base = preview.post
+        guard preview.needsMotionCheck else { return base }
+        let pages = [preview.mobilePage, Self.desktopNoteURL(for: base.tweetId)]
+        for (index, page) in pages.enumerated() {
+            try Task.checkCancellation()
+            guard let page else { continue }
+            let session = await DouyinWebResolveSession(originalURL: base.originalURL, loadURL: page,
+                initialAwemeId: base.tweetId, timeoutSeconds: index == 0 ? 9 : 14,
+                desktopMode: index == 1, requireLivePhoto: true)
+            if let result = try? await session.run() {
+                let merged = Self.mergeLivePhotoEnrichment(base: base, enrichment: result)
+                if merged.mediaItems.contains(where: { $0.isLivePhoto }) { return merged }
+            }
+        }
+        try Task.checkCancellation()
+        return base
+    }
+
 }
 
 // MARK: - Offscreen WKWebView Session
@@ -867,9 +823,14 @@ private final class DouyinWebResolveSession: NSObject, WKNavigationDelegate, WKS
     }
 
     func run() async throws -> XResolvedPost {
-        try await withCheckedThrowingContinuation { cont in
-            self.continuation = cont
-            self.startWebView()
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { cont in
+                self.continuation = cont
+                self.startWebView()
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.complete(.failure(CancellationError())) }
         }
     }
 
@@ -968,7 +929,7 @@ private final class DouyinWebResolveSession: NSObject, WKNavigationDelegate, WKS
             settleTask?.cancel()
             settleTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 250_000_000)
-                guard let self, !self.finished else { return }
+                guard !Task.isCancelled, let self, !self.finished else { return }
                 let latestApi = self.capturedItems.filter { $0.id.hasPrefix("dy_") }
                 let finalPost = DouyinPostResolver.buildResolvedPost(
                     from: latestApi,
@@ -1015,7 +976,7 @@ private final class DouyinWebResolveSession: NSObject, WKNavigationDelegate, WKS
                 : [700, 1800, 3500]
             for (idx, delayMs) in delays.enumerated() {
                 try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
-                guard let self, !self.finished, let wv = self.webView else { return }
+                guard !Task.isCancelled, let self, !self.finished, let wv = self.webView else { return }
                 if self.desktopMode, idx == 0, let awemeId = self.targetAwemeId {
                     _ = try? await wv.evaluateJavaScript("window.__p2fFetchDouyinDetail && window.__p2fFetchDouyinDetail('\(awemeId)')")
                 }

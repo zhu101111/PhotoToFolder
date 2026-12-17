@@ -3,13 +3,15 @@ import SwiftUI
 import UIKit
 
 struct XPostPreviewSheet: View {
-    let posts: [XResolvedPost]
-    let links: [XResolvedMediaItem]
+    @ObservedObject var model: DirectDownloadViewModel
+    private var posts: [XResolvedPost] { model.resolvedXPosts }
+    private var links: [XResolvedMediaItem] { model.previewLinks }
+    @State private var confirmStatic = false
     @Binding var liveFormat: LiveDownloadFormat
     let onDownloadSelected: ([XResolvedMediaItem]) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedIds: Set<String>
+    @State private var selectedIds: Set<String> = []
     @State private var selectedQualityByMediaId: [String: XMediaQualityOption] = [:]
     @State private var copiedPostId: String?
     @State private var quickLookStartIndex: Int?
@@ -19,25 +21,11 @@ struct XPostPreviewSheet: View {
         GridItem(.flexible(), spacing: 10)
     ]
 
-    init(
-        posts: [XResolvedPost],
-        links: [XResolvedMediaItem],
-        liveFormat: Binding<LiveDownloadFormat>,
-        onDownloadSelected: @escaping ([XResolvedMediaItem]) -> Void
-    ) {
-        self.links = links
-        self.posts = posts
+    init(model: DirectDownloadViewModel, liveFormat: Binding<LiveDownloadFormat>,
+         onDownloadSelected: @escaping ([XResolvedMediaItem]) -> Void) {
+        self.model = model
         self._liveFormat = liveFormat
         self.onDownloadSelected = onDownloadSelected
-        let allItems = links + posts.flatMap(\.mediaItems)
-        self._selectedIds = State(initialValue: [])
-        var defaults: [String: XMediaQualityOption] = [:]
-        for item in allItems {
-            if let first = item.qualityOptions.first {
-                defaults[item.id] = first
-            }
-        }
-        self._selectedQualityByMediaId = State(initialValue: defaults)
     }
 
     private var allMediaItems: [XResolvedMediaItem] {
@@ -46,7 +34,13 @@ struct XPostPreviewSheet: View {
 
     private var remotePreviewItems: [RemotePreviewItem] {
         allMediaItems.compactMap { media in
-            guard let url = media.thumbnailURL ?? (media.isVideo ? nil : media.mediaURL) else { return nil }
+            let url: URL
+            if media.isVideo {
+                guard let thumbnail = media.thumbnailURL else { return nil }
+                url = thumbnail
+            } else {
+                url = media.mediaURL
+            }
             let ownerTitle = posts.first { $0.mediaItems.contains { $0.id == media.id } }?.text ?? ""
             return RemotePreviewItem(
                 id: media.id,
@@ -77,6 +71,7 @@ struct XPostPreviewSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                previewStatus
                 if allMediaItems.contains(where: { $0.isLivePhoto }) {
                     LiveDownloadFormatPicker(format: $liveFormat)
                         .padding(.horizontal)
@@ -156,6 +151,8 @@ struct XPostPreviewSheet: View {
             .overlay(alignment: .top) {
                 if let key = copiedPostId {
                     PetCelebration(title: "文案已复制").id(key)
+                } else if model.missedPosts == 0 {
+                    PetCelebration(title: model.remainingLinks > 0 ? "可以先预览了" : "成功了")
                 }
             }
             .navigationTitle(sheetTitle)
@@ -168,7 +165,7 @@ struct XPostPreviewSheet: View {
                 }
 
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(selectedIds.count == allMediaItems.count && !allMediaItems.isEmpty ? "取消全选" : "全选") {
+                    Button(selectedIds.count == allMediaItems.count && !allMediaItems.isEmpty ? "取消全选" : (model.remainingLinks > 0 ? "全选当前" : "全选")) {
                         AppHaptics.selection()
                         withAnimation(.spring(response: 0.22, dampingFraction: 0.78)) {
                             if selectedIds.count == allMediaItems.count {
@@ -200,7 +197,7 @@ struct XPostPreviewSheet: View {
     private func mediaCard(_ media: XResolvedMediaItem) -> some View {
         let isSelected = selectedIds.contains(media.id)
         let activeQuality = selectedQualityByMediaId[media.id] ?? media.qualityOptions.first
-        let previewIdx = remotePreviewItems.firstIndex { $0.id == media.id }
+
 
         return VStack(spacing: 6) {
             Button {
@@ -216,7 +213,9 @@ struct XPostPreviewSheet: View {
                 Color(.tertiarySystemFill)
                     .aspectRatio(1, contentMode: .fit)
                     .overlay {
-                        if let thumb = media.thumbnailURL {
+                        if !media.isVideo && media.id.hasPrefix("dy_") {
+                            DouyinGridImage(media: media)
+                        } else if let thumb = media.thumbnailURL {
                             AsyncImage(url: thumb) { phase in
                                 switch phase {
                                 case .success(let image):
@@ -281,10 +280,10 @@ struct XPostPreviewSheet: View {
             .overlay(alignment: .bottomTrailing) {
                 if media.isVideo {
                     StreamPreviewButton(url: media.mediaURL)
-                } else if let previewIdx {
+                } else {
                     Button {
                         AppHaptics.lightTap()
-                        quickLookStartIndex = previewIdx
+                        quickLookStartIndex = remotePreviewItems.firstIndex { $0.id == media.id }
                     } label: {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                             .font(.system(size: 11, weight: .semibold))
@@ -332,27 +331,65 @@ struct XPostPreviewSheet: View {
         }
     }
 
+    @ViewBuilder private var previewStatus: some View {
+        if model.remainingLinks > 0 || !model.checkingMotion.isEmpty || model.missedPosts > 0 {
+            HStack(spacing: 8) {
+                Dumpling(mood: model.remainingLinks > 0 || !model.checkingMotion.isEmpty ? .working : .partial, size: 44)
+                VStack(alignment: .leading, spacing: 3) {
+                    if model.remainingLinks > 0 {
+                        Text("已找到 \(allMediaItems.count) 项 · 另有 \(model.remainingLinks) 条链接正在提取")
+                    }
+                    if !model.checkingMotion.isEmpty {
+                        Text("正在识别 \(model.checkingMotion.count) 组实况 · 可先勾选")
+                    }
+                    if model.missedPosts > 0 {
+                        Text("\(model.missedPosts) 条未提取，链接将保留").foregroundStyle(.orange)
+                    }
+                }.font(.footnote).monospacedDigit()
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .background(Obsidian.panel)
+        }
+    }
+
+    private var selectedMotionPending: Bool {
+        posts.contains { post in
+            model.checkingMotion.contains(post.id) &&
+                post.mediaItems.contains { selectedIds.contains($0.id) }
+        }
+    }
+
     private func downloadSelected() {
         let chosen = allMediaItems.filter { selectedIds.contains($0.id) }.map { item in
-            if let quality = selectedQualityByMediaId[item.id] { return item.withSelectedQuality(quality) }
+            if let quality = selectedQualityByMediaId[item.id] ?? item.qualityOptions.first { return item.withSelectedQuality(quality) }
             return item
         }
         guard !chosen.isEmpty else { return }
         AppHaptics.mediumAction()
-        dismiss()
         onDownloadSelected(chosen)
+        dismiss()
     }
 
     private var bottomBar: some View {
         VStack(spacing: 8) {
             Divider()
-            Button(action: downloadSelected) {
+            Button {
+                if selectedMotionPending { confirmStatic = true }
+                else { downloadSelected() }
+            } label: {
                 Text("下载所选（\(selectedIds.count)）")
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(SubtleProminentCapsuleStyle())
             .disabled(selectedIds.isEmpty)
+            .confirmationDialog("所选图片中还有实况未识别完", isPresented: $confirmStatic, titleVisibility: .visible) {
+                Button("按当前结果下载") { downloadSelected() }
+                Button("继续等待", role: .cancel) {}
+            } message: {
+                Text("尚未识别出动态视频的图片将按静态图保存。等待期间会保留勾选。")
+            }
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
         }
@@ -425,5 +462,50 @@ struct StreamPreviewButton: View {
                     .toolbar { Button("关闭") { showing = false } }
             }
         }
+    }
+}
+
+/// Only the grid is downsampled. Full-screen preview and saving keep the source URL.
+private struct DouyinGridImage: View {
+    let media: XResolvedMediaItem
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else if failed {
+                Image(systemName: "photo").foregroundStyle(.secondary)
+            } else {
+                ProgressView()
+            }
+        }
+        .task(id: media.mediaURL) {
+            image = nil
+            failed = false
+            let result = await Self.load(media)
+            guard !Task.isCancelled else { return }
+            image = result
+            failed = result == nil
+        }
+    }
+
+    nonisolated private static func load(_ media: XResolvedMediaItem) async -> UIImage? {
+        var urls = [media.mediaURL]
+        if let thumb = media.thumbnailURL, thumb != media.mediaURL { urls.insert(thumb, at: 0) }
+        for url in urls {
+            guard !Task.isCancelled else { return nil }
+            var request = URLRequest(url: url, timeoutInterval: url == media.mediaURL ? 15 : 4)
+            request.setValue(media.overrideReferer, forHTTPHeaderField: "Referer")
+            do {
+                let (file, response) = try await URLSession.shared.download(for: request)
+                defer { try? FileManager.default.removeItem(at: file) }
+                guard !Task.isCancelled else { return nil }
+                if (response as? HTTPURLResponse)?.statusCode == 200,
+                   let image = StudioItem.image(file, size: 512) { return image }
+            } catch { continue }
+        }
+        return nil
     }
 }

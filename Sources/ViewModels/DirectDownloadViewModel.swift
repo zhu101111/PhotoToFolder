@@ -34,7 +34,25 @@ final class DirectDownloadViewModel: ObservableObject {
     @Published var previewLinks: [XResolvedMediaItem] = []
     private var previewRemainder = ""
     @Published var resolvedXPosts: [XResolvedPost] = []
-    @Published var showXPreviewSheet: Bool = false
+    @Published var showXPreviewSheet: Bool = false {
+        didSet {
+            if oldValue && !showXPreviewSheet { cancelExtraction() }
+        }
+    }
+    @Published private(set) var remainingLinks = 0
+    @Published private(set) var checkingMotion = Set<String>()
+    private var previewID: UUID?
+    private var pendingURLs = ArraySlice<URL>()
+    private var failedURLs: [URL] = []
+    private var firstPreviewError: String?
+    private var motionQueue: [DouyinPostResolver.Preview] = []
+    private var motionTask: Task<Void, Never>?
+    private var previewCache = DouyinPreviewCache()
+    private var previewStarted = Date()
+    private var previewInput = ""
+    // Injectable for offline tests of first paint and cancellation.
+    var previewLoader: ((URL) async throws -> DouyinPostResolver.Preview)?
+    var motionLoader: ((DouyinPostResolver.Preview) async throws -> XResolvedPost)?
     @Published var browserLaunchRequest: WebBrowserLaunchRequest?
     @Published var errorMessage: String?
 
@@ -229,7 +247,14 @@ final class DirectDownloadViewModel: ObservableObject {
     // MARK: - X, Douyin & Xiaohongshu Post Preview & Selective Download
 
     func cancelExtraction() {
-        guard extraction != nil else { return }
+        guard previewID != nil else { return }
+        previewID = nil
+        pendingURLs = []
+        motionQueue.removeAll()
+        motionTask?.cancel()
+        motionTask = nil
+        checkingMotion.removeAll()
+        remainingLinks = 0
         extractionTask?.cancel()
         extractionTask = nil
         extraction = nil
@@ -238,7 +263,8 @@ final class DirectDownloadViewModel: ObservableObject {
 
     func previewXPostsFromInput() {
         let postURLs = parsedResolvablePostURLs
-        guard !isResolvingXPosts, !isCheckingDuplicates else { return }
+        guard !isResolvingXPosts, !isCheckingDuplicates, !showXPreviewSheet else { return }
+        previewInput = inputText
         missedPosts = 0
         extractionFailure = nil
         let links = parsedDirectURLs
@@ -266,62 +292,110 @@ final class DirectDownloadViewModel: ObservableObject {
         isResolvingXPosts = true
         let progress = ExtractionProgress(total: postURLs.count)
         extraction = progress
-        let xPostResolver = xResolver
-        let xhsPostResolver = xhsResolver
-        let dyPostResolver = douyinResolver
-
-        extractionTask = Task.detached(priority: .userInitiated) {
-            var posts: [XResolvedPost] = []
-            var unresolved: [URL] = []
-            var firstErrorMessage: String?
-
-            for (offset, url) in postURLs.enumerated() {
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    if self.extraction?.id == progress.id {
-                        self.extraction?.advance(to: offset + 1)
-                    }
-                }
-                guard !Task.isCancelled else { return }
-                do {
-                    let post: XResolvedPost
-                    if XPostResolver.isXPostURL(url) {
-                        post = try await xPostResolver.resolve(url: url)
-                    } else if DouyinPostResolver.isDouyinPostURL(url) {
-                        post = try await dyPostResolver.resolve(url: url)
-                    } else {
-                        post = try await xhsPostResolver.resolve(url: url)
-                    }
-                    if post.mediaItems.isEmpty {
-                        unresolved.append(url)
-                    } else {
-                        posts.append(post)
-                    }
-                } catch {
-                    unresolved.append(url)
-                    if firstErrorMessage == nil {
-                        firstErrorMessage = error.localizedDescription
-                    }
-                }
+        previewID = progress.id
+        previewStarted = progress.started
+        pendingURLs = postURLs[...]
+        remainingLinks = postURLs.count
+        failedURLs = []
+        firstPreviewError = nil
+        if !previewLinks.isEmpty { revealPreview() }
+        extractionTask = Task { @MainActor in
+            async let first: Void = self.previewWorker(progress.id)
+            async let second: Void = self.previewWorker(progress.id)
+            _ = await (first, second)
+            guard self.previewID == progress.id, !Task.isCancelled else { return }
+            self.extractionTask = nil
+            self.extraction = nil
+            self.isResolvingXPosts = false
+            if self.resolvedXPosts.isEmpty && self.previewLinks.isEmpty {
+                self.previewID = nil
+                self.extractionFailure = self.firstPreviewError ?? "未能从帖子中解析出可下载的视频或图片。"
             }
+        }
+    }
 
-            let failedLinks = unresolved.map(\.absoluteString)
-            let resolvedSnapshot = posts
-            let errSnapshot = firstErrorMessage
-            await MainActor.run {
-                guard self.extraction?.id == progress.id else { return }
-                self.extractionTask = nil
-                self.extraction = nil
-                self.isResolvingXPosts = false
-                if !resolvedSnapshot.isEmpty || !self.previewLinks.isEmpty {
-                    self.missedPosts = failedLinks.count
-                    self.previewRemainder = ([self.previewRemainder] + failedLinks).filter { !$0.isEmpty }.joined(separator: "\n")
-                    self.resolvedXPosts = resolvedSnapshot
-                    self.showXPreviewSheet = true
+    private func revealPreview() {
+        guard !showXPreviewSheet else { return }
+        extraction = nil
+        showXPreviewSheet = true
+        let ms = Int(Date().timeIntervalSince(previewStarted) * 1000)
+        Diagnostics.record("链接首次预览 \(ms) 毫秒，剩余 \(remainingLinks) 条")
+    }
+
+    private func loadPreview(_ url: URL) async throws -> DouyinPostResolver.Preview {
+        if let cached = previewCache.value(for: url) { return cached }
+        if let previewLoader { return try await previewLoader(url) }
+        if DouyinPostResolver.isDouyinPostURL(url) {
+            return try await douyinResolver.resolvePreview(url: url)
+        }
+        if XPostResolver.isXPostURL(url) {
+            return .init(post: try await xResolver.resolve(url: url))
+        }
+        return .init(post: try await xhsResolver.resolve(url: url))
+    }
+
+    private func previewWorker(_ id: UUID) async {
+        while previewID == id, !Task.isCancelled, let url = pendingURLs.popFirst() {
+            let start = Date()
+            do {
+                let seed = try await loadPreview(url)
+                guard previewID == id, !Task.isCancelled else { return }
+                let post = seed.post
+                guard !post.mediaItems.isEmpty else { throw DouyinPostResolveError.noMediaInPost }
+                if !resolvedXPosts.contains(where: { $0.id == post.id }) {
+                    resolvedXPosts.append(post)
+                    if post.platform == .douyin {
+                        if previewCache.value(for: url) == nil { previewCache.insert(seed, for: url) }
+                        if seed.needsMotionCheck {
+                            checkingMotion.insert(post.id)
+                            motionQueue.append(seed)
+                            startMotionWorker(id)
+                        }
+                        let ms = Int(Date().timeIntervalSince(start) * 1000)
+                        Diagnostics.record("抖音预览 \(post.mediaItems.count) 项，耗时 \(ms) 毫秒")
+                    }
+                }
+                revealPreview()
+            } catch {
+                guard previewID == id, !Task.isCancelled else { return }
+                failedURLs.append(url)
+                missedPosts = failedURLs.count
+                firstPreviewError = firstPreviewError ?? error.localizedDescription
+                previewRemainder = [previewRemainder, url.absoluteString].filter { !$0.isEmpty }.joined(separator: "\n")
+            }
+            remainingLinks -= 1
+            if let progress = extraction {
+                extraction?.advance(to: progress.total - remainingLinks + 1)
+            }
+        }
+    }
+
+    private func startMotionWorker(_ id: UUID) {
+        guard motionTask == nil else { return }
+        motionTask = Task { @MainActor in
+            while self.previewID == id, !Task.isCancelled, !self.motionQueue.isEmpty {
+                let seed = self.motionQueue.removeFirst()
+                let start = Date()
+                let result: XResolvedPost?
+                if let loader = self.motionLoader {
+                    result = try? await loader(seed)
                 } else {
-                    self.extractionFailure = errSnapshot ?? "未能从帖子中解析出可下载的视频或图片。"
+                    result = try? await self.douyinResolver.enrich(seed)
                 }
+                guard self.previewID == id, !Task.isCancelled else { return }
+                if let result, result.id == seed.post.id,
+                   let index = self.resolvedXPosts.firstIndex(where: { $0.id == result.id }) {
+                    self.resolvedXPosts[index] = result
+                    if result.mediaItems.contains(where: { $0.isLivePhoto }) {
+                        self.previewCache.insert(.init(post: result), for: seed.post.originalURL)
+                    }
+                    let ms = Int(Date().timeIntervalSince(start) * 1000)
+                    let count = result.mediaItems.filter { $0.isLivePhoto }.count
+                    Diagnostics.record("抖音实况核对 \(count) 项，耗时 \(ms) 毫秒")
+                }
+                self.checkingMotion.remove(seed.post.id)
             }
+            if self.previewID == id { self.motionTask = nil }
         }
     }
 
@@ -355,12 +429,13 @@ final class DirectDownloadViewModel: ObservableObject {
                 status: .queued
             )
         }
-        prepareAndEnqueueTasks(newTasks, clearInputTo: previewRemainder)
+        prepareAndEnqueueTasks(newTasks, clearInputTo: remainingLinks == 0 && inputText == previewInput ? previewRemainder : nil)
     }
 
     // MARK: - Embedded Persistent Browser (X / Douyin / Xiaohongshu)
 
     func openEmbeddedBrowser(for platform: SupportedWebPlatform) {
+        previewCache = DouyinPreviewCache()
         browserLaunchRequest = WebBrowserLaunchRequest(
             initialURL: platform.homeURL,
             platform: platform
@@ -368,6 +443,7 @@ final class DirectDownloadViewModel: ObservableObject {
     }
 
     func openEmbeddedBrowser(url: URL, platform: SupportedWebPlatform? = nil) {
+        previewCache = DouyinPreviewCache()
         browserLaunchRequest = WebBrowserLaunchRequest(
             initialURL: url,
             platform: platform ?? DirectLinkParser.detectPlatform(for: url)
@@ -912,6 +988,7 @@ final class DirectDownloadViewModel: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.isAppInBackground = true
+                self?.previewCache = DouyinPreviewCache()
             }
         }
         let fg = NotificationCenter.default.addObserver(
@@ -925,5 +1002,27 @@ final class DirectDownloadViewModel: ObservableObject {
             }
         }
         observers = [bg, fg]
+    }
+}
+
+struct DouyinPreviewCache {
+    private var entries: [URL: (date: Date, seed: DouyinPostResolver.Preview)] = [:]
+
+    mutating func insert(_ seed: DouyinPostResolver.Preview, for url: URL, now: Date = Date()) {
+        guard seed.post.platform == .douyin, !seed.post.mediaItems.isEmpty else { return }
+        entries[url] = (now, seed)
+        if entries.count > 12, let oldest = entries.min(by: { $0.value.date < $1.value.date }) {
+            entries.removeValue(forKey: oldest.key)
+        }
+    }
+
+    mutating func value(for url: URL, now: Date = Date()) -> DouyinPostResolver.Preview? {
+        guard let entry = entries[url] else { return nil }
+        let age = now.timeIntervalSince(entry.date)
+        guard age >= 0 && age < 45 else {
+            entries.removeValue(forKey: url)
+            return nil
+        }
+        return entry.seed
     }
 }

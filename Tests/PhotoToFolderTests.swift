@@ -63,6 +63,94 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertGreaterThan(samples.count, 12)
     }
 
+    private func sampleDouyinPreview(url: URL, id: String = "7000000000000000001") throws -> DouyinPostResolver.Preview {
+        let json = """
+        {"aweme_detail":{"aweme_id":"\(id)","images":[
+            {"url_list":["https://p3.douyinpic.com/source.jpg"],
+             "thumbnail":{"url_list":["https://p3.douyinpic.com/small.jpg"]}},
+            {"url_list":["https://p3.douyinpic.com/second.jpg"]}]}}
+        """
+        return .init(post: try XCTUnwrap(DouyinPostResolver.parseAwemeDetailJSON(Data(json.utf8), originalURL: url)))
+    }
+
+    func testDouyinPreviewKeepsOriginalAndExpiresCache() throws {
+        let url = try XCTUnwrap(URL(string: "https://v.douyin.com/abc/"))
+        let seed = try sampleDouyinPreview(url: url)
+        XCTAssertTrue(seed.needsMotionCheck)
+        XCTAssertEqual(seed.post.mediaItems[0].thumbnailURL?.lastPathComponent, "small.jpg")
+        XCTAssertEqual(seed.post.mediaItems[0].mediaURL.lastPathComponent, "source.jpg")
+        XCTAssertEqual(seed.post.mediaItems[1].thumbnailURL, seed.post.mediaItems[1].mediaURL)
+        var cache = DouyinPreviewCache()
+        let now = Date()
+        cache.insert(seed, for: url, now: now)
+        XCTAssertEqual(cache.value(for: url, now: now.addingTimeInterval(44))?.post, seed.post)
+        XCTAssertNil(cache.value(for: url, now: now.addingTimeInterval(45)))
+    }
+
+    @MainActor
+    func testDouyinFirstPaintDoesNotWaitForMotion() async throws {
+        let url = try XCTUnwrap(URL(string: "https://v.douyin.com/iABC123/"))
+        let seed = try sampleDouyinPreview(url: url)
+        let model = DirectDownloadViewModel()
+        model.inputText = url.absoluteString
+        model.previewLoader = { _ in seed }
+        var started = false
+        var cancelled = false
+        model.motionLoader = { preview in
+            started = true
+            do { try await Task.sleep(nanoseconds: 30_000_000_000) }
+            catch { cancelled = true; throw error }
+            return preview.post
+        }
+        model.previewXPostsFromInput()
+        for _ in 0..<200 {
+            if started { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(started)
+        XCTAssertTrue(model.showXPreviewSheet)
+        XCTAssertTrue(model.checkingMotion.contains(seed.post.id))
+        XCTAssertEqual(model.resolvedXPosts, [seed.post])
+        XCTAssertNil(model.extraction)
+        model.showXPreviewSheet = false
+        for _ in 0..<200 {
+            if cancelled { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(cancelled)
+        XCTAssertTrue(model.checkingMotion.isEmpty)
+        XCTAssertEqual(model.inputText, url.absoluteString)
+        XCTAssertTrue(model.tasks.isEmpty)
+    }
+
+    @MainActor
+    func testDouyinPreviewConcurrencyLimitAndFailureIsolation() async throws {
+        let model = DirectDownloadViewModel()
+        let urls = (1...5).map { "https://www.douyin.com/note/700000000000000000\($0)" }
+        model.inputText = urls.joined(separator: "\n")
+        var running = 0
+        var peak = 0
+        model.previewLoader = { url in
+            running += 1
+            peak = max(peak, running)
+            defer { running -= 1 }
+            try await Task.sleep(nanoseconds: 25_000_000)
+            if url.lastPathComponent.hasSuffix("2") { throw DouyinPostResolveError.noMediaInPost }
+            return try self.sampleDouyinPreview(url: url, id: url.lastPathComponent)
+        }
+        model.motionLoader = { $0.post }
+        model.previewXPostsFromInput()
+        for _ in 0..<200 {
+            if !model.isResolvingXPosts { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(peak, 2)
+        XCTAssertEqual(model.remainingLinks, 0)
+        XCTAssertEqual(model.missedPosts, 1)
+        XCTAssertEqual(model.resolvedXPosts.count, 4)
+        model.showXPreviewSheet = false
+    }
+
     @MainActor
     func testCancelExtractionKeepsInputAndAllowsRestart() {
         let model = DirectDownloadViewModel()

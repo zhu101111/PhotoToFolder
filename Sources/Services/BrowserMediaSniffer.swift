@@ -293,6 +293,11 @@ enum BrowserMediaSniffer {
         return out;
       }
 
+      function douyinPreviewURL(img, fallback) {
+        var thumb = img.thumbnail || img.thumb_image || img.thumbImage || img.display_image || img.displayImage;
+        return (thumb && pickFirstValidUrl(extractDouyinImageUrlList(thumb))) || fallback;
+      }
+
       function extractDouyinAweme(aweme, out) {
         if (!aweme || typeof aweme !== "object") return;
         var awemeId = String(aweme.aweme_id || aweme.awemeId || "");
@@ -317,7 +322,7 @@ enum BrowserMediaSniffer {
               author: author,
               primaryURL: topImgUrl,
               pairedVideoURL: topLiveUrl,
-              thumbnailURL: topImgUrl,
+              thumbnailURL: douyinPreviewURL(topImgObj, topImgUrl),
               variants: [],
               createdAt: dyCreated
             });
@@ -345,7 +350,7 @@ enum BrowserMediaSniffer {
               author: author,
               primaryURL: imgUrl,
               pairedVideoURL: liveUrl,
-              thumbnailURL: imgUrl,
+              thumbnailURL: douyinPreviewURL(img, imgUrl),
               variants: [],
               createdAt: dyCreated
             });

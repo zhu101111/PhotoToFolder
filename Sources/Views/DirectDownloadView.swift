@@ -150,15 +150,8 @@ struct DirectDownloadView: View {
             }
         }
         .sheet(isPresented: $viewModel.showXPreviewSheet) {
-            XPostPreviewSheet(posts: viewModel.resolvedXPosts, links: viewModel.previewLinks, liveFormat: $viewModel.options.liveFormat) { selectedMedia in
+            XPostPreviewSheet(model: viewModel, liveFormat: $viewModel.options.liveFormat) { selectedMedia in
                 viewModel.downloadResolvedXMedia(selectedMedia)
-            }
-            .overlay(alignment: .top) {
-                if viewModel.missedPosts > 0 {
-                    PetCelebration(mood: .partial, title: "还有 \(viewModel.missedPosts) 条没抓到")
-                } else {
-                    PetCelebration()
-                }
             }
         }
         .sheet(item: $viewModel.browserLaunchRequest) { req in
@@ -414,7 +407,6 @@ struct DirectDownloadView: View {
 
     private var saveTargetSection: some View {
         Section {
-            LiveDownloadFormatPicker(format: $viewModel.options.liveFormat)
             Picker("保存位置", selection: $viewModel.options.saveTarget) {
                 ForEach(DownloadSaveTarget.allCases) { target in
                     Text(target.displayName).tag(target)
