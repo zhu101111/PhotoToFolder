@@ -51,6 +51,7 @@ private struct AlbumDuplicateCleanerView: View {
     @Binding var isDeleting: Bool
     @State private var scanTask: Task<Void, Never>?
     @State private var previewAssetId: String?
+    @State private var noticeMood: DumplingMood = .failure
     @State private var alertMessage: String?
 
     private let photoLibraryService = PhotoLibraryService()
@@ -117,17 +118,7 @@ private struct AlbumDuplicateCleanerView: View {
                 DuplicateAssetPreviewSheet(assetLocalIdentifier: assetId)
             }
         }
-        .alert(
-            "提示",
-            isPresented: Binding(
-                get: { alertMessage != nil },
-                set: { if !$0 { alertMessage = nil } }
-            )
-        ) {
-            Button("确定", role: .cancel) { alertMessage = nil }
-        } message: {
-            Text(alertMessage ?? "")
-        }
+        .petNotice($alertMessage, mood: noticeMood)
         .onDisappear {
             scanTask?.cancel()
         }
@@ -186,6 +177,7 @@ private struct AlbumDuplicateCleanerView: View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
+                    Dumpling(mood: .working, size: 44, symbol: "magnifyingglass")
                     Text(prog.phaseTitle)
                         .font(.subheadline.weight(.medium))
                     Spacer()
@@ -211,6 +203,7 @@ private struct AlbumDuplicateCleanerView: View {
 
     private func resultSummarySection(_ result: DuplicateScanResult) -> some View {
         Section {
+            PetLine(mood: .success, text: "扫描完成", symbol: "checkmark")
             if result.groups.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "checkmark.seal.fill")
@@ -443,6 +436,7 @@ private struct AlbumDuplicateCleanerView: View {
                         )
                     }
                     AppHaptics.success()
+                    noticeMood = .success
                     alertMessage = "已成功清理 \(deletedCount) 项重复文件，它们已移入苹果相册「最近删除」，30 天内可随时恢复。"
                 }
             } catch {
@@ -453,6 +447,7 @@ private struct AlbumDuplicateCleanerView: View {
                     if nsErr.domain == PHPhotosErrorDomain && nsErr.code == 3072 {
                         return
                     }
+                    noticeMood = .failure
                     alertMessage = "清理失败：\(error.localizedDescription)"
                 }
             }

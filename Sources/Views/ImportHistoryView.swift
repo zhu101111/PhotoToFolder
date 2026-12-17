@@ -28,6 +28,7 @@ private final class HistoryModel: ObservableObject {
     @Published var fullAccess = false
     @Published var loading = true
     @Published var working = false
+    @Published var messageMood: DumplingMood = .paused
     @Published var message: String?
     @Published var failure: String?
     let scope: UUID?
@@ -69,9 +70,11 @@ private final class HistoryModel: ObservableObject {
                 let remaining = try await plan.execute()
                 await refresh()
                 if remaining > 0 {
+                    messageMood = .partial
                     message = "还有 \(remaining) 项仍在相册，已保留对应记录。请刷新核对后重试。"
                 } else {
                     AppHaptics.success()
+                    messageMood = .success
                     message = plan.available.isEmpty ? "已清理 \(plan.records.count) 条记录，未删除照片或视频。" :
                     "已将 \(plan.available.count) 项移入「最近删除」，清理了 \(plan.records.count) 条记录。"
                 }
@@ -79,6 +82,7 @@ private final class HistoryModel: ObservableObject {
                 done()
             } catch {
                 await refresh()
+                messageMood = .paused
                 message = (error as? ImportUndoError)?.errorDescription ?? "撤销已中止，请刷新后重试。"
             }
         }
@@ -123,12 +127,12 @@ private struct HistoryNotice: View {
     @ObservedObject var model: HistoryModel
 
     var body: some View {
-        if model.working { ProgressView("正在处理，请稍候…") }
-        if let failure = model.failure { Text(failure).foregroundStyle(.red) }
+        if model.working { PetLine(mood: .working, text: "正在处理，请稍候…", symbol: "arrow.uturn.backward") }
+        if let failure = model.failure { PetLine(mood: .failure, text: failure).foregroundStyle(.red) }
         if let message = model.message {
             Button { model.message = nil } label: {
                 HStack {
-                    Text(message).foregroundStyle(.primary)
+                    PetLine(mood: model.messageMood, text: message).foregroundStyle(.primary)
                     Spacer()
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
@@ -171,7 +175,7 @@ struct ImportHistoryView: View {
     var body: some View {
         List {
             HistoryNotice(model: model)
-            if model.loading { ProgressView("正在核对导入记录…") }
+            if model.loading { PetLine(mood: .working, text: "正在核对导入记录…") }
             else if model.batches.isEmpty && model.failure == nil { Text("暂无导入记录") }
             else {
                 Section {
@@ -214,7 +218,7 @@ struct ImportResultActions: View {
     var body: some View {
         Section("本批记录（含继续导入和重试）") {
             HistoryNotice(model: model)
-            if model.loading { ProgressView("正在核对相册…") }
+            if model.loading { PetLine(mood: .working, text: "正在核对相册…") }
             else if let batch = model.batches.first {
                 NavigationLink("查看本批记录（\(batch.records.count) 项）") { ImportBatchView(model: model, batchID: batch.id) }
                 if model.fullAccess, let candidate = batch.plan(model.available) {

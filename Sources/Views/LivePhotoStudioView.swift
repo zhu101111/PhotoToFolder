@@ -44,6 +44,7 @@ private struct LoadedStudioVideo: Equatable {
 struct LivePhotoStudioView: View {
     @State private var selectedTab: LiveStudioTab = .videoToLive
     @State private var activeSheet: StudioPickerSheet?
+    @State private var noticeMood: DumplingMood = .failure
     @State private var alertMessage: String?
 
     // MARK: Mode 1 — Video -> Live Photo
@@ -153,17 +154,7 @@ struct LivePhotoStudioView: View {
                 }
             }
         }
-        .alert(
-            "提示",
-            isPresented: Binding(
-                get: { alertMessage != nil },
-                set: { if !$0 { alertMessage = nil } }
-            )
-        ) {
-            Button("确定", role: .cancel) { alertMessage = nil }
-        } message: {
-            Text(alertMessage ?? "")
-        }
+        .petNotice($alertMessage, mood: noticeMood)
         .onAppear {
             if splitFolderURL == nil {
                 splitFolderURL = folderBookmarkStore.restoreFolderURL()
@@ -347,7 +338,7 @@ struct LivePhotoStudioView: View {
                     HStack {
                         Spacer()
                         if isMakingLive {
-                            ProgressView().padding(.trailing, 6)
+                            Dumpling(mood: .working, size: 40, symbol: "livephoto").padding(.trailing, 6)
                         }
                         Label(isMakingLive ? "正在生成苹果原生实况…" : "制作并保存到苹果相册", systemImage: "livephoto")
                             .font(.headline)
@@ -444,7 +435,7 @@ struct LivePhotoStudioView: View {
             Section("拆分进度") {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text("正在无损提取实况资源…")
+                        PetLine(mood: .working, text: "正在无损提取实况资源…", symbol: "livephoto")
                             .font(.subheadline)
                         Spacer()
                         Text("\(splitDoneCount) / \(splitTotalCount)")
@@ -619,7 +610,7 @@ struct LivePhotoStudioView: View {
                     HStack {
                         Spacer()
                         if isGeneratingGIF {
-                            ProgressView().padding(.trailing, 6)
+                            Dumpling(mood: .working, size: 40, symbol: "livephoto").padding(.trailing, 6)
                         }
                         Label(isGeneratingGIF ? "正在渲染高清 GIF…" : "生成高清 GIF 动图", systemImage: "sparkles")
                             .font(.headline)
@@ -741,6 +732,7 @@ struct LivePhotoStudioView: View {
                 }
             } catch {
                 await MainActor.run {
+                    noticeMood = .failure
                     alertMessage = "读取相册素材失败：\(error.localizedDescription)"
                 }
             }
@@ -865,12 +857,14 @@ struct LivePhotoStudioView: View {
                     isMakingLive = false
                     liveProgress = nil
                     AppHaptics.success()
+                    noticeMood = .success
                     alertMessage = "已成功制作苹果原生实况照片并保存到「最近项目」！现在去系统相册即可长按动起来，或直接设为实况锁屏壁纸。"
                 }
             } catch {
                 await MainActor.run {
                     isMakingLive = false
                     liveProgress = nil
+                    noticeMood = .failure
                     alertMessage = "制作实况失败：\(error.localizedDescription)"
                 }
             }
@@ -913,11 +907,13 @@ struct LivePhotoStudioView: View {
                         msg += "，失败 \(summary.failedCount) 项"
                     }
                     msg += "。"
+                    noticeMood = .outcome(succeeded: summary.savedPhotoCount + summary.savedVideoCount, failed: summary.failedCount)
                     alertMessage = msg
                 }
             } catch {
                 await MainActor.run {
                     isSplitting = false
+                    noticeMood = .failure
                     alertMessage = "拆分失败：\(error.localizedDescription)"
                 }
             }
@@ -965,6 +961,7 @@ struct LivePhotoStudioView: View {
                 await MainActor.run {
                     isGeneratingGIF = false
                     gifProgress = nil
+                    noticeMood = .failure
                     alertMessage = "生成 GIF 失败：\(error.localizedDescription)"
                 }
             }
@@ -977,10 +974,12 @@ struct LivePhotoStudioView: View {
                 try await LivePhotoStudioService.saveGIFToPhotos(gif.fileURL, fileName: gif.fileName)
                 await MainActor.run {
                     AppHaptics.success()
+                    noticeMood = .success
                     alertMessage = "已将高清 GIF 动图保存到苹果相册！"
                 }
             } catch {
                 await MainActor.run {
+                    noticeMood = .failure
                     alertMessage = "保存到相册失败：\(error.localizedDescription)"
                 }
             }
@@ -990,6 +989,7 @@ struct LivePhotoStudioView: View {
     private func exportGIFToFolder(_ gif: GeneratedGIFResult, folderURL: URL) {
         let accessed = folderURL.startAccessingSecurityScopedResource()
         guard accessed else {
+            noticeMood = .failure
             alertMessage = "无法访问所选文件夹，请重新选择。"
             return
         }
@@ -1001,8 +1001,10 @@ struct LivePhotoStudioView: View {
             )
             try FileManager.default.copyItem(at: gif.fileURL, to: dest)
             AppHaptics.success()
+            noticeMood = .success
             alertMessage = "已保存 GIF 到「\(folderURL.lastPathComponent)/\(dest.lastPathComponent)」。"
         } catch {
+            noticeMood = .failure
             alertMessage = "保存到文件夹失败：\(error.localizedDescription)"
         }
     }
@@ -1012,6 +1014,7 @@ struct LivePhotoStudioView: View {
             try folderBookmarkStore.saveFolderURL(url)
             splitFolderURL = url
         } catch {
+            noticeMood = .failure
             alertMessage = "记住文件夹失败：\(error.localizedDescription)"
         }
     }

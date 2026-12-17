@@ -184,7 +184,7 @@ struct FolderVideoPlayerView: View {
                 }
 
                 if let error = viewModel.errorMessage {
-                    Text(error)
+                    PetLine(mood: .failure, text: error)
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .padding(.horizontal, 24)
@@ -228,8 +228,7 @@ struct FolderVideoPlayerView: View {
 
             if viewModel.isScanning && viewModel.videos.isEmpty {
                 VStack(spacing: 12) {
-                    ProgressView()
-                        .scaleEffect(1.15)
+                    Dumpling(mood: .working, size: 72, symbol: "film")
                     Text("正在扫描文件夹中的视频…")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)

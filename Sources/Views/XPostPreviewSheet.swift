@@ -153,6 +153,11 @@ struct XPostPreviewSheet: View {
 
                 bottomBar
             }
+            .overlay(alignment: .top) {
+                if let key = copiedPostId {
+                    PetCelebration(title: "文案已复制").id(key)
+                }
+            }
             .navigationTitle(sheetTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

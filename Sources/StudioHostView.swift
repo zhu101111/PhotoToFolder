@@ -50,13 +50,15 @@ extension WebBrowserController {
                     suggestedFileName: key + "." + u.pathExtension, referer: "https://www.pixiv.net/",
                     sourcePageURL: page, capturedAt: Date()))
             }
-            guard !pages.isEmpty else { statusBanner = "无可用原图，请检查作品权限或登录状态"; return }
+            guard !pages.isEmpty else { statusBanner = "无可用原图，请检查作品权限或登录状态"; bannerMood = .failure; return }
             let keys = Set(pages.map(\.id))
             capturedItems = pages + capturedItems.filter { !keys.contains($0.id) }
             statusBanner = "已提取 \(pages.count) 张原图，请在素材列表勾选所需页"
+            bannerMood = .success
         } catch {
             guard originalRequest == request, !Task.isCancelled else { return }
             statusBanner = "读取失败，请打开可访问的作品后重试"
+            bannerMood = .failure
         }
     }
 }

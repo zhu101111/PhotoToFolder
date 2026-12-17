@@ -110,10 +110,8 @@ struct CapturedMediaPickerSheet: View {
 
                 if filteredItems.isEmpty {
                     VStack(spacing: 12) {
-                        Image(systemName: "sparkle.magnifyingglass")
-                            .font(.system(size: 40))
-                            .foregroundStyle(.secondary)
-                        Text("当前分类未捕获到媒体")
+                        Dumpling(mood: items.isEmpty ? .failure : .paused, size: 86)
+                        Text(items.isEmpty ? DumplingMood.failure.extractionLine : "当前分类未捕获到媒体")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Text("请在浏览器中点开目标帖子或视频播放后再点「提取」。")

@@ -63,6 +63,8 @@ struct DirectDownloadView: View {
 
                 if viewModel.isResolvingXPosts && viewModel.extraction == nil {
                     ExtractionIndicator(title: "正在重新提取", detail: "提取完成后将重试下载")
+                } else if viewModel.isCheckingDuplicates {
+                    PetLine(mood: .working, text: "正在核对下载记录", symbol: "magnifyingglass")
                 }
                 bottomBar
             }
@@ -151,6 +153,13 @@ struct DirectDownloadView: View {
             XPostPreviewSheet(posts: viewModel.resolvedXPosts, links: viewModel.previewLinks, liveFormat: $viewModel.options.liveFormat) { selectedMedia in
                 viewModel.downloadResolvedXMedia(selectedMedia)
             }
+            .overlay(alignment: .top) {
+                if viewModel.missedPosts > 0 {
+                    PetCelebration(mood: .partial, title: "还有 \(viewModel.missedPosts) 条没抓到")
+                } else {
+                    PetCelebration()
+                }
+            }
         }
         .sheet(item: $viewModel.browserLaunchRequest) { req in
             WebBrowserExtractorView(
@@ -184,19 +193,13 @@ struct DirectDownloadView: View {
         } message: {
             Text("仅清空下载记录，不会删除已保存到相册或文件夹中的文件。")
         }
-        .alert(
-            "提示",
-            isPresented: Binding(
-                get: { viewModel.errorMessage != nil },
-                set: { if !$0 { viewModel.errorMessage = nil } }
-            )
-        ) {
-            Button("确定", role: .cancel) {
-                viewModel.errorMessage = nil
+        .overlay(alignment: .top) {
+            if let key = copiedRecordId ?? copiedTaskId {
+                PetCelebration(title: "链接已复制").id(key)
             }
-        } message: {
-            Text(viewModel.errorMessage ?? "")
         }
+        .petNotice($viewModel.errorMessage)
+        .petNotice($viewModel.extractionFailure, title: DumplingMood.failure.extractionLine)
     }
 
     // MARK: - Sections
@@ -1071,21 +1074,14 @@ struct DirectDownloadView: View {
         case .queued:
             Image(systemName: "clock")
                 .foregroundStyle(.secondary)
-        case .downloading:
-            Image(systemName: "arrow.down.circle.fill")
-                .foregroundStyle(Color.accentColor)
-        case .saving:
-            Image(systemName: "tray.and.arrow.down.fill")
-                .foregroundStyle(Color.accentColor)
+        case .downloading, .saving:
+            Dumpling(mood: .working, size: 36, symbol: "arrow.down.to.line")
         case .completed:
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+            Dumpling(mood: .success, size: 36, symbol: "checkmark")
         case .cancelled:
-            Image(systemName: "stop.circle.fill")
-                .foregroundStyle(.orange)
+            Dumpling(mood: .paused, size: 36)
         case .failed:
-            Image(systemName: "exclamationmark.circle.fill")
-                .foregroundStyle(.red)
+            Dumpling(mood: .failure, size: 36)
         }
     }
 

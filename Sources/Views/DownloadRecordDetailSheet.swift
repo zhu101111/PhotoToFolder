@@ -115,6 +115,11 @@ struct DownloadRecordDetailSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .overlay(alignment: .top) {
+                if let key = copiedKey {
+                    PetCelebration(title: "链接已复制").id(key)
+                }
+            }
             .navigationTitle("下载记录详情")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -15,6 +15,7 @@ struct FolderDuplicateCleanerView: View {
     @State private var scanTask: Task<Void, Never>?
     @State private var isStopping = false
     @State private var confirmCleanup = false
+    @State private var noticeMood: DumplingMood = .failure
     @State private var message: String?
 
     private var hasGroupWithoutKeeper: Bool {
@@ -48,7 +49,7 @@ struct FolderDuplicateCleanerView: View {
 
                 if scanTask != nil {
                     HStack {
-                        ProgressView()
+                        Dumpling(mood: isStopping ? .paused : .working, size: 44, symbol: "magnifyingglass")
                         Text(isStopping ? "正在停止…" : "正在扫描并核验内容…")
                         Spacer()
                         Button("停止") {
@@ -143,19 +144,13 @@ struct FolderDuplicateCleanerView: View {
         } message: {
             Text(mode == .firstFrame ? "仅永久删除已勾选的图片，保留视频。请确认图片确实是对应视频的缩略图。" : "删除的文件不会进入相册或「文件」的最近删除。每组必须保留至少一份。")
         }
-        .alert("文件夹清理", isPresented: Binding(
-            get: { message != nil },
-            set: { if !$0 { message = nil } }
-        )) {
-            Button("确定", role: .cancel) { message = nil }
-        } message: {
-            Text(message ?? "")
-        }
+        .petNotice($message, mood: noticeMood, title: "文件夹清理")
         .onDisappear { scanTask?.cancel() }
     }
 
     private func summary(_ scan: FolderDuplicateScanner.Scan) -> some View {
         Section("扫描结果") {
+            PetLine(mood: .success, text: "扫描完成", symbol: "checkmark")
             if scan.groups.isEmpty {
                 Label(mode == .firstFrame ? "没有找到与视频首帧匹配的图片" : mode == .exact ? "没有找到完全相同的文件" : "没有找到疑似同图的不同尺寸版本", systemImage: "checkmark.circle")
             } else {
@@ -319,6 +314,7 @@ struct FolderDuplicateCleanerView: View {
             } catch is CancellationError {
                 // Leave the existing folder selected so the scan can be restarted.
             } catch {
+                noticeMood = .failure
                 message = "扫描失败。请确认该文件夹可访问后重试。\n\(error.localizedDescription)"
             }
         }
@@ -340,6 +336,7 @@ struct FolderDuplicateCleanerView: View {
             self.scan = nil
             selected.removeAll()
             isDeleting = false
+            noticeMood = .outcome(succeeded: result.removedCount, failed: result.skippedCount)
             message = result.skippedCount == 0
                 ? "已永久删除 \(result.removedCount) 个重复文件。"
                 : "已删除 \(result.removedCount) 项，跳过 \(result.skippedCount) 项。文件可能已变更、无法访问或属于实况照片配对，请重新扫描。"

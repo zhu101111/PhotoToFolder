@@ -14,6 +14,7 @@ struct AlbumDateRepairView: View {
     @State private var scanning = false
     @State private var scanTask: Task<Void, Never>?
     @State private var saving = false
+    @State private var messageMood: DumplingMood = .paused
     @State private var message: String?
     @State private var pending: Confirmation?
 
@@ -31,12 +32,12 @@ struct AlbumDateRepairView: View {
     var body: some View {
         List {
             if loading {
-                ProgressView("正在读取相簿…")
+                PetLine(mood: .working, text: "正在读取相簿…", symbol: "calendar")
             } else if albums.isEmpty {
                 Text("没有可访问的相簿。请在系统设置中允许访问照片。")
             } else {
                 controls
-                if let message { Text(message).font(.callout).foregroundStyle(.secondary) }
+                if let message { PetLine(mood: messageMood, text: message).font(.callout).foregroundStyle(.secondary) }
                 if !lastChanges.isEmpty {
                     Section {
                         Button("撤销上次修正（\(lastChanges.count) 项）") {
@@ -54,7 +55,7 @@ struct AlbumDateRepairView: View {
         .navigationBarBackButtonHidden(saving)
         .safeAreaInset(edge: .bottom) {
             if saving {
-                ProgressView("正在更新相册…").frame(maxWidth: .infinity).padding().background(.bar)
+                PetLine(mood: .working, text: "正在更新相册…", symbol: "calendar").frame(maxWidth: .infinity).padding().background(.bar)
             } else if !selected.isEmpty {
                 Button {
                     pending = Confirmation(items: rows.filter { selected.contains($0.id) }, undo: false)
@@ -100,7 +101,7 @@ struct AlbumDateRepairView: View {
             Toggle("只检查微信文件名", isOn: $weChatOnly).disabled(scanning || saving)
             if scanning {
                 HStack {
-                    ProgressView("正在核对文件名…")
+                    PetLine(mood: .working, text: "正在核对文件名…", symbol: "calendar")
                     Spacer()
                     Button("取消") { scanTask?.cancel() }
                 }
@@ -172,8 +173,10 @@ struct AlbumDateRepairView: View {
             do {
                 result = try await AlbumDateRepair.scan(albumID: albumID, weChatOnly: weChatOnly)
             } catch is CancellationError {
+                messageMood = .paused
                 message = "已取消检查。"
             } catch {
+                messageMood = .failure
                 message = "相簿不可用，请检查权限后重试。"
             }
         }
@@ -188,17 +191,21 @@ struct AlbumDateRepairView: View {
                 lastChanges = action.undo ? [] : action.items
                 if action.undo {
                     resetResults()
+                    messageMood = .success
                     message = "已恢复 \(action.items.count) 项的原日期。"
                 } else {
                     let ids = Set(action.items.map(\.id))
                     result?.items.removeAll { ids.contains($0.id) }
                     selected.removeAll()
                     query = ""
+                    messageMood = .success
                     message = "已修正 \(ids.count) 项。请在系统相册按拍摄日期查看。"
                 }
             } catch AlbumDateRepair.Failure.changed {
+                messageMood = .failure
                 message = "相册内容或权限已变化，未提交修改。请重新检查。"
             } catch {
+                messageMood = .failure
                 message = "系统未完成修改，请检查相册权限或稍后重试。"
             }
         }

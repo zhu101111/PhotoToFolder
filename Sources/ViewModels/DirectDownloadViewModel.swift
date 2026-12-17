@@ -26,6 +26,8 @@ final class DirectDownloadViewModel: ObservableObject {
     @Published var queuedDownloadCount: Int = 0
     @Published var isResolvingXPosts: Bool = false
     @Published private(set) var extraction: ExtractionProgress?
+    @Published var extractionFailure: String?
+    @Published private(set) var missedPosts = 0
     private var extractionTask: Task<Void, Never>?
     @Published var isCheckingDuplicates: Bool = false
     @Published var pendingDuplicatePrompt: PendingDownloadDuplicatePrompt?
@@ -237,6 +239,8 @@ final class DirectDownloadViewModel: ObservableObject {
     func previewXPostsFromInput() {
         let postURLs = parsedResolvablePostURLs
         guard !isResolvingXPosts, !isCheckingDuplicates else { return }
+        missedPosts = 0
+        extractionFailure = nil
         let links = parsedDirectURLs
         let browserLinks = parsedBrowserRequiredURLs
         if postURLs.isEmpty && links.isEmpty {
@@ -288,7 +292,11 @@ final class DirectDownloadViewModel: ObservableObject {
                     } else {
                         post = try await xhsPostResolver.resolve(url: url)
                     }
-                    posts.append(post)
+                    if post.mediaItems.isEmpty {
+                        unresolved.append(url)
+                    } else {
+                        posts.append(post)
+                    }
                 } catch {
                     unresolved.append(url)
                     if firstErrorMessage == nil {
@@ -306,11 +314,12 @@ final class DirectDownloadViewModel: ObservableObject {
                 self.extraction = nil
                 self.isResolvingXPosts = false
                 if !resolvedSnapshot.isEmpty || !self.previewLinks.isEmpty {
+                    self.missedPosts = failedLinks.count
                     self.previewRemainder = ([self.previewRemainder] + failedLinks).filter { !$0.isEmpty }.joined(separator: "\n")
                     self.resolvedXPosts = resolvedSnapshot
                     self.showXPreviewSheet = true
                 } else {
-                    self.errorMessage = errSnapshot ?? "未能从帖子中解析出可下载的视频或图片。"
+                    self.extractionFailure = errSnapshot ?? "未能从帖子中解析出可下载的视频或图片。"
                 }
             }
         }

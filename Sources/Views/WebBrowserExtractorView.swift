@@ -18,7 +18,10 @@ final class WebBrowserController: NSObject, ObservableObject {
     @Published var isDesktopMode: Bool = false
     @Published var capturedItems: [CapturedMediaItem] = []
     @Published var activePlatform: SupportedWebPlatform?
-    @Published var statusBanner: String?
+    @Published var bannerMood: DumplingMood?
+    @Published var statusBanner: String? {
+        didSet { bannerMood = nil }
+    }
     @Published var originalRequest: UUID?
 
     let webView: WKWebView
@@ -343,10 +346,16 @@ struct WebBrowserExtractorView: View {
 
                 if let banner = controller.statusBanner {
                     HStack(spacing: 8) {
-                        Image(systemName: "info.circle.fill")
-                            .foregroundStyle(Color.accentColor)
-                        Text(banner)
-                            .font(.caption)
+                        if let mood = controller.bannerMood {
+                            Dumpling(mood: mood, size: 48)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(mood.extractionLine).font(.subheadline.bold())
+                                Text(banner).font(.caption)
+                            }
+                        } else {
+                            Image(systemName: "info.circle.fill").foregroundStyle(Color.accentColor)
+                            Text(banner).font(.caption)
+                        }
                         Spacer()
                         Button("关闭") {
                             controller.statusBanner = nil
@@ -474,6 +483,9 @@ struct WebBrowserExtractorView: View {
                     dismiss()
                     onSubmitMediaForDownload(selectedItems, cookieSnapshot)
                 }
+            }
+            .overlay(alignment: .top) {
+                if !controller.capturedItems.isEmpty { PetCelebration() }
             }
         }
     }

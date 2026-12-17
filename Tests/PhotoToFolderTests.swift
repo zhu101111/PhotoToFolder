@@ -29,6 +29,19 @@ final class PhotoToFolderTests: XCTestCase {
         model.cancelExtraction()
     }
 
+    func testDumplingDistinguishesPartialResultsAndPause() {
+        XCTAssertEqual(DumplingMood.outcome(succeeded: 2, failed: 0), .success)
+        XCTAssertEqual(DumplingMood.outcome(succeeded: 2, failed: 1), .partial)
+        XCTAssertEqual(DumplingMood.outcome(succeeded: 0, failed: 2), .failure)
+        XCTAssertEqual(DumplingMood.outcome(succeeded: 2, failed: 1, paused: true), .paused)
+    }
+
+    func testDumplingExtractionLines() {
+        XCTAssertEqual(DumplingMood.working.extractionLine, "努力抓取")
+        XCTAssertEqual(DumplingMood.success.extractionLine, "成功了")
+        XCTAssertEqual(DumplingMood.failure.extractionLine, "提取失败了绝对不是我的错")
+    }
+
     func testExtractionReportsActualLinkPosition() {
         var progress = ExtractionProgress(total: 3)
         XCTAssertEqual(progress.current, 1)

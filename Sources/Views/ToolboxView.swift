@@ -62,9 +62,11 @@ struct ToolboxView: View {
     @AppStorage("toolbox.order.v1") private var saved = ""
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editing = false
+    @State private var didSave = false
     @State private var path: [ToolboxItem] = []
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var savedFeedback: UUID?
     @State private var draft: [ToolboxItem] = []
 
     var body: some View {
@@ -97,6 +99,7 @@ struct ToolboxView: View {
                                     Button {
                                         AppHaptics.mediumAction()
                                         saved = item.pinned(in: items)
+                                        savedFeedback = UUID()
                                     } label: { Label("置顶为大卡片", systemImage: "pin") }
                                 }
                         }
@@ -116,10 +119,17 @@ struct ToolboxView: View {
                 .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: saved)
             }
             .background(MediaBackdrop())
+            .overlay(alignment: .top) {
+                if let key = savedFeedback {
+                    PetCelebration(title: "排序已保存").id(key)
+                }
+            }
             .navigationTitle("工具箱")
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: ToolboxItem.self) { $0.destination }
-            .sheet(isPresented: $editing) {
+            .sheet(isPresented: $editing, onDismiss: {
+                if didSave { savedFeedback = UUID(); didSave = false }
+            }) {
                 NavigationStack {
                     List {
                         Section {
@@ -147,6 +157,7 @@ struct ToolboxView: View {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("完成") {
                                 saved = draft.map(\.rawValue).joined(separator: ",")
+                                didSave = true
                                 AppHaptics.success()
                                 editing = false
                             }

@@ -27,20 +27,16 @@ struct ExtractionIndicator: View {
     let detail: String
     var cancel: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var size
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let layout = size.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 8))
             : AnyLayout(HStackLayout(spacing: 12))
         layout {
-            if reduceMotion {
-                ProgressView().tint(Obsidian.ice).frame(width: 46, height: 46)
-            } else {
-                ScanGlyph().accessibilityHidden(true)
-            }
+            Dumpling(mood: .working, size: 68)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline).foregroundStyle(Obsidian.silver)
+                Text(DumplingMood.working.extractionLine).font(.headline).foregroundStyle(Obsidian.silver)
+                Text(title).font(.subheadline).foregroundStyle(Obsidian.ice)
                 Text(detail).font(.footnote).foregroundStyle(Obsidian.muted)
             }
             .monospacedDigit()
@@ -66,32 +62,6 @@ struct ExtractionIndicator: View {
         .frame(maxWidth: 480)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-    }
-}
-
-private struct ScanGlyph: View {
-    @State private var scanning = false
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 7)
-                .fill(Obsidian.ice.opacity(0.21))
-                .frame(width: 34, height: 29)
-                .rotationEffect(.degrees(-12)).offset(x: -4, y: -4)
-            Image(systemName: "photo")
-                .font(.system(size: 31, weight: .medium))
-                .foregroundStyle(Obsidian.ice)
-                .background(Obsidian.panel, in: RoundedRectangle(cornerRadius: 6))
-            Capsule()
-                .fill(LinearGradient(colors: [.clear, Obsidian.ice, .white, Obsidian.ice, .clear],
-                                     startPoint: .leading, endPoint: .trailing))
-                .frame(width: 46, height: 2)
-                .shadow(color: Obsidian.ice, radius: 4)
-                .offset(y: scanning ? 15 : -15)
-                .animation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true), value: scanning)
-        }
-        .frame(width: 46, height: 46)
-        .onAppear { scanning = true }
     }
 }
 

@@ -122,19 +122,7 @@ struct FolderImportView: View {
                 onDismiss: viewModel.dismissProgressSheet
             )
         }
-        .alert(
-            "提示",
-            isPresented: Binding(
-                get: { viewModel.errorMessage != nil },
-                set: { if !$0 { viewModel.errorMessage = nil } }
-            )
-        ) {
-            Button("确定", role: .cancel) {
-                viewModel.errorMessage = nil
-            }
-        } message: {
-            Text(viewModel.errorMessage ?? "")
-        }
+        .petNotice($viewModel.errorMessage)
     }
 
     private var destinationModeSection: some View {
@@ -231,7 +219,7 @@ struct FolderImportView: View {
 
             if viewModel.isScanning {
                 HStack(spacing: 10) {
-                    ProgressView()
+                    Dumpling(mood: .working, size: 48, symbol: "magnifyingglass")
                     Text(viewModel.isFolderSyncMode
                          ? "正在扫描来源并比对目标文件夹已有文件…"
                          : "正在扫描文件夹并比对相册已有文件…")

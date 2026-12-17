@@ -85,19 +85,7 @@ struct ContentView: View {
                 onDismiss: viewModel.dismissProgressSheet
             )
         }
-        .alert(
-            "提示",
-            isPresented: Binding(
-                get: { viewModel.errorMessage != nil },
-                set: { if !$0 { viewModel.errorMessage = nil } }
-            )
-        ) {
-            Button("确定", role: .cancel) {
-                viewModel.errorMessage = nil
-            }
-        } message: {
-            Text(viewModel.errorMessage ?? "")
-        }
+        .petNotice($viewModel.errorMessage)
     }
 
     private var mainContent: some View {
@@ -117,7 +105,7 @@ struct ContentView: View {
                 if viewModel.isLoadingAlbums && viewModel.albums.isEmpty {
                     Section {
                         HStack(spacing: 12) {
-                            ProgressView()
+                            Dumpling(mood: .working, size: 44)
                             Text("正在读取相簿列表…")
                                 .foregroundStyle(.secondary)
                         }

@@ -111,6 +111,7 @@ struct VideoConverterView: View {
     @State private var liveProgress: VideoTranscodeProgress?
     @State private var convertTask: Task<Void, Never>?
     @State private var previewItem: ConverterPreviewSheetItem?
+    @State private var conversionMood: DumplingMood?
     @State private var alertMessage: String?
 
     private let folderBookmarkStore = FolderBookmarkStore(
@@ -130,6 +131,9 @@ struct VideoConverterView: View {
             List {
                 if isConverting {
                     liveProgressSection
+                } else if let mood = conversionMood, !items.isEmpty {
+                    PetLine(mood: mood, text: mood == .success ? "转换完成" : mood == .paused ? "已停止转换" :
+                        mood == .partial ? "部分视频转换失败" : "转换失败", symbol: "film")
                 }
 
                 pickSourceSection
@@ -173,17 +177,7 @@ struct VideoConverterView: View {
         .sheet(item: $previewItem) { preview in
             ConverterVideoPreviewSheet(title: preview.title, url: preview.url)
         }
-        .alert(
-            "提示",
-            isPresented: Binding(
-                get: { alertMessage != nil },
-                set: { if !$0 { alertMessage = nil } }
-            )
-        ) {
-            Button("确定", role: .cancel) { alertMessage = nil }
-        } message: {
-            Text(alertMessage ?? "")
-        }
+        .petNotice($alertMessage)
         .onAppear {
             if destinationFolderURL == nil {
                 destinationFolderURL = folderBookmarkStore.restoreFolderURL()
@@ -200,6 +194,7 @@ struct VideoConverterView: View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
+                    Dumpling(mood: .working, size: 44, symbol: "film")
                     Label("正在转换第 \(currentItemIndex + 1) / \(items.count) 个视频", systemImage: "film.stack.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.indigo)
@@ -547,6 +542,7 @@ struct VideoConverterView: View {
         let currentTarget = saveTarget
         let outputFolder = destinationFolderURL
 
+        conversionMood = nil
         isConverting = true
         currentItemIndex = 0
         liveProgress = nil
@@ -665,7 +661,9 @@ struct VideoConverterView: View {
             await MainActor.run {
                 isConverting = false
                 liveProgress = nil
-                if successCount > 0 || failCount > 0 {
+                guard !Task.isCancelled else { return }
+                conversionMood = .outcome(succeeded: successCount, failed: failCount)
+                if successCount > 0 && failCount == 0 {
                     AppHaptics.success()
                 }
             }
@@ -673,6 +671,7 @@ struct VideoConverterView: View {
     }
 
     private func cancelConversion() {
+        conversionMood = .paused
         convertTask?.cancel()
         VideoTranscoderService.cancelActiveTranscode()
         isConverting = false

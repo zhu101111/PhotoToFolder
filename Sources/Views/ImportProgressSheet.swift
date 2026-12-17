@@ -94,11 +94,7 @@ struct ImportProgressSheet: View {
         List {
             Section {
                 VStack(spacing: 16) {
-                    Image(systemName: isFolderSync ? "doc.on.doc.fill" : "photo.badge.plus")
-                        .font(.system(size: 44))
-                        .foregroundStyle(Color.accentColor)
-                        .symbolRenderingMode(.hierarchical)
-                        .padding(.top, 6)
+                    Dumpling(mood: .working, size: 82, symbol: "photo.fill")
 
                     VStack(spacing: 6) {
                         HStack {
@@ -260,12 +256,10 @@ struct ImportProgressSheet: View {
         List {
             Section {
                 VStack(spacing: 10) {
-                    Image(systemName: statusIconName(for: summary.stopReason))
-                        .font(.system(size: 46))
-                        .foregroundStyle(statusColor(for: summary.stopReason))
-                        .symbolRenderingMode(.hierarchical)
-
-                    Text(statusTitle(for: summary.stopReason))
+                    let mood = DumplingMood.outcome(succeeded: summary.importedFiles + summary.relocatedFiles,
+                                                    failed: summary.failedFiles, paused: summary.isIncomplete)
+                    Dumpling(mood: mood, size: 84, symbol: "checkmark")
+                    Text(mood == .failure ? "\(actionNoun)失败" : mood == .partial ? "部分项目未完成" : statusTitle(for: summary.stopReason))
                         .font(.title3.weight(.semibold))
 
                     Text("已处理 \(summary.processedFiles) / \(summary.totalFiles) 项 · 用时 \(formattedDuration(summary.durationSeconds))")
@@ -371,24 +365,6 @@ struct ImportProgressSheet: View {
             return "\(speedText) · 约剩 \(formattedDuration(eta))"
         }
         return speedText
-    }
-
-    private func statusIconName(for reason: ExportStopReason) -> String {
-        switch reason {
-        case .completed: return "checkmark.circle.fill"
-        case .userCancelled: return "pause.circle.fill"
-        case .backgroundExpired: return "clock.badge.exclamationmark.fill"
-        case .outOfDiskSpace: return "externaldrive.badge.exclamationmark"
-        }
-    }
-
-    private func statusColor(for reason: ExportStopReason) -> Color {
-        switch reason {
-        case .completed: return .green
-        case .userCancelled: return .orange
-        case .backgroundExpired: return .orange
-        case .outOfDiskSpace: return .red
-        }
     }
 
     private func statusTitle(for reason: ExportStopReason) -> String {
