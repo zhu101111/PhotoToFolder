@@ -65,28 +65,16 @@ struct SubtleRowButtonStyle: ButtonStyle {
 struct SubtleProminentCapsuleStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
-    var tint: Color = Color(red: 0.01, green: 0.42, blue: 0.44)
+    var tint: Color? = nil
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(.white)
-            .background(
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: isEnabled
-                                ? [tint.opacity(0.92), tint]
-                                : [Color(.systemGray4), Color(.systemGray4)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-            )
-            .overlay(
-                Capsule()
-                    .strokeBorder(Color.white.opacity(isEnabled ? 0.22 : 0), lineWidth: 0.5)
-            )
-            .shadow(color: isEnabled ? tint.opacity(configuration.isPressed ? 0.12 : 0.24) : .clear, radius: configuration.isPressed ? 3 : 6, y: configuration.isPressed ? 1 : 3)
+        let fill = tint ?? Obsidian.ice
+        return configuration.label
+            .frame(minHeight: 44)
+            .foregroundStyle(isEnabled ? (tint == nil ? Obsidian.base : Color.white) : Obsidian.muted)
+            .background(Capsule().fill(isEnabled ? fill : Obsidian.panel))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.7))
+            .brightness(configuration.isPressed && isEnabled ? -0.09 : 0)
             .scaleEffect(!reduceMotion && configuration.isPressed && isEnabled ? 0.96 : 1.0)
             .opacity(configuration.isPressed && isEnabled ? 0.9 : 1.0)
             .animation(reduceMotion ? nil : .spring(response: configuration.isPressed ? 0.18 : 0.35, dampingFraction: 0.68), value: configuration.isPressed)
@@ -102,26 +90,11 @@ struct AppIconBadge: View {
     var iconSize: CGFloat = 15
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [tint.opacity(0.84), tint],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.5)
-                )
-
-            Image(systemName: systemName)
-                .font(.system(size: iconSize, weight: .semibold))
-                .foregroundStyle(.white)
-        }
-        .frame(width: size, height: size)
-        .shadow(color: tint.opacity(0.22), radius: 3, y: 1.5)
+        Image(systemName: systemName)
+            .font(.system(size: iconSize, weight: .medium))
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: size * 0.3))
     }
 }
 
@@ -132,12 +105,8 @@ struct AppPlatformBadge: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(backgroundGradient)
-                .overlay(
-                    RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.2), lineWidth: 0.5)
-                )
-
+                .fill(Obsidian.panel)
+                .overlay(RoundedRectangle(cornerRadius: size * 0.28).strokeBorder(Color.white.opacity(0.12)))
             switch platform {
             case .x:
                 Text("𝕏")
@@ -154,38 +123,6 @@ struct AppPlatformBadge: View {
             }
         }
         .frame(width: size, height: size)
-        .shadow(color: shadowColor.opacity(0.26), radius: 4, y: 2)
-    }
-
-    private var backgroundGradient: LinearGradient {
-        switch platform {
-        case .x:
-            return LinearGradient(
-                colors: [Color(red: 0.22, green: 0.24, blue: 0.28), Color(red: 0.08, green: 0.09, blue: 0.11)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        case .douyin:
-            return LinearGradient(
-                colors: [Color(red: 0.32, green: 0.28, blue: 0.85), Color(red: 0.14, green: 0.12, blue: 0.36)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        case .xiaohongshu:
-            return LinearGradient(
-                colors: [Color(red: 1.0, green: 0.26, blue: 0.36), Color(red: 0.88, green: 0.11, blue: 0.24)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
-    }
-
-    private var shadowColor: Color {
-        switch platform {
-        case .x: return Color.black
-        case .douyin: return Color.indigo
-        case .xiaohongshu: return Color.red
-        }
     }
 }
 
@@ -447,18 +384,36 @@ struct MediaShortcut: View {
     }
 }
 
+enum Obsidian {
+    static let base = Color(red: 0.035, green: 0.052, blue: 0.078)
+    static let panel = Color(red: 0.095, green: 0.122, blue: 0.162)
+    static let ice = Color(red: 0.58, green: 0.80, blue: 1)
+    static let silver = Color(red: 0.89, green: 0.915, blue: 0.96)
+    static let muted = Color(red: 0.69, green: 0.73, blue: 0.79)
+}
+
 struct MediaBackdrop: View {
-    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        Obsidian.base.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+struct IceSelectionMark: View {
+    let selected: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let night = scheme == .dark
-        LinearGradient(colors: night ? [Color(red: 0.035, green: 0.15, blue: 0.17),
-                                        Color(red: 0.035, green: 0.055, blue: 0.075), Color.black]
-                                      : [Color(red: 0.84, green: 0.95, blue: 0.93),
-                                         Color(red: 0.945, green: 0.96, blue: 0.97),
-                                         Color(red: 0.91, green: 0.93, blue: 0.96)],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-            .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+        ZStack {
+            Circle().strokeBorder(Obsidian.muted.opacity(0.65), lineWidth: 1.5)
+            Circle().fill(Obsidian.ice)
+                .overlay(Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Obsidian.base))
+                .scaleEffect(reduceMotion || selected ? 1 : 0.45)
+                .opacity(selected ? 1 : 0)
+        }
+        .frame(width: 23, height: 23)
+        .animation(reduceMotion ? nil : .spring(response: 0.29, dampingFraction: 0.62), value: selected)
+        .accessibilityHidden(true)
     }
 }
 

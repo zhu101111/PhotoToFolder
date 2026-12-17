@@ -32,6 +32,7 @@ struct DirectDownloadView: View {
     @State private var selectedHistoryRecord: DownloadHistoryRecord?
     @State private var copiedRecordId: UUID?
     @State private var copiedTaskId: UUID?
+    @State private var confirmStop = false
     @State private var showClearRecordsConfirm = false
 
     private static let historyDateFormatter: DateFormatter = {
@@ -427,7 +428,7 @@ struct DirectDownloadView: View {
                     HStack(spacing: 12) {
                         AppIconBadge(
                             systemName: viewModel.destinationFolderURL == nil ? "folder.badge.plus" : "folder.fill",
-                            tint: viewModel.destinationFolderURL == nil ? .orange : Color.accentColor
+                            tint: Color.accentColor
                         )
 
                         VStack(alignment: .leading, spacing: 2) {
@@ -894,9 +895,9 @@ struct DirectDownloadView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     if viewModel.isResolvingXPosts {
-                        Text("正在解析帖子媒体…")
+                        Label("正在提取媒体…", systemImage: "magnifyingglass")
                             .font(.subheadline.weight(.semibold))
-                        Text("自动提取高清视频、实况与无水印原图")
+                        Text("提取后可预览并勾选")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else if viewModel.isCheckingDuplicates {
@@ -943,7 +944,7 @@ struct DirectDownloadView: View {
                     HStack(spacing: 8) {
                         Button(role: .destructive) {
                             AppHaptics.lightTap()
-                            viewModel.cancelAllDownloads()
+                            confirmStop = true
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "stop.fill")
@@ -958,6 +959,12 @@ struct DirectDownloadView: View {
                         }
                         .buttonStyle(SubtleProminentCapsuleStyle(tint: .red))
                         .accessibilityLabel("全部停止")
+                        .confirmationDialog("停止所有下载？", isPresented: $confirmStop, titleVisibility: .visible) {
+                            Button("全部停止", role: .destructive) { viewModel.cancelAllDownloads() }
+                            Button("继续下载", role: .cancel) {}
+                        } message: {
+                            Text("正在下载和排队的任务都会停止。")
+                        }
 
                         if !viewModel.parsedURLs.isEmpty {
                             Button {
@@ -1000,7 +1007,7 @@ struct DirectDownloadView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .background(.ultraThinMaterial)
+        .background(Obsidian.base)
     }
 
     // MARK: - Helpers

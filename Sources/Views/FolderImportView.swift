@@ -155,7 +155,7 @@ struct FolderImportView: View {
                     HStack(spacing: 12) {
                         AppIconBadge(
                             systemName: viewModel.destinationFolderURL == nil ? "folder.badge.plus" : "externaldrive.fill.badge.checkmark",
-                            tint: viewModel.destinationFolderURL == nil ? .orange : .blue
+                            tint: Color.accentColor
                         )
 
                         VStack(alignment: .leading, spacing: 2) {
@@ -199,7 +199,7 @@ struct FolderImportView: View {
                 HStack(spacing: 12) {
                     AppIconBadge(
                         systemName: viewModel.sourceFolderURL == nil ? "folder.badge.questionmark" : "folder.fill",
-                        tint: viewModel.sourceFolderURL == nil ? .orange : .green
+                        tint: Color.accentColor
                     )
 
                     VStack(alignment: .leading, spacing: 2) {
@@ -286,7 +286,7 @@ struct FolderImportView: View {
                             )
                         } label: {
                             HStack(spacing: 12) {
-                                AppIconBadge(systemName: "film.stack.fill", tint: .indigo)
+                                AppIconBadge(systemName: "film.stack.fill", tint: Color.accentColor)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("需要转换的视频")
                                         .font(.body.weight(.medium))
@@ -298,7 +298,7 @@ struct FolderImportView: View {
                                 Spacer()
                                 Text("\(scan.incompatibleVideoCount) 项")
                                     .font(.subheadline.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(.indigo)
+                                    .foregroundStyle(Obsidian.ice)
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(Color(.tertiaryLabel))
@@ -422,20 +422,10 @@ struct FolderImportView: View {
                 HStack(spacing: 12) {
                     Button {
                         AppHaptics.selection()
-                        withAnimation(.spring(response: 0.22, dampingFraction: 0.76)) {
-                            viewModel.toggleGroup(group)
-                        }
+                        viewModel.toggleGroup(group)
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: viewModel.selectedGroupIds.contains(group.id) ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 22))
-                                .foregroundStyle(
-                                    viewModel.selectedGroupIds.contains(group.id)
-                                        ? Color.accentColor
-                                        : Color(.tertiaryLabel)
-                                )
-                                .scaleEffect(viewModel.selectedGroupIds.contains(group.id) ? 1.04 : 1.0)
-                                .animation(.spring(response: 0.22, dampingFraction: 0.72), value: viewModel.selectedGroupIds.contains(group.id))
+                            IceSelectionMark(selected: viewModel.selectedGroupIds.contains(group.id))
 
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
@@ -444,7 +434,7 @@ struct FolderImportView: View {
                                         .foregroundStyle(.primary)
                                         .lineLimit(1)
                                     if group.actionableCount == 0 && group.alreadyImportedCount > 0 {
-                                        Text("已全有")
+                                        Text("已存在")
                                             .font(.caption2.weight(.semibold))
                                             .foregroundStyle(.green)
                                             .padding(.horizontal, 6)
@@ -461,10 +451,10 @@ struct FolderImportView: View {
                                     if group.incompatibleVideoCount > 0 {
                                         Text("需转码 \(group.incompatibleVideoCount)")
                                             .font(.caption2.weight(.semibold).monospacedDigit())
-                                            .foregroundStyle(.indigo)
+                                            .foregroundStyle(Obsidian.ice)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
-                                            .background(Color.indigo.opacity(0.13), in: Capsule())
+                                            .background(Obsidian.ice.opacity(0.13), in: Capsule())
                                     }
                                 }
                                 Text(groupSubtitle(group))
@@ -478,6 +468,7 @@ struct FolderImportView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(SubtleRowButtonStyle())
+                    .accessibilityAddTraits(viewModel.selectedGroupIds.contains(group.id) ? .isSelected : [])
 
                     Button {
                         AppHaptics.lightTap()
@@ -559,6 +550,11 @@ struct FolderImportView: View {
                         Text("在「保存到哪里」中选择文件夹")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    } else if viewModel.isScanning {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text("正在扫描文件夹…").font(.subheadline)
+                        }
                     } else if viewModel.scanResult != nil {
                         if viewModel.options.incrementalSkip && (skippedCount > 0 || relocateCount > 0) {
                             Text(
@@ -617,7 +613,7 @@ struct FolderImportView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .background(.ultraThinMaterial)
+        .background(Obsidian.base)
     }
 
     private func groupSubtitle(_ group: ImportFolderGroup) -> String {

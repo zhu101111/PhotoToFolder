@@ -12,9 +12,7 @@ struct AlbumRowView: View {
     var body: some View {
         Button {
             AppHaptics.selection()
-            withAnimation(.spring(response: 0.22, dampingFraction: 0.76)) {
-                onToggle()
-            }
+            onToggle()
         } label: {
             HStack(spacing: 12) {
                 ZStack {
@@ -54,16 +52,13 @@ struct AlbumRowView: View {
 
                 Spacer(minLength: 8)
 
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 22))
-                    .foregroundStyle(isSelected ? Color.accentColor : Color(.tertiaryLabel))
-                    .scaleEffect(isSelected ? 1.04 : 1.0)
-                    .animation(.spring(response: 0.22, dampingFraction: 0.72), value: isSelected)
+                IceSelectionMark(selected: isSelected)
             }
             .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
         .buttonStyle(SubtleRowButtonStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .task(id: album.coverAssetId) {
             guard let assetId = album.coverAssetId else { return }
             thumbnail = await loadThumbnail(assetId, CGSize(width: 120, height: 120))

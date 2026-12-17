@@ -260,7 +260,7 @@ struct ContentView: View {
                 HStack(spacing: 12) {
                     AppIconBadge(
                         systemName: viewModel.destinationURL == nil ? "folder.badge.plus" : "folder.fill",
-                        tint: viewModel.destinationURL == nil ? .orange : Color.accentColor
+                        tint: Color.accentColor
                     )
 
                     VStack(alignment: .leading, spacing: 2) {
@@ -329,7 +329,7 @@ struct ContentView: View {
                     else { showRecentlySavedPicker = true }
                 } label: {
                     MediaShortcut(symbol: "clock.arrow.circlepath", title: "最近保存",
-                                  detail: "按保存时间从新到旧选", tint: .teal)
+                                  detail: "按保存时间从新到旧选", tint: Color.accentColor)
                 }
                 Button {
                     AppHaptics.lightTap()
@@ -337,7 +337,7 @@ struct ContentView: View {
                     else { showAssetPicker = true }
                 } label: {
                     MediaShortcut(symbol: "photo.on.rectangle", title: "从图库挑选",
-                                  detail: "选好照片或视频后导出", tint: .indigo)
+                                  detail: "选好照片或视频后导出", tint: Color.accentColor)
                 }
             }
             .buttonStyle(SubtlePressButtonStyle())
@@ -380,7 +380,12 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(viewModel.selectedAlbumIds.isEmpty ? "勾选相簿可批量导出" : "已选 \(viewModel.selectedAlbumIds.count) 个相簿")
                         .font(.subheadline.weight(.semibold))
-                    if let estimate = viewModel.preflightEstimate {
+                    if viewModel.isEstimatingPreflight {
+                        HStack {
+                            ProgressView().controlSize(.mini)
+                            Text("正在核对已导出项目").font(.caption).foregroundStyle(.secondary)
+                        }
+                    } else if let estimate = viewModel.preflightEstimate {
                         Text("待新增 \(estimate.pendingAssets) 项 · 跳过 \(estimate.alreadyExportedAssets) 项")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -415,7 +420,7 @@ struct ContentView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .background(.ultraThinMaterial)
+        .background(Obsidian.base)
     }
 
     private var optionsSheet: some View {

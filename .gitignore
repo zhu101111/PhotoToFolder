@@ -16,3 +16,5 @@ xcuserdata/
 # SwiftPM / temporary
 .build/
 .swiftpm/
+
+/android/.signing/
