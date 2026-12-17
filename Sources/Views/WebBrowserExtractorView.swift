@@ -19,6 +19,7 @@ final class WebBrowserController: NSObject, ObservableObject {
     @Published var capturedItems: [CapturedMediaItem] = []
     @Published var activePlatform: SupportedWebPlatform?
     @Published var statusBanner: String?
+    @Published var originalRequest: UUID?
 
     let webView: WKWebView
     private var pixivScan: Task<Void, Never>?
@@ -26,6 +27,7 @@ final class WebBrowserController: NSObject, ObservableObject {
     private func trackPixiv(_ url: URL) {
         let next = PixivStudio.artwork(url)
         guard next != pixivWork else { return }
+        originalRequest = nil
         pixivWork = next
         pixivScan?.cancel()
         guard let id = next else { return }
@@ -315,6 +317,7 @@ struct WebBrowserExtractorView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var controller = WebBrowserController()
     @State private var showCapturedPicker = false
+    @State private var scanTask: Task<Void, Never>?
     @State private var showCookieImportSheet = false
     @State private var searchTerm = ""
     @State private var searchSite = "Pixiv"
@@ -330,6 +333,7 @@ struct WebBrowserExtractorView: View {
                     Button("提取当前 Pixiv 作品原图（含多页）") {
                         Task { await controller.loadPixivOriginals() }
                     }.buttonStyle(.bordered)
+                    .disabled(controller.originalRequest != nil || scanTask != nil)
                 }
 
                 if controller.isLoading {
@@ -357,6 +361,16 @@ struct WebBrowserExtractorView: View {
                 WebViewContainer(webView: controller.webView)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+                    .overlay(alignment: .bottom) {
+                        if scanTask != nil {
+                            ExtractionIndicator(title: "正在提取网页内容", detail: "正在查找图片和视频") {
+                                cancelScan()
+                            }
+                        } else if controller.originalRequest != nil {
+                            ExtractionIndicator(title: "正在提取多页原图", detail: "读取完成后可预览并选取图片")
+                                .allowsHitTesting(false)
+                        }
+                    }
                 bottomToolbar
             }
             .navigationTitle(controller.activePlatform?.displayName ?? "内置浏览器")
@@ -412,6 +426,8 @@ struct WebBrowserExtractorView: View {
             controller.load(url: initialURL, preferredPlatform: initialPlatform)
         }
         .onDisappear {
+            cancelScan()
+            controller.originalRequest = nil
             controller.detachScriptHandler()
         }
         .sheet(isPresented: $showSearch) {
@@ -460,6 +476,11 @@ struct WebBrowserExtractorView: View {
                 }
             }
         }
+    }
+
+    private func cancelScan() {
+        scanTask?.cancel()
+        scanTask = nil
     }
 
     private var platformAndAddressHeader: some View {
@@ -554,9 +575,15 @@ struct WebBrowserExtractorView: View {
                 Spacer()
 
                 Button {
-                    Task { @MainActor in
+                    guard scanTask == nil else { return }
+                    let page = controller.webView.url
+                    AppHaptics.lightTap()
+                    scanTask = Task { @MainActor in
                         await controller.triggerDOMScan()
-                        try? await Task.sleep(nanoseconds: 180_000_000)
+                        do { try await Task.sleep(nanoseconds: 180_000_000) } catch { return }
+                        guard !Task.isCancelled else { return }
+                        scanTask = nil
+                        guard controller.webView.url == page else { return }
                         showCapturedPicker = true
                     }
                 } label: {
@@ -573,6 +600,7 @@ struct WebBrowserExtractorView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .clipShape(Capsule())
+                .disabled(scanTask != nil || controller.originalRequest != nil)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)

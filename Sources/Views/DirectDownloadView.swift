@@ -61,6 +61,9 @@ struct DirectDownloadView: View {
                 .listStyle(.insetGrouped).mediaListBackground()
                 .scrollDismissesKeyboard(.interactively)
 
+                if viewModel.isResolvingXPosts && viewModel.extraction == nil {
+                    ExtractionIndicator(title: "正在重新提取", detail: "提取完成后将重试下载")
+                }
                 bottomBar
             }
             .alert(
@@ -125,6 +128,15 @@ struct DirectDownloadView: View {
                     }
                     .fontWeight(.semibold)
                 }
+            }
+        }
+        .overlay {
+            if let progress = viewModel.extraction {
+                ExtractionOverlay(progress: progress) {
+                    AppHaptics.lightTap()
+                    viewModel.cancelExtraction()
+                }
+                .id(progress.id)
             }
         }
         .onAppear {
@@ -895,9 +907,9 @@ struct DirectDownloadView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     if viewModel.isResolvingXPosts {
-                        Label("正在提取媒体…", systemImage: "magnifyingglass")
+                        Text("正在读取作品…")
                             .font(.subheadline.weight(.semibold))
-                        Text("提取后可预览并勾选")
+                        Text(viewModel.extraction == nil ? "正在重试" : "完成后自动打开预览")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else if viewModel.isCheckingDuplicates {
@@ -992,9 +1004,13 @@ struct DirectDownloadView: View {
                         viewModel.previewXPostsFromInput()
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: viewModel.isBrowserOnlyInput ? "safari.fill" : "arrow.down.circle.fill")
-                                .font(.subheadline.weight(.semibold))
-                            Text(viewModel.isBrowserOnlyInput ? "打开网页" : "预览内容")
+                            if viewModel.isResolvingXPosts {
+                                ProgressView().controlSize(.small).tint(Obsidian.ice)
+                            } else {
+                                Image(systemName: viewModel.isBrowserOnlyInput ? "safari.fill" : "arrow.down.circle.fill")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            Text(viewModel.isResolvingXPosts ? "提取中" : (viewModel.isBrowserOnlyInput ? "打开网页" : "预览内容"))
                                 .font(.headline)
                         }
                         .padding(.horizontal, 18)

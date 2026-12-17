@@ -8,6 +8,47 @@ import XCTest
 @testable import PhotoToFolder
 
 final class PhotoToFolderTests: XCTestCase {
+    @MainActor
+    func testCancelExtractionKeepsInputAndAllowsRestart() {
+        let model = DirectDownloadViewModel()
+        let input = "https://v.douyin.com/iABC123/"
+        model.inputText = input
+        model.previewXPostsFromInput()
+        let first = model.extraction?.id
+        XCTAssertNotNil(first)
+        model.previewXPostsFromInput()
+        XCTAssertEqual(model.extraction?.id, first)
+        model.cancelExtraction()
+        XCTAssertNil(model.extraction)
+        XCTAssertFalse(model.isResolvingXPosts)
+        XCTAssertFalse(model.showXPreviewSheet)
+        XCTAssertTrue(model.tasks.isEmpty)
+        XCTAssertEqual(model.inputText, input)
+        model.previewXPostsFromInput()
+        XCTAssertNotEqual(model.extraction?.id, first)
+        model.cancelExtraction()
+    }
+
+    func testExtractionReportsActualLinkPosition() {
+        var progress = ExtractionProgress(total: 3)
+        XCTAssertEqual(progress.current, 1)
+        progress.advance(to: 2)
+        XCTAssertEqual(progress.title, "正在提取第 2 / 3 条")
+        progress.advance(to: 1)
+        XCTAssertEqual(progress.current, 2)
+        progress.advance(to: 4)
+        XCTAssertEqual(progress.current, 3)
+    }
+
+    func testExtractionWaitFeedbackAndIdentity() {
+        let progress = ExtractionProgress(total: 1)
+        XCTAssertNotEqual(progress.id, ExtractionProgress(total: 1).id)
+        XCTAssertFalse(progress.title.contains("/"))
+        XCTAssertTrue(progress.detail(at: progress.started).contains("预览"))
+        XCTAssertTrue(progress.detail(at: progress.started.addingTimeInterval(4)).contains("4 秒"))
+        XCTAssertTrue(progress.detail(at: progress.started.addingTimeInterval(12)).contains("多图"))
+    }
+
     func testToolboxPinPreservesRemainingOrder() {
         let items = ToolboxItem.ordered("converter,live,dates,player,cleanup")
         let result = ToolboxItem.ordered(ToolboxItem.dates.pinned(in: items))

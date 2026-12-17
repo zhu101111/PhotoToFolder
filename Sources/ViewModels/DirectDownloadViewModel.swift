@@ -25,6 +25,8 @@ final class DirectDownloadViewModel: ObservableObject {
     @Published var activeDownloadCount: Int = 0
     @Published var queuedDownloadCount: Int = 0
     @Published var isResolvingXPosts: Bool = false
+    @Published private(set) var extraction: ExtractionProgress?
+    private var extractionTask: Task<Void, Never>?
     @Published var isCheckingDuplicates: Bool = false
     @Published var pendingDuplicatePrompt: PendingDownloadDuplicatePrompt?
     @Published var previewLinks: [XResolvedMediaItem] = []
@@ -224,6 +226,14 @@ final class DirectDownloadViewModel: ObservableObject {
 
     // MARK: - X, Douyin & Xiaohongshu Post Preview & Selective Download
 
+    func cancelExtraction() {
+        guard extraction != nil else { return }
+        extractionTask?.cancel()
+        extractionTask = nil
+        extraction = nil
+        isResolvingXPosts = false
+    }
+
     func previewXPostsFromInput() {
         let postURLs = parsedResolvablePostURLs
         guard !isResolvingXPosts, !isCheckingDuplicates else { return }
@@ -250,16 +260,25 @@ final class DirectDownloadViewModel: ObservableObject {
         }
 
         isResolvingXPosts = true
+        let progress = ExtractionProgress(total: postURLs.count)
+        extraction = progress
         let xPostResolver = xResolver
         let xhsPostResolver = xhsResolver
         let dyPostResolver = douyinResolver
 
-        Task.detached(priority: .userInitiated) {
+        extractionTask = Task.detached(priority: .userInitiated) {
             var posts: [XResolvedPost] = []
             var unresolved: [URL] = []
             var firstErrorMessage: String?
 
-            for url in postURLs {
+            for (offset, url) in postURLs.enumerated() {
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    if self.extraction?.id == progress.id {
+                        self.extraction?.advance(to: offset + 1)
+                    }
+                }
+                guard !Task.isCancelled else { return }
                 do {
                     let post: XResolvedPost
                     if XPostResolver.isXPostURL(url) {
@@ -282,6 +301,9 @@ final class DirectDownloadViewModel: ObservableObject {
             let resolvedSnapshot = posts
             let errSnapshot = firstErrorMessage
             await MainActor.run {
+                guard self.extraction?.id == progress.id else { return }
+                self.extractionTask = nil
+                self.extraction = nil
                 self.isResolvingXPosts = false
                 if !resolvedSnapshot.isEmpty || !self.previewLinks.isEmpty {
                     self.previewRemainder = ([self.previewRemainder] + failedLinks).filter { !$0.isEmpty }.joined(separator: "\n")

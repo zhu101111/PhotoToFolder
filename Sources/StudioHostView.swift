@@ -22,7 +22,13 @@ extension WebBrowserController {
         guard let page = webView.url, let id = PixivStudio.artwork(page) else {
             statusBanner = "请先打开 Pixiv 作品详情页"; return
         }
-        statusBanner = "正在读取作品 \(id) 的原图…"
+        guard originalRequest == nil else { return }
+        let request = UUID()
+        originalRequest = request
+        statusBanner = nil
+        defer {
+            if originalRequest == request { originalRequest = nil }
+        }
         do {
             let result = try await webView.callAsyncJavaScript("""
             if(location.origin !== 'https://www.pixiv.net') return [];
@@ -32,7 +38,7 @@ extension WebBrowserController {
             if(j.error || !Array.isArray(j.body)) return [];
             return j.body.map(p => [p.urls.original, p.urls.small || p.urls.regular || p.urls.original]);
             """, arguments: ["work":id], in: nil, in: .defaultClient)
-            guard PixivStudio.artwork(webView.url) == id else { return }
+            guard originalRequest == request, !Task.isCancelled, PixivStudio.artwork(webView.url) == id else { return }
             let rows = result as? [[String]] ?? []
             var pages: [CapturedMediaItem] = []
             for (i,row) in rows.enumerated() where row.count == 2 {
@@ -48,6 +54,9 @@ extension WebBrowserController {
             let keys = Set(pages.map(\.id))
             capturedItems = pages + capturedItems.filter { !keys.contains($0.id) }
             statusBanner = "已提取 \(pages.count) 张原图，请在素材列表勾选所需页"
-        } catch { statusBanner = "读取失败，请打开可访问的作品后重试" }
+        } catch {
+            guard originalRequest == request, !Task.isCancelled else { return }
+            statusBanner = "读取失败，请打开可访问的作品后重试"
+        }
     }
 }
