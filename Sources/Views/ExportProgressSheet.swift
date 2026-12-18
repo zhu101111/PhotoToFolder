@@ -23,7 +23,7 @@ struct ExportProgressSheet: View {
                     } else {
                         ProgressView("准备导出…")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Color(.systemGroupedBackground))
+                            .background(MediaTheme.canvas)
                     }
                 }
                 .navigationTitle(isExporting ? "正在导出" : "导出结果")
@@ -65,20 +65,8 @@ struct ExportProgressSheet: View {
         List {
             Section {
                 VStack(spacing: 16) {
-                    Dumpling(mood: .working, size: 82, symbol: "folder.fill")
-
-                    VStack(spacing: 6) {
-                        HStack {
-                            Text("总体进度")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text("\(Int(progress.fractionCompleted * 100))% · \(progress.processedAssets) / \(progress.totalAssets)")
-                                .font(.footnote.weight(.semibold).monospacedDigit())
-                        }
-                        ProgressView(value: progress.fractionCompleted)
-                            .progressViewStyle(.linear)
-                    }
+                    TransferMeter(kind: .export, fraction: progress.fractionCompleted,
+                                  completed: progress.processedAssets, total: progress.totalAssets)
 
                     if !progress.currentFileName.isEmpty {
                         VStack(spacing: 6) {
@@ -124,7 +112,7 @@ struct ExportProgressSheet: View {
                     failed: progress.failedFiles,
                     bytes: progress.totalBytesWritten
                 )
-                .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+                .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
             }
 
@@ -226,7 +214,7 @@ struct ExportProgressSheet: View {
                     failed: summary.failedFiles,
                     bytes: summary.totalBytesWritten
                 )
-                .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+                .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
             }
 
@@ -267,27 +255,11 @@ struct ExportProgressSheet: View {
 
     private func statsGrid(exported: Int, skipped: Int, failed: Int, bytes: Int64) -> some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            statCard(title: "新增导出", value: "\(exported)", color: .green)
-            statCard(title: "增量跳过", value: "\(skipped)", color: Color.accentColor)
-            statCard(title: "写入体积", value: formattedBytes(bytes), color: .primary)
-            statCard(title: "失败项", value: "\(failed)", color: failed > 0 ? .red : .secondary)
+            TransferStat(title: "新增导出", value: "\(exported)", color: MediaTheme.teal)
+            TransferStat(title: "已跳过", value: "\(skipped)", color: Color.accentColor)
+            TransferStat(title: "写入体积", value: formattedBytes(bytes), color: .primary)
+            TransferStat(title: "失败项", value: "\(failed)", color: failed > 0 ? .red : .secondary)
         }
-    }
-
-    private func statCard(title: String, value: String, color: Color) -> some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.title3.weight(.semibold).monospacedDigit())
-                .foregroundStyle(color)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var currentFileProgressLabel: String {

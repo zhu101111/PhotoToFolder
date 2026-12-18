@@ -102,7 +102,7 @@ struct DumplingFrame: View {
     private func draw(in original: GraphicsContext) {
         var ctx = original
         let ink = Color(red: 0.09, green: 0.14, blue: 0.22)
-        let blue = Obsidian.ice
+        let blue = MediaTheme.mint
         let shrug = mood == .failure
         let worried = shrug || mood == .partial
         let reach = pose.reach
@@ -121,7 +121,7 @@ struct DumplingFrame: View {
             p.addCurve(to: CGPoint(x: 12, y: 63), control1: CGPoint(x: 28, y: 87), control2: CGPoint(x: 12, y: 82))
             p.addCurve(to: CGPoint(x: 50, y: 19), control1: CGPoint(x: 12, y: 44), control2: CGPoint(x: 23, y: 19))
         }
-        ctx.fill(body, with: .linearGradient(Gradient(colors: [.white, Color(red: 0.91, green: 0.96, blue: 1), blue]),
+        ctx.fill(body, with: .linearGradient(Gradient(colors: [.white, Color(rgb: 0xE6FAF7), blue]),
                                             startPoint: CGPoint(x: 42, y: 25), endPoint: CGPoint(x: 60, y: 93)))
         let stroke = StrokeStyle(lineWidth: 3.2, lineCap: .round, lineJoin: .round)
         for sign: CGFloat in [-1, 1] {
@@ -217,8 +217,8 @@ struct PetCelebration: View {
             if visible {
                 PetLine(mood: mood, text: title)
                     .padding(.horizontal, 16).padding(.vertical, 4)
-                    .background(Obsidian.panel, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Obsidian.ice.opacity(0.3)))
+                    .background(MediaTheme.surface, in: Capsule())
+                    .overlay(Capsule().strokeBorder(MediaTheme.teal.opacity(0.3)))
                     .shadow(color: .black.opacity(0.3), radius: 8)
                     .padding(.top, 8)
                     .allowsHitTesting(false)
@@ -249,7 +249,7 @@ private struct PetNotice: ViewModifier {
             .overlay {
                 if let message {
                     ZStack {
-                        Color.black.opacity(0.60).ignoresSafeArea()
+                        Color.black.opacity(0.43).ignoresSafeArea()
                         VStack(spacing: 12) {
                             HStack(spacing: 12) {
                                 Dumpling(mood: mood, size: 68)
@@ -260,17 +260,17 @@ private struct PetNotice: ViewModifier {
                                 Text(message).fixedSize(horizontal: false, vertical: true)
                                 ScrollView { Text(message) }
                             }
-                            .font(.subheadline).foregroundStyle(Obsidian.silver)
+                            .font(.subheadline).foregroundStyle(MediaTheme.ink)
                             Button { self.message = nil } label: {
                                 Text("确定").font(.headline).frame(minWidth: 100)
                             }
-                            .buttonStyle(SubtleProminentCapsuleStyle())
+                            .buttonStyle(MediaActionStyle())
                         }
                         .multilineTextAlignment(.center)
                         .padding(20)
                         .frame(maxWidth: 360)
-                        .background(Obsidian.panel, in: RoundedRectangle(cornerRadius: 24))
-                        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Obsidian.ice.opacity(0.22)))
+                        .background(MediaTheme.surface, in: RoundedRectangle(cornerRadius: 24))
+                        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(MediaTheme.teal.opacity(0.22)))
                         .padding(16)
                     }
                     .accessibilityAddTraits(.isModal)

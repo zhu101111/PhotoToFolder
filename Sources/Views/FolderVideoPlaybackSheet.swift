@@ -516,7 +516,7 @@ private struct VideoScrubberRow: View {
                     }
                 }
             )
-            .tint(.white)
+            .tint(MediaTheme.mint)
 
             Text(FolderVideoLibraryService.formatDuration(clock.durationSeconds))
                 .font(.caption2.monospacedDigit())
@@ -1321,7 +1321,7 @@ struct FolderVideoPlaybackSheet: View {
                             bridge.restartFromBeginning()
                         }
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(.teal)
+                        .foregroundStyle(MediaTheme.mint)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -1544,7 +1544,7 @@ struct FolderVideoPlaybackSheet: View {
                 HStack(spacing: 5) {
                     Image(systemName: "wand.and.stars")
                         .font(.caption2)
-                    Text("已通过内置 FFmpeg 转换兼容播放")
+                    Text("已转换为兼容格式")
                         .font(.caption2.weight(.medium))
                 }
                 .foregroundStyle(.white.opacity(0.92))
@@ -1563,7 +1563,7 @@ struct FolderVideoPlaybackSheet: View {
                         bridge.restartFromBeginning()
                     }
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(.teal)
+                    .foregroundStyle(MediaTheme.mint)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
@@ -1593,7 +1593,7 @@ struct FolderVideoPlaybackSheet: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(Color.blue.opacity(0.82), in: Capsule())
+                        .background(MediaTheme.action.opacity(0.9), in: Capsule())
 
                     if currentItem.isExtendedFormat {
                         Text(currentItem.fileExtensionBadge)
@@ -1759,6 +1759,7 @@ struct FolderVideoPlaybackSheet: View {
                     }
                 }
             }
+            .mediaListBackground()
             .navigationTitle("本目录选集（\(session.playlist.count)）")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

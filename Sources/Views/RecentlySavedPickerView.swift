@@ -17,9 +17,7 @@ struct RecentlySavedPickerView: View {
     @State private var isLoading: Bool = false
 
     private let columns = [
-        GridItem(.flexible(), spacing: 4),
-        GridItem(.flexible(), spacing: 4),
-        GridItem(.flexible(), spacing: 4)
+        GridItem(.adaptive(minimum: 100, maximum: 174), spacing: 5)
     ]
 
     init(
@@ -46,21 +44,21 @@ struct RecentlySavedPickerView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    Text("严格按保存到相册的先后排列，刚下载的旧日期图片或视频永远排在最前面。")
+                    Text("按保存时间从新到旧排列，拍摄日期不影响顺序。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(Color(.systemGroupedBackground))
+                .background(MediaTheme.canvas)
 
                 Divider()
 
                 Group {
                     if isLoading && items.isEmpty {
                         VStack(spacing: 12) {
-                            ProgressView()
+                            MotionIcon(kind: .recent, size: 76, running: true)
                             Text("正在读取最近保存…")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
@@ -93,7 +91,7 @@ struct RecentlySavedPickerView: View {
                                     )
                                 }
                             }
-                            .padding(4)
+                            .padding(6)
 
                             if items.count < totalCount {
                                 Button {
@@ -116,7 +114,7 @@ struct RecentlySavedPickerView: View {
                         }
                     }
                 }
-                .background(Color(.systemBackground))
+                .background(MediaTheme.surface)
 
                 bottomBar
             }
@@ -185,13 +183,13 @@ struct RecentlySavedPickerView: View {
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)
                 }
-                .buttonStyle(SubtleProminentCapsuleStyle())
+                .buttonStyle(MediaActionStyle())
                 .disabled(selectedIds.isEmpty)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .background(.ultraThinMaterial)
+        .actionBarSurface()
     }
 
     private func reload() {
@@ -259,29 +257,21 @@ private struct RecentAssetCell: View {
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if isSelected {
-                        ZStack {
-                            Circle()
-                                .fill(Color.white)
-                                .frame(width: 24, height: 24)
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 22))
-                                .foregroundStyle(Color.accentColor)
-                        }
-                        .scaleEffect(isSelected ? 1.06 : 1.0)
-                        .animation(.spring(response: 0.22, dampingFraction: 0.72), value: isSelected)
-                        .padding(5)
+                        MediaSelectionMark(selected: isSelected, onThumbnail: true)
+                            .padding(5)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .strokeBorder(
                             isSelected ? Color.accentColor : Color.clear,
                             lineWidth: isSelected ? 2.2 : 0
                         )
                 )
         }
-        .buttonStyle(SubtlePressButtonStyle(pressedScale: 0.96, pressedOpacity: 0.88))
+        .buttonStyle(SubtlePressButtonStyle(pressedScale: 0.965, pressedOpacity: 0.88))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .task(id: item.id) {
             thumbnail = await loadThumbnail(item.id, CGSize(width: 220, height: 220))
         }

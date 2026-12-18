@@ -31,6 +31,7 @@ struct AlbumDateRepairView: View {
 
     var body: some View {
         List {
+            ToolIntroduction(kind: .dates, title: "从文件名恢复日期", detail: "先对照拍摄时间，再勾选要修正的项目。", running: scanning || saving)
             if loading {
                 PetLine(mood: .working, text: "正在读取相簿…", symbol: "calendar")
             } else if albums.isEmpty {
@@ -50,6 +51,7 @@ struct AlbumDateRepairView: View {
                 if let result { candidates(result) }
             }
         }
+        .mediaListBackground()
         .navigationTitle("修正相册时间")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(saving)
@@ -110,7 +112,7 @@ struct AlbumDateRepairView: View {
                     .disabled(albumID.isEmpty || saving)
             }
         } header: {
-            MediaSectionTitle("查找日期偏晚的照片和视频")
+            MediaSectionTitle("检查范围")
         } footer: {
             Text((limited ? "仅检查已授权项目。" : "") +
                  "只列出文件名日期比相册日期早至少 24 小时的可编辑项目。日期按本地时区显示。检查不会修改相册。")

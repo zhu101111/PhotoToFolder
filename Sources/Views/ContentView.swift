@@ -3,7 +3,10 @@ import SwiftUI
 import UIKit
 
 struct ContentView: View {
+    @Environment(\.dynamicTypeSize) private var type
     @StateObject private var viewModel = MainViewModel()
+    private enum Shortcut { case recent, library }
+    @State private var requestedShortcut: Shortcut?
     @State private var showFolderPicker = false
     @State private var showRecentlySavedPicker = false
     @State private var showAssetPicker = false
@@ -21,7 +24,7 @@ struct ContentView: View {
                     )
                 }
             }
-            .navigationTitle("导出到文件夹")
+            .navigationTitle("相册导出")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if viewModel.authStatus == .authorized || viewModel.authStatus == .limited {
@@ -30,7 +33,7 @@ struct ContentView: View {
                             AppHaptics.lightTap()
                             showOptionsSheet = true
                         } label: {
-                            Text("导出设置")
+                            Label("导出设置", systemImage: "slider.horizontal.3")
                         }
                         .accessibilityLabel("导出选项")
                     }
@@ -51,7 +54,12 @@ struct ContentView: View {
         .onAppear {
             viewModel.onAppear()
         }
-        .sheet(isPresented: $showFolderPicker) {
+        .sheet(isPresented: $showFolderPicker, onDismiss: {
+            defer { requestedShortcut = nil }
+            guard viewModel.destinationURL != nil, let next = requestedShortcut else { return }
+            if next == .recent { showRecentlySavedPicker = true }
+            else { showAssetPicker = true }
+        }) {
             FolderPicker { url in
                 viewModel.handleSelectedFolder(url)
             }
@@ -157,7 +165,7 @@ struct ContentView: View {
                                 }
                             }
                         } footer: {
-                            Text("提示：「最近项目」包含全部照片与视频；如果只按自定义相簿归档，仅勾选「我的相簿」可避免重复导出。")
+                            Text("「最近项目」包含全部照片与视频。按自建相簿备份时，可跳过它以避免重复。")
                         }
                     }
                 }
@@ -170,7 +178,9 @@ struct ContentView: View {
                 prompt: "搜索相簿"
             )
 
-            bottomActionBar
+            if !viewModel.selectedAlbumIds.isEmpty {
+                bottomActionBar
+            }
         }
     }
 
@@ -245,38 +255,13 @@ struct ContentView: View {
                 AppHaptics.lightTap()
                 showFolderPicker = true
             } label: {
-                HStack(spacing: 12) {
-                    AppIconBadge(
-                        systemName: viewModel.destinationURL == nil ? "folder.badge.plus" : "folder.fill",
-                        tint: Color.accentColor
-                    )
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(viewModel.destinationURL == nil ? "选择保存文件夹" : viewModel.destinationDisplayName)
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Text(viewModel.destinationURL == nil
-                             ? "本机、iCloud 云盘或 U 盘"
-                             : viewModel.options.organizationMode.shortDescription)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    Text(viewModel.destinationURL == nil ? "选择" : "更换")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color(.tertiaryLabel))
-                }
-                .padding(.vertical, 3)
-                .contentShape(Rectangle())
+                MediaBanner(kind: .export,
+                            title: viewModel.destinationURL == nil ? "导出到文件夹" : viewModel.destinationDisplayName,
+                            detail: viewModel.destinationURL == nil ? "本机、iCloud 云盘或 U 盘" : viewModel.options.organizationMode.shortDescription,
+                            action: viewModel.destinationURL == nil ? "选择保存位置" : "更换保存位置")
             }
             .buttonStyle(SubtleRowButtonStyle())
+            .mediaFeatureRow()
 
             if let estimate = viewModel.preflightEstimate, estimate.hasLowDiskSpaceWarning {
                 HStack(spacing: 8) {
@@ -287,8 +272,6 @@ struct ContentView: View {
                         .foregroundStyle(.orange)
                 }
             }
-        } header: {
-            MediaSectionTitle("保存到哪里")
         } footer: {
             preflightFooterView
         }
@@ -310,54 +293,54 @@ struct ContentView: View {
     @ViewBuilder
     private var quickToolsSection: some View {
         Section {
-            HStack(alignment: .top, spacing: 10) {
+            let layout = type >= .xxLarge ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 Button {
                     AppHaptics.lightTap()
-                    if viewModel.destinationURL == nil { showFolderPicker = true }
+                    if viewModel.destinationURL == nil { requestedShortcut = .recent; showFolderPicker = true }
                     else { showRecentlySavedPicker = true }
                 } label: {
-                    MediaShortcut(symbol: "clock.arrow.circlepath", title: "最近保存",
-                                  detail: "按保存时间从新到旧选", tint: Color.accentColor)
+                    MediaShortcut(kind: .recent, title: "最近保存", detail: "按保存时间挑选")
                 }
                 Button {
                     AppHaptics.lightTap()
-                    if viewModel.destinationURL == nil { showFolderPicker = true }
+                    if viewModel.destinationURL == nil { requestedShortcut = .library; showFolderPicker = true }
                     else { showAssetPicker = true }
                 } label: {
-                    MediaShortcut(symbol: "photo.on.rectangle", title: "从图库挑选",
-                                  detail: "选好照片或视频后导出", tint: Color.accentColor)
+                    MediaShortcut(kind: .photos, title: "从图库挑选", detail: "自由选择照片和视频")
                 }
             }
             .buttonStyle(SubtlePressButtonStyle())
             .fixedSize(horizontal: false, vertical: true)
-            .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+            .mediaFeatureRow()
         } header: {
-            MediaSectionTitle("挑选照片和视频")
+            MediaSectionTitle("快速挑选")
         }
 
         Section {
-            DisclosureGroup("文件夹和照片类型") {
-            Picker("如何分文件夹", selection: $viewModel.options.organizationMode) {
-                ForEach(FolderOrganizationMode.allCases) { mode in
-                    Text(mode.displayName).tag(mode)
+            DisclosureGroup {
+                Picker("如何分文件夹", selection: $viewModel.options.organizationMode) {
+                    ForEach(FolderOrganizationMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
                 }
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("导出内容")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
                 Picker("导出内容", selection: $viewModel.options.mediaFilter) {
                     ForEach(MediaFilterMode.allCases) { filter in
                         Text(filter.displayName).tag(filter)
                     }
                 }
                 .pickerStyle(.segmented)
-            }
-            .padding(.vertical, 4)
+                .padding(.vertical, 4)
+            } label: {
+                Label("目录与筛选", systemImage: "line.3.horizontal.decrease.circle")
+                    .font(.subheadline.weight(.medium))
             }
         } header: {
-            MediaSectionTitle("按相簿批量导出")
+            MediaSectionTitle("按相簿导出")
+        } footer: {
+            if !viewModel.isLoadingAlbums && viewModel.filteredUserAlbums.isEmpty && viewModel.filteredSmartAlbums.isEmpty {
+                Text(viewModel.searchText.isEmpty ? "没有可读取的相簿，请检查相册访问权限。" : "没有匹配的相簿，试试其他关键词。")
+            }
         }
     }
 
@@ -366,7 +349,7 @@ struct ContentView: View {
             Divider()
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(viewModel.selectedAlbumIds.isEmpty ? "勾选相簿可批量导出" : "已选 \(viewModel.selectedAlbumIds.count) 个相簿")
+                    Text("已选 \(viewModel.selectedAlbumIds.count) 个相簿")
                         .font(.subheadline.weight(.semibold))
                     if viewModel.isEstimatingPreflight {
                         HStack {
@@ -402,13 +385,13 @@ struct ContentView: View {
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
                 }
-                .buttonStyle(SubtleProminentCapsuleStyle())
+                .buttonStyle(MediaActionStyle())
                 .disabled(viewModel.destinationURL != nil && !viewModel.canStartExport)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .background(Obsidian.base)
+        .actionBarSurface()
     }
 
     private var optionsSheet: some View {
@@ -460,6 +443,7 @@ struct ContentView: View {
                     Text("默认开启：切后台或锁屏后通过静音混音持续维持导出（不打断音乐/语音，全部完成后自动释放不耗电）。关闭后仅在系统默认约 30 秒后台窗口内运行，超时前安全暂停并推通知。")
                 }
             }
+            .mediaListBackground()
             .navigationTitle("导出选项")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

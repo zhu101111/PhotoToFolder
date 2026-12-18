@@ -26,6 +26,7 @@ struct FolderDuplicateCleanerView: View {
 
     var body: some View {
         List {
+            ToolIntroduction(kind: .duplicates, title: "比对文件夹", detail: "可查找重复文件、缩略图和视频首帧。", running: scanTask != nil)
             Section {
                 Button {
                     showFolderPicker = true
@@ -87,7 +88,7 @@ struct FolderDuplicateCleanerView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.insetGrouped).mediaListBackground()
         .safeAreaInset(edge: .bottom) {
             if let scan, !scan.groups.isEmpty {
                 cleanupBar
@@ -284,7 +285,7 @@ struct FolderDuplicateCleanerView: View {
             .disabled(selected.isEmpty || hasGroupWithoutKeeper || isDeleting)
         }
         .padding()
-        .background(.regularMaterial)
+        .actionBarSurface()
     }
 
     private func startScan() {

@@ -35,9 +35,9 @@ struct ExtractionIndicator: View {
         layout {
             Dumpling(mood: .working, size: 68)
             VStack(alignment: .leading, spacing: 4) {
-                Text(DumplingMood.working.extractionLine).font(.headline).foregroundStyle(Obsidian.silver)
-                Text(title).font(.subheadline).foregroundStyle(Obsidian.ice)
-                Text(detail).font(.footnote).foregroundStyle(Obsidian.muted)
+                Text(DumplingMood.working.extractionLine).font(.headline).foregroundStyle(MediaTheme.ink)
+                Text(title).font(.subheadline).foregroundStyle(MediaTheme.teal)
+                Text(detail).font(.footnote).foregroundStyle(MediaTheme.muted)
             }
             .monospacedDigit()
             .fixedSize(horizontal: false, vertical: true)
@@ -46,19 +46,15 @@ struct ExtractionIndicator: View {
             if let cancel {
                 Button("取消", action: cancel)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Obsidian.ice)
+                    .foregroundStyle(MediaTheme.teal)
                     .frame(minWidth: 44, minHeight: 44)
                     .buttonStyle(SubtlePressButtonStyle())
                     .accessibilityLabel("取消提取")
             }
         }
         .padding(14)
-        .background(LinearGradient(colors: [Color(red: 0.09, green: 0.19, blue: 0.30), Obsidian.panel],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .strokeBorder(Obsidian.ice.opacity(0.32), lineWidth: 0.8))
-        .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+        .mediaSurface()
+        .shadow(color: .black.opacity(0.14), radius: 18, y: 6)
         .frame(maxWidth: 480)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

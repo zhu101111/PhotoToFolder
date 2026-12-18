@@ -114,7 +114,7 @@ struct DownloadRecordDetailSheet: View {
                     Text("仅删除本条下载记录，不会删除已保存到相册或文件夹里的本地媒体文件。")
                 }
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.insetGrouped).mediaListBackground()
             .overlay(alignment: .top) {
                 if let key = copiedKey {
                     PetCelebration(title: "链接已复制").id(key)

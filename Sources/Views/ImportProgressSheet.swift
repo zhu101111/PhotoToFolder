@@ -54,7 +54,7 @@ struct ImportProgressSheet: View {
                     } else {
                         ProgressView("准备\(actionNoun)…")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Color(.systemGroupedBackground))
+                            .background(MediaTheme.canvas)
                     }
                 }
                 .navigationTitle(isImporting ? (isFolderSync ? "正在增量复制" : "正在导入相册") : "\(actionNoun)结果")
@@ -94,20 +94,8 @@ struct ImportProgressSheet: View {
         List {
             Section {
                 VStack(spacing: 16) {
-                    Dumpling(mood: .working, size: 82, symbol: "photo.fill")
-
-                    VStack(spacing: 6) {
-                        HStack {
-                            Text("\(actionNoun)进度")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text("\(Int(progress.fractionCompleted * 100))% · \(progress.processedFiles) / \(progress.totalFiles)")
-                                .font(.footnote.weight(.semibold).monospacedDigit())
-                        }
-                        ProgressView(value: progress.fractionCompleted)
-                            .progressViewStyle(.linear)
-                    }
+                    TransferMeter(kind: isFolderSync ? .copy : .library, fraction: progress.fractionCompleted,
+                                  completed: progress.processedFiles, total: progress.totalFiles)
 
                     if !progress.currentFileName.isEmpty {
                         HStack(spacing: 8) {
@@ -130,15 +118,15 @@ struct ImportProgressSheet: View {
                                 if progress.currentFileProgress == nil {
                                     ProgressView()
                                         .controlSize(.small)
-                                        .tint(.indigo)
+                                        .tint(MediaTheme.violet)
                                 } else {
                                     Image(systemName: "film.stack")
                                         .font(.caption)
-                                        .foregroundStyle(.indigo)
+                                        .foregroundStyle(MediaTheme.violet)
                                 }
                                 Text(opDetail)
                                     .font(.caption.weight(.medium).monospacedDigit())
-                                    .foregroundStyle(.indigo)
+                                    .foregroundStyle(MediaTheme.violet)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
                                 Spacer()
@@ -146,7 +134,7 @@ struct ImportProgressSheet: View {
                             if let fileFrac = progress.currentFileProgress {
                                 ProgressView(value: min(1.0, max(0.0, fileFrac)))
                                     .progressViewStyle(.linear)
-                                    .tint(.indigo)
+                                    .tint(MediaTheme.violet)
                             }
                         }
                         .padding(10)
@@ -173,7 +161,7 @@ struct ImportProgressSheet: View {
                     failed: progress.failedFiles,
                     bytes: progress.totalBytesImported
                 )
-                .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+                .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
             }
 
@@ -279,7 +267,7 @@ struct ImportProgressSheet: View {
                     failed: summary.failedFiles,
                     bytes: summary.totalBytesImported
                 )
-                .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+                .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
             }
 
@@ -332,30 +320,14 @@ struct ImportProgressSheet: View {
 
     private func statsGrid(imported: Int, relocated: Int, skipped: Int, failed: Int, bytes: Int64) -> some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            statCard(title: "新\(actionNoun)", value: "\(imported)", color: .green)
+            TransferStat(title: "新\(actionNoun)", value: "\(imported)", color: MediaTheme.teal)
             if isFolderSync && relocated > 0 {
-                statCard(title: "原地归位", value: "\(relocated)", color: .purple)
+                TransferStat(title: "原地归位", value: "\(relocated)", color: .purple)
             }
-            statCard(title: "增量跳过", value: "\(skipped)", color: Color.accentColor)
-            statCard(title: "\(actionNoun)体积", value: formattedBytes(bytes), color: .primary)
-            statCard(title: "失败项", value: "\(failed)", color: failed > 0 ? .red : .secondary)
+            TransferStat(title: "已跳过", value: "\(skipped)", color: Color.accentColor)
+            TransferStat(title: "\(actionNoun)体积", value: formattedBytes(bytes), color: .primary)
+            TransferStat(title: "失败项", value: "\(failed)", color: failed > 0 ? .red : .secondary)
         }
-    }
-
-    private func statCard(title: String, value: String, color: Color) -> some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.title3.weight(.semibold).monospacedDigit())
-                .foregroundStyle(color)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var speedAndETAText: String {

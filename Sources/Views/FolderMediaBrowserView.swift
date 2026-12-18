@@ -47,9 +47,7 @@ struct FolderMediaBrowserView: View {
     @State private var previewingIndex: Int?
 
     private let columns = [
-        GridItem(.flexible(), spacing: 4),
-        GridItem(.flexible(), spacing: 4),
-        GridItem(.flexible(), spacing: 4)
+        GridItem(.adaptive(minimum: 100, maximum: 174), spacing: 5)
     ]
 
     private var isFolderSyncMode: Bool {
@@ -184,7 +182,7 @@ struct FolderMediaBrowserView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(Color(.systemGroupedBackground))
+                .background(MediaTheme.canvas)
 
                 Divider()
 
@@ -198,7 +196,7 @@ struct FolderMediaBrowserView: View {
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(.systemBackground))
+                    .background(MediaTheme.surface)
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 4) {
@@ -225,9 +223,9 @@ struct FolderMediaBrowserView: View {
                                 )
                             }
                         }
-                        .padding(4)
+                        .padding(6)
                     }
-                    .background(Color(.systemBackground))
+                    .background(MediaTheme.surface)
                 }
 
                 bottomBar
@@ -316,7 +314,7 @@ struct FolderMediaBrowserView: View {
                             .padding(.horizontal, 18)
                             .padding(.vertical, 10)
                     }
-                    .buttonStyle(SubtleProminentCapsuleStyle())
+                    .buttonStyle(MediaActionStyle())
                     .disabled(selectedIds.isEmpty)
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
@@ -344,14 +342,14 @@ struct FolderMediaBrowserView: View {
                             .padding(.horizontal, 18)
                             .padding(.vertical, 10)
                     }
-                    .buttonStyle(SubtleProminentCapsuleStyle())
+                    .buttonStyle(MediaActionStyle())
                     .disabled(filteredFiles.isEmpty)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .background(.ultraThinMaterial)
+        .actionBarSurface()
     }
 
     private func toggleSelection(_ id: String) {
@@ -486,29 +484,21 @@ private struct LocalMediaGridCell: View {
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if isSelecting {
-                        ZStack {
-                            Circle()
-                                .fill(isSelected ? Color.white : Color.black.opacity(0.35))
-                                .frame(width: 24, height: 24)
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 22))
-                                .foregroundStyle(isSelected ? Color.accentColor : Color.white)
-                        }
-                        .scaleEffect(isSelected ? 1.06 : 1.0)
-                        .animation(.spring(response: 0.22, dampingFraction: 0.72), value: isSelected)
-                        .padding(5)
+                        MediaSelectionMark(selected: isSelected, onThumbnail: true)
+                            .padding(5)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .strokeBorder(
                             isSelected ? Color.accentColor : Color.clear,
                             lineWidth: isSelected ? 2.2 : 0
                         )
                 )
         }
-        .buttonStyle(SubtlePressButtonStyle(pressedScale: 0.96, pressedOpacity: 0.88))
+        .buttonStyle(SubtlePressButtonStyle(pressedScale: 0.965, pressedOpacity: 0.88))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .task(id: file.id) {
             guard !file.isOtherFile else { return }
             let meta = await LocalMediaThumbnailService.shared.loadThumbnail(
@@ -666,7 +656,7 @@ private struct LocalMediaFullScreenViewer: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(Color.accentColor.opacity(0.88), in: Capsule())
+                                .background(MediaTheme.action.opacity(0.9), in: Capsule())
                         }
                         if currentFile.isLivePhoto {
                             Label("实况", systemImage: "livephoto")

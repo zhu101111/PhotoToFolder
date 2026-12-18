@@ -48,7 +48,7 @@ final class PhotoToFolderTests: XCTestCase {
                     .frame(width: 152, height: 178)
                 }
             }
-            .background(Obsidian.panel)
+            .background(Color(rgb: 0x17292D))
             let renderer = ImageRenderer(content: row)
             renderer.scale = 1
             let image = try XCTUnwrap(renderer.uiImage)

@@ -87,6 +87,14 @@ struct LivePhotoStudioView: View {
 
     var body: some View {
         List {
+            switch selectedTab {
+            case .videoToLive:
+                ToolIntroduction(kind: .live, title: "视频转实况", detail: "截取一段视频，选择静止时的封面。", running: isMakingLive)
+            case .splitLive:
+                ToolIntroduction(kind: .split, title: "拆出原图与短片", detail: "将实况照片分成静态图片和 MOV 文件。", running: isSplitting)
+            case .toGIF:
+                ToolIntroduction(kind: .gif, title: "制作 GIF", detail: "调整片段、帧率和尺寸，再预览动图。", running: isGeneratingGIF)
+            }
             Section {
                 Picker("功能模式", selection: $selectedTab) {
                     ForEach(LiveStudioTab.allCases) { tab in
@@ -108,7 +116,7 @@ struct LivePhotoStudioView: View {
                 toGIFSections
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.insetGrouped).mediaListBackground()
         .navigationTitle("实况工坊")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $activeSheet) { sheet in
@@ -185,7 +193,7 @@ struct LivePhotoStudioView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
                         .foregroundStyle(.white)
-                        .background(Color.pink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(MediaTheme.action, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(SubtlePressButtonStyle())
                 .disabled(isMakingLive)
@@ -198,8 +206,8 @@ struct LivePhotoStudioView: View {
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .foregroundStyle(.pink)
-                        .background(Color.pink.opacity(0.13), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(MediaTheme.teal)
+                        .background(MediaTheme.teal.opacity(0.13), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(SubtlePressButtonStyle())
                 .disabled(isMakingLive)
@@ -207,7 +215,7 @@ struct LivePhotoStudioView: View {
             .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
             .listRowBackground(Color.clear)
         } header: {
-            Text("选择来源视频（支持 MP4 / MOV / MKV / WebM / AVI 等）")
+            MediaSectionTitle("选择视频")
         }
 
         if let src = liveSource {
@@ -269,7 +277,7 @@ struct LivePhotoStudioView: View {
                         Spacer()
                         Text("\(String(format: "%.1f", effectiveClipDur)) 秒")
                             .font(.subheadline.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(.pink)
+                            .foregroundStyle(MediaTheme.teal)
                     }
                     Picker("片段时长", selection: $liveClipDuration) {
                         Text("3 秒").tag(3.0)
@@ -293,7 +301,7 @@ struct LivePhotoStudioView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Slider(value: $liveStartTime, in: 0...maxStart)
-                            .tint(.pink)
+                            .tint(MediaTheme.teal)
                             .disabled(isMakingLive)
                     }
                 }
@@ -305,10 +313,10 @@ struct LivePhotoStudioView: View {
                         Spacer()
                         Text("片段内第 \(String(format: "%.2f", min(liveCoverOffset, effectiveClipDur))) 秒")
                             .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(.pink)
+                            .foregroundStyle(MediaTheme.teal)
                     }
                     Slider(value: $liveCoverOffset, in: 0...max(0.1, effectiveClipDur - 0.05))
-                        .tint(.pink)
+                        .tint(MediaTheme.teal)
                         .disabled(isMakingLive)
                 }
 
@@ -345,7 +353,7 @@ struct LivePhotoStudioView: View {
                         Spacer()
                     }
                 }
-                .foregroundStyle(.pink)
+                .foregroundStyle(MediaTheme.teal)
                 .disabled(isMakingLive)
             }
         }

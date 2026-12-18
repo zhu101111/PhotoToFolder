@@ -25,11 +25,11 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .player: return "上下滑动切换视频，自动续播"
-        case .cleanup: return "找出重复照片和视频"
+        case .player: return "浏览文件夹，接着上次的进度播放"
+        case .cleanup: return "对比重复照片和视频"
         case .dates: return "从文件名还原日期"
         case .converter: return "将视频转为 MP4"
-        case .live: return "合成或拆分实况照片"
+        case .live: return "合成、拆分与 GIF"
         }
     }
 
@@ -40,6 +40,16 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         case .dates: return "calendar.badge.clock"
         case .converter: return "film"
         case .live: return "livephoto"
+        }
+    }
+
+    var motion: MediaMotion {
+        switch self {
+        case .player: return .player
+        case .cleanup: return .duplicates
+        case .dates: return .dates
+        case .converter: return .converter
+        case .live: return .live
         }
     }
 
@@ -73,26 +83,10 @@ struct ToolboxView: View {
         let items = ToolboxItem.ordered(saved)
         NavigationStack(path: $path) {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
-                    HStack {
-                        Text("工具箱").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        Button {
-                            AppHaptics.selection()
-                            draft = items
-                            editing = true
-                        } label: {
-                            Label("排序", systemImage: "arrow.up.arrow.down")
-                                .font(.subheadline.weight(.medium))
-                                .padding(.horizontal, 14).padding(.vertical, 7)
-                                .background(Obsidian.panel, in: Capsule())
-                                .overlay(Capsule().strokeBorder(.white.opacity(0.13)))
-                                .frame(minHeight: 44)
-                        }.buttonStyle(SubtlePressButtonStyle())
-                    }.padding(.vertical, 6)
+                VStack(alignment: .leading, spacing: 15) {
                     if let first = items.first { tile(first, featured: true) }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
-                                             count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
+                                             count: typeSize >= .xxLarge ? 1 : 2), spacing: 12) {
                         ForEach(Array(items.dropFirst())) { item in
                             tile(item, featured: false)
                                 .contextMenu {
@@ -104,17 +98,20 @@ struct ToolboxView: View {
                                 }
                         }
                     }
-                    NavigationLink { ImportHistoryView() } label: {
-                        utility("导入记录与撤销", symbol: "clock.arrow.circlepath")
-                    }
-                    NavigationLink { DiagnosticsView() } label: {
-                        utility("诊断日志", symbol: "waveform.path.ecg")
-                    }
+                    MediaSectionTitle("记录与维护").padding(.top, 10)
+                    VStack(spacing: 0) {
+                        NavigationLink { ImportHistoryView() } label: {
+                            utility("导入记录与撤销", kind: .history)
+                        }
+                        Divider().padding(.leading, 64)
+                        NavigationLink { DiagnosticsView() } label: {
+                            utility("诊断日志", kind: .diagnostics)
+                        }
+                    }.mediaSurface()
                 }
                 .buttonStyle(SubtleRowButtonStyle())
-                .foregroundStyle(Obsidian.silver)
                 .frame(maxWidth: 660)
-                .padding(.horizontal, 14).padding(.vertical, 12)
+                .padding(.horizontal, 20).padding(.vertical, 18)
                 .frame(maxWidth: .infinity)
                 .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: saved)
             }
@@ -125,7 +122,19 @@ struct ToolboxView: View {
                 }
             }
             .navigationTitle("工具箱")
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        AppHaptics.selection()
+                        draft = items
+                        editing = true
+                    } label: {
+                        Label("排序", systemImage: "arrow.up.arrow.down")
+                            .labelStyle(.titleAndIcon).font(.subheadline.weight(.medium))
+                    }
+                }
+            }
             .navigationDestination(for: ToolboxItem.self) { $0.destination }
             .sheet(isPresented: $editing, onDismiss: {
                 if didSave { savedFeedback = UUID(); didSave = false }
@@ -134,7 +143,7 @@ struct ToolboxView: View {
                     List {
                         Section {
                             ForEach(draft) { item in
-                                Label(item.name, systemImage: item.symbol)
+                                Label(item.name, systemImage: item.symbol).foregroundStyle(item.motion.color)
                             }
                             .onMove { offsets, target in
                                 draft.move(fromOffsets: offsets, toOffset: target)
@@ -175,61 +184,33 @@ struct ToolboxView: View {
             AppHaptics.lightTap()
             path.append(item)
         } label: {
-            HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 6) {
-                    if featured {
-                        Image(systemName: item == .player ? "play.fill" : item.symbol)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Obsidian.base)
-                            .frame(width: 32, height: 32)
-                            .background(Obsidian.ice, in: Circle())
-                    } else {
-                        Image(systemName: item.symbol)
-                            .font(.system(size: 30, weight: .regular))
-                            .frame(height: 36)
-                    }
-                    Text(item.name).font(featured ? .title3.bold() : .headline)
-                        .padding(.top, 5)
-                    Text(item.subtitle).font(.subheadline).foregroundStyle(Obsidian.muted)
+            if featured {
+                MediaBanner(kind: item.motion, title: item.name, detail: item.subtitle,
+                            action: item == .player ? "打开媒体库" : "打开工具")
+            } else {
+                VStack(alignment: .leading, spacing: 5) {
+                    MotionIcon(kind: item.motion, size: 62)
+                    Text(item.name).font(.headline).foregroundStyle(MediaTheme.ink)
+                    Text(item.subtitle).font(.caption).foregroundStyle(MediaTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: featured && !typeSize.isAccessibilitySize ? 174 : .infinity, alignment: .leading)
-                if featured && !typeSize.isAccessibilitySize {
-                    Spacer(minLength: 0)
-                }
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 16).padding(.vertical, 13)
+                .frame(maxWidth: .infinity, minHeight: 144, alignment: .topLeading)
+                .mediaSurface()
+                .contentShape(Rectangle())
             }
-            .multilineTextAlignment(.leading)
-            .padding(featured ? 20 : 16)
-            .frame(maxWidth: .infinity, minHeight: featured ? 152 : 134, alignment: .leading)
-            .background {
-                if featured && item == .player {
-                    Image("IceFilm").resizable().accessibilityHidden(true)
-                        .overlay(Obsidian.base.opacity(typeSize.isAccessibilitySize ? 0.78 : 0.08))
-                }
-            }
-            .icePanel()
         }
         .buttonStyle(SubtlePressButtonStyle())
     }
 
-    private func utility(_ title: String, symbol: String) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol).font(.title3).frame(width: 26)
-            Text(title).font(.body.weight(.medium))
+    private func utility(_ title: String, kind: MediaMotion) -> some View {
+        HStack(spacing: 12) {
+            MotionIcon(kind: kind, size: 38)
+            Text(title).font(.body.weight(.medium)).foregroundStyle(MediaTheme.ink)
             Spacer()
-        }.padding(16).icePanel()
-    }
-}
-
-private extension View {
-    func icePanel() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        return background(LinearGradient(colors: [Obsidian.panel, Obsidian.base.opacity(0.3)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-            .background(Obsidian.panel)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.19), .white.opacity(0.05)],
-                                                       startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8))
-            .contentShape(shape)
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(MediaTheme.muted)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10).contentShape(Rectangle())
     }
 }

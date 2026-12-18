@@ -7,68 +7,56 @@ struct PermissionView: View {
     let onRequestPermission: () -> Void
 
     var body: some View {
-        VStack(spacing: 20) {
-            Spacer()
-
-            ZStack {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.12))
-                    .frame(width: 84, height: 84)
-                Image(systemName: "photo.stack.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(Color.accentColor)
+        GeometryReader { bounds in
+            ScrollView {
+                VStack(spacing: 24) {
+                    ZStack(alignment: .bottomTrailing) {
+                        Circle().fill(MediaTheme.teal.opacity(0.09)).frame(width: 206, height: 206)
+                            .overlay(MotionIcon(kind: .export, size: 172))
+                        Dumpling(mood: .success, size: 82)
+                    }
+                    .padding(.top, 18)
+                    VStack(spacing: 10) {
+                        Text("媒体魔盒").font(.largeTitle.bold()).foregroundStyle(MediaTheme.ink)
+                        Text("在相册和文件夹之间整理照片与视频")
+                            .font(.body).foregroundStyle(MediaTheme.muted)
+                    }
+                    VStack(alignment: .leading, spacing: 16) {
+                        Label("把相簿备份到本机、iCloud 云盘或 U 盘", systemImage: "externaldrive")
+                        Label("从文件夹导入，保留原件和拍摄时间", systemImage: "photo.on.rectangle")
+                        Label("预览链接内容，选择要保存的照片和视频", systemImage: "link")
+                    }
+                    .labelStyle(.titleAndIcon).font(.subheadline)
                     .symbolRenderingMode(.hierarchical)
-            }
+                    .foregroundStyle(MediaTheme.ink)
+                    .multilineTextAlignment(.leading)
+                    .padding(20).frame(maxWidth: .infinity, alignment: .leading).mediaSurface()
 
-            VStack(spacing: 8) {
-                Text("需要相册访问权限")
-                    .font(.title2.weight(.semibold))
-
-                Text(descriptionText)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 28)
-            }
-
-            if status == .notDetermined {
-                Button(action: onRequestPermission) {
-                    Text("允许访问相册")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                    VStack(spacing: 12) {
+                        Button(action: status == .notDetermined ? onRequestPermission : openSystemSettings) {
+                            Text(status == .notDetermined ? "选择相册访问权限" : "打开系统设置")
+                                .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 15)
+                        }
+                        .buttonStyle(MediaActionStyle())
+                        Text(descriptionText).font(.footnote).foregroundStyle(MediaTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .padding(.horizontal, 36)
-                .padding(.top, 8)
-            } else {
-                Button(action: openSystemSettings) {
-                    Text("前往「设置」开启权限")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .padding(.horizontal, 36)
-                .padding(.top, 8)
+                .multilineTextAlignment(.center).frame(maxWidth: 440)
+                .padding(24).frame(maxWidth: .infinity, minHeight: bounds.size.height)
             }
-
-            Spacer()
+            .background(MediaBackdrop())
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground))
     }
 
     private var descriptionText: String {
         switch status {
         case .notDetermined:
-            return "本软件完全离线运行，仅用于读取您勾选的相簿或照片，并将原件导出到「文件」App 的指定文件夹中。"
-        case .denied, .restricted:
-            return "当前未获得相册访问权限。请在「设置 → 媒体魔盒 → 照片」中选择「完全访问」。"
+            return "读取和保存照片需要相册权限。你可以只允许访问部分照片，查看全部相簿需要完全访问。"
+        case .restricted:
+            return "相册访问受系统限制，请检查设备的隐私设置。"
         default:
-            return "请开启相册访问权限以继续。"
+            return "在「设置」中打开「照片」权限，即可继续。"
         }
     }
 

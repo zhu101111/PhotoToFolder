@@ -9,8 +9,7 @@ struct FolderVideoPlayerView: View {
     @State private var showClearLibraryConfirm = false
 
     private let gridColumns = [
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10)
+        GridItem(.adaptive(minimum: 148, maximum: 245), spacing: 10)
     ]
 
     var body: some View {
@@ -170,13 +169,13 @@ struct FolderVideoPlayerView: View {
             VStack(spacing: 18) {
                 Spacer(minLength: 36)
 
-                AppIconBadge(systemName: "play.rectangle.fill", tint: .blue, size: 68, iconSize: 30)
+                MotionIcon(kind: .player, size: 142)
 
                 VStack(spacing: 8) {
-                    Text("本地媒体库 · 视频播放器")
+                    Text("从文件夹开始播放")
                         .font(.title3.weight(.bold))
 
-                    Text("无需导入苹果相册，可添加「文件」App、iCloud 或外接 U 盘中的多个文件夹，逐级展开多级目录清晰浏览，支持横屏真全屏播放、倍速连播并永久保留每部视频的观看进度。")
+                    Text("直接播放本机、iCloud 云盘和外接 U 盘中的视频。下次打开时，可以接着上次的进度看。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -200,18 +199,18 @@ struct FolderVideoPlayerView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                     }
-                    .buttonStyle(SubtleProminentCapsuleStyle(tint: .blue))
+                    .buttonStyle(MediaActionStyle())
                     .padding(.horizontal, 36)
 
                     Button {
                         AppHaptics.lightTap()
                         showFilePicker = true
                     } label: {
-                        Label("或直接挑选单个/多个视频文件", systemImage: "film")
+                        Label("直接选择视频", systemImage: "film")
                             .font(.subheadline.weight(.medium))
                     }
                     .buttonStyle(.bordered)
-                    .tint(.blue)
+                    .tint(MediaTheme.teal)
                 }
                 .padding(.top, 6)
 
@@ -219,7 +218,7 @@ struct FolderVideoPlayerView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(MediaTheme.canvas)
     }
 
     private var libraryContent: some View {
@@ -228,13 +227,13 @@ struct FolderVideoPlayerView: View {
 
             if viewModel.isScanning && viewModel.videos.isEmpty {
                 VStack(spacing: 12) {
-                    Dumpling(mood: .working, size: 72, symbol: "film")
+                    MotionIcon(kind: .player, size: 84, running: true)
                     Text("正在扫描文件夹中的视频…")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(.systemGroupedBackground))
+                .background(MediaTheme.canvas)
             } else if viewModel.isSearching {
                 searchResultsContent
             } else if viewModel.selectedFolderId == nil {
@@ -264,10 +263,10 @@ struct FolderVideoPlayerView: View {
                             Text("上一级")
                                 .font(.caption.weight(.semibold))
                         }
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(MediaTheme.teal)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(Color.blue.opacity(0.12), in: Capsule())
+                        .background(MediaTheme.teal.opacity(0.12), in: Capsule())
                     }
                     .buttonStyle(.plain)
                 } else {
@@ -294,7 +293,7 @@ struct FolderVideoPlayerView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .tint(.blue)
+                .tint(MediaTheme.teal)
 
                 Button {
                     AppHaptics.lightTap()
@@ -305,7 +304,7 @@ struct FolderVideoPlayerView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .tint(.blue)
+                .tint(MediaTheme.teal)
             }
 
             if viewModel.selectedFolderId != nil {
@@ -346,7 +345,7 @@ struct FolderVideoPlayerView: View {
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 4)
                                     .background(
-                                        isCurrent ? Color.blue : Color(.tertiarySystemFill),
+                                        isCurrent ? MediaTheme.action : Color(.tertiarySystemFill),
                                         in: Capsule()
                                     )
                             }
@@ -358,7 +357,7 @@ struct FolderVideoPlayerView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Color(.secondarySystemGroupedBackground))
+        .background(MediaTheme.surface)
     }
 
     // MARK: - Root Library Level (Added Folders)
@@ -391,7 +390,7 @@ struct FolderVideoPlayerView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .tint(.blue)
+                    .tint(MediaTheme.teal)
                 }
 
                 LazyVStack(spacing: 10) {
@@ -424,7 +423,7 @@ struct FolderVideoPlayerView: View {
             }
             .padding(14)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(MediaTheme.canvas)
         .refreshable {
             viewModel.rescanLibrary(showIndicator: true)
         }
@@ -447,10 +446,10 @@ struct FolderVideoPlayerView: View {
                         viewModel.navigateUp()
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(.blue)
+                    .tint(MediaTheme.teal)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(.systemGroupedBackground))
+                .background(MediaTheme.canvas)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -502,7 +501,7 @@ struct FolderVideoPlayerView: View {
                     }
                     .padding(14)
                 }
-                .background(Color(.systemGroupedBackground))
+                .background(MediaTheme.canvas)
                 .refreshable {
                     viewModel.rescanLibrary(showIndicator: true)
                 }
@@ -525,7 +524,7 @@ struct FolderVideoPlayerView: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(.systemGroupedBackground))
+                .background(MediaTheme.canvas)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
@@ -534,7 +533,7 @@ struct FolderVideoPlayerView: View {
                     }
                     .padding(14)
                 }
-                .background(Color(.systemGroupedBackground))
+                .background(MediaTheme.canvas)
             }
         }
     }
@@ -568,10 +567,10 @@ struct FolderVideoPlayerView: View {
                     Text(viewModel.sortMode.displayName)
                         .font(.caption.weight(.medium))
                 }
-                .foregroundStyle(.blue)
+                .foregroundStyle(MediaTheme.teal)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Color.blue.opacity(0.12), in: Capsule())
+                .background(MediaTheme.teal.opacity(0.12), in: Capsule())
             }
 
             Picker("视图", selection: $viewModel.layoutMode) {
@@ -690,7 +689,7 @@ private struct DirectoryCardRow: View {
                 .foregroundStyle(.tertiary)
         }
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(MediaTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -770,10 +769,10 @@ private struct ContinueWatchingBanner: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                 }
-                .buttonStyle(SubtleProminentCapsuleStyle(tint: .blue))
+                .buttonStyle(MediaActionStyle())
             }
             .padding(12)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(MediaTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .task(id: item.fileURL) {
             let meta = await LocalMediaThumbnailService.shared.loadThumbnail(
@@ -812,7 +811,7 @@ private struct FolderLibraryManagerSheet: View {
                             Spacer()
                             if selectedFolderId == nil {
                                 Image(systemName: "checkmark")
-                                    .foregroundStyle(.blue)
+                                    .foregroundStyle(MediaTheme.teal)
                             }
                         }
                     }
@@ -825,7 +824,7 @@ private struct FolderLibraryManagerSheet: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: "folder.fill")
-                                    .foregroundStyle(.blue)
+                                    .foregroundStyle(MediaTheme.teal)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(folder.folderName)
                                         .font(.subheadline.weight(.semibold))
@@ -837,7 +836,7 @@ private struct FolderLibraryManagerSheet: View {
                                 Spacer()
                                 if selectedFolderId == folder.id {
                                     Image(systemName: "checkmark")
-                                        .foregroundStyle(.blue)
+                                        .foregroundStyle(MediaTheme.teal)
                                 }
                             }
                         }
@@ -871,6 +870,7 @@ private struct FolderLibraryManagerSheet: View {
                     }
                 }
             }
+            .mediaListBackground()
             .navigationTitle("媒体库文件夹")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -985,7 +985,7 @@ private struct FolderVideoGridCard: View {
             .padding(.horizontal, 2)
         }
         .padding(8)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(MediaTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .task(id: item.fileURL) {
             let meta = await LocalMediaThumbnailService.shared.loadThumbnail(
                 for: item.asScannedMediaFile,
@@ -1070,10 +1070,10 @@ private struct FolderVideoListRow: View {
 
             Image(systemName: "play.circle.fill")
                 .font(.title3)
-                .foregroundStyle(.blue)
+                .foregroundStyle(MediaTheme.teal)
         }
         .padding(10)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(MediaTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .task(id: item.fileURL) {
             let meta = await LocalMediaThumbnailService.shared.loadThumbnail(
                 for: item.asScannedMediaFile,

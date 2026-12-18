@@ -364,7 +364,7 @@ struct WebBrowserExtractorView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Color(.secondarySystemGroupedBackground))
+                    .background(MediaTheme.surface)
                 }
 
                 WebViewContainer(webView: controller.webView)
@@ -452,6 +452,7 @@ struct WebBrowserExtractorView: View {
                         controller.load(url: url)
                     }.disabled(StudioSites.search(searchSite, searchTerm) == nil)
                 }
+                .mediaListBackground()
                 .navigationTitle("站内搜索")
                 .toolbar { Button("取消") { showSearch = false } }
             }
@@ -504,8 +505,7 @@ struct WebBrowserExtractorView: View {
                         controller.switchPlatform(platform)
                     } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: platform.iconSystemName)
-                                .font(.caption2)
+                            AppPlatformBadge(platform: platform, size: 20)
                             Text(platform.shortName)
                                 .font(.caption.weight(.semibold))
                         }
@@ -513,7 +513,7 @@ struct WebBrowserExtractorView: View {
                         .padding(.vertical, 6)
                         .foregroundStyle(isActive ? Color.white : Color.primary)
                         .background(
-                            isActive ? Color.accentColor : Color(.tertiarySystemFill),
+                            isActive ? MediaTheme.action : Color(.tertiarySystemFill),
                             in: Capsule()
                         )
                     }
@@ -522,6 +522,7 @@ struct WebBrowserExtractorView: View {
 
                 Spacer()
 
+                MotionIcon(kind: .browser, size: 26, running: controller.isLoading)
                 Text(controller.isDesktopMode ? "桌面版" : "手机版")
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
@@ -550,7 +551,7 @@ struct WebBrowserExtractorView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Color(.systemGroupedBackground))
+        .background(MediaTheme.canvas)
     }
 
     private var bottomToolbar: some View {
@@ -603,20 +604,19 @@ struct WebBrowserExtractorView: View {
                         Image(systemName: "arrow.down.circle.fill")
                         Text(controller.capturedItems.isEmpty
                              ? "提取并预览"
-                             : "已嗅探 \(controller.capturedItems.count) 项 · 预览")
+                             : "预览 \(controller.capturedItems.count) 项")
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
                 }
-                .buttonStyle(.borderedProminent)
-                .clipShape(Capsule())
+                .buttonStyle(MediaActionStyle())
                 .disabled(scanTask != nil || controller.originalRequest != nil)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .background(.ultraThinMaterial)
+        .actionBarSurface()
     }
 }

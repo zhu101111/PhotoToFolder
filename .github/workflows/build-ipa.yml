@@ -37,14 +37,16 @@ jobs:
                   for d in items:
                       if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
                           devices.append((runtime, d['udid'], d['name']))
-          devices.sort(reverse=True)
+          devices.sort(key=lambda d: (d[0], d[2] in ('iPhone 16 Pro', 'iPhone 17 Pro'), d[2]), reverse=True)
           print(devices[0][1] if devices else '')
           ")
           if [ -n "$SIM_ID" ]; then
             echo "Running tests on simulator: $SIM_ID"
             echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
             mkdir -p build
+            xcrun simctl boot "$SIM_ID" || true
             xcodebuild test \
+              -parallel-testing-enabled NO \
               -derivedDataPath build/DerivedData \
               -resultBundlePath build/Tests.xcresult \
               -project PhotoToFolder.xcodeproj \
@@ -62,7 +64,7 @@ jobs:
         run: |
           app=com.local.phototofolder.app
           mkdir -p build/Screens
-          xcrun simctl bootstatus "$SIM_ID" -b
+          xcrun simctl boot "$SIM_ID" || true
           xcrun simctl uninstall "$SIM_ID" "$app" || true
           xcrun simctl install "$SIM_ID" build/DerivedData/Build/Products/Debug-iphonesimulator/PhotoToFolder.app
           xcrun simctl status_bar "$SIM_ID" override --time 9:41 --batteryLevel 100 --cellularBars 4 || true
@@ -78,6 +80,9 @@ jobs:
           capture 1 import
           capture 2 download
           capture 3 toolbox
+          xcrun simctl ui "$SIM_ID" appearance dark
+          capture 3 toolbox-dark
+          capture 0 export-dark
 
       - name: Upload simulator screenshots
         uses: actions/upload-artifact@v4
@@ -87,20 +92,29 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-      - name: Export dumpling simulator frames
+      - name: Export animation frames from simulator tests
         continue-on-error: true
         run: |
           xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/attachments
-          mkdir -p build/Dumpling
+          mkdir -p build/Dumpling build/Motion
           python3 - <<'PY'
           import json, pathlib, re, shutil
           root = pathlib.Path("build/attachments")
           for test in json.loads((root / "manifest.json").read_text()):
               for entry in test.get("attachments", []):
-                  frame = re.search(r"DumplingFrame[0-9]{2}", entry.get("suggestedHumanReadableName", ""))
+                  frame = re.search(r"(Dumpling|Media)Frame[0-9]{2}", entry.get("suggestedHumanReadableName", ""))
                   if frame:
-                      shutil.copyfile(root / entry["exportedFileName"], pathlib.Path("build/Dumpling") / (frame[0] + ".png"))
+                      folder = "build/Dumpling" if frame[1] == "Dumpling" else "build/Motion"
+                      shutil.copyfile(root / entry["exportedFileName"], pathlib.Path(folder) / (frame[0] + ".png"))
           PY
+
+      - name: Upload feature animation frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: Media-frames
+          path: build/Motion/*.png
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Upload dumpling simulator frames
         uses: actions/upload-artifact@v4

@@ -30,7 +30,7 @@ struct DuplicatePhotosCleanerView: View {
                 FolderDuplicateCleanerView(isDeleting: $isDeleting)
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(MediaTheme.canvas)
         .navigationTitle("重复媒体清理")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isDeleting)
@@ -81,6 +81,7 @@ private struct AlbumDuplicateCleanerView: View {
     var body: some View {
         VStack(spacing: 0) {
             List {
+                ToolIntroduction(kind: .duplicates, title: "比对相册原件", detail: "先核对文件内容，再选择要移除的副本。", running: isScanning)
                 scanOptionsSection
 
                 if isScanning, let prog = scanProgress {
@@ -95,7 +96,7 @@ private struct AlbumDuplicateCleanerView: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.insetGrouped).mediaListBackground()
 
             if let result = scanResult, !result.groups.isEmpty, !isScanning {
                 bottomCleanBar
@@ -157,7 +158,7 @@ private struct AlbumDuplicateCleanerView: View {
                 HStack {
                     Spacer()
                     Label(
-                        isScanning ? "停止扫描" : (scanResult == nil ? "开始极速扫描重复项" : "重新扫描"),
+                        isScanning ? "停止扫描" : (scanResult == nil ? "开始扫描" : "重新扫描"),
                         systemImage: isScanning ? "stop.circle.fill" : "magnifyingglass"
                     )
                     .font(.headline)
@@ -169,7 +170,7 @@ private struct AlbumDuplicateCleanerView: View {
         } header: {
             Text("扫描设置")
         } footer: {
-            Text("采用「分辨率+精确字节大小预筛 → SHA-256 逐字节核验」两段式算法，仅找出 100% 完全一致的副本，绝不误判相似照；清理时走苹果系统弹窗确认并移入「最近删除」保留 30 天。")
+            Text("按文件内容核对完全相同的副本。确认删除后，项目会移入系统相册的「最近删除」。")
         }
     }
 
@@ -352,7 +353,7 @@ private struct AlbumDuplicateCleanerView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .background(.ultraThinMaterial)
+        .actionBarSurface()
     }
 
     // MARK: - Actions

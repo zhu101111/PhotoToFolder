@@ -12,9 +12,9 @@ enum VideoConvertStrategy: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .smartAuto:
-            return "智能转换（优先无损换壳，必要时硬件转码）"
+            return "智能转换"
         case .forceH264:
-            return "强制重编码为通用 H.264 MP4（专治黑屏/无声 MP4）"
+            return "强制转为 H.264"
         }
     }
 
@@ -129,6 +129,7 @@ struct VideoConverterView: View {
     var body: some View {
         VStack(spacing: 0) {
             List {
+                ToolIntroduction(kind: .converter, title: "转换为 MP4", detail: "优先保留原始画质，也可指定 H.264 编码。", running: isConverting)
                 if isConverting {
                     liveProgressSection
                 } else if let mood = conversionMood, !items.isEmpty {
@@ -143,7 +144,7 @@ struct VideoConverterView: View {
                     queueListSection
                 }
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.insetGrouped).mediaListBackground()
 
             bottomActionBar
         }
@@ -197,7 +198,7 @@ struct VideoConverterView: View {
                     Dumpling(mood: .working, size: 44, symbol: "film")
                     Label("正在转换第 \(currentItemIndex + 1) / \(items.count) 个视频", systemImage: "film.stack.fill")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.indigo)
+                        .foregroundStyle(MediaTheme.violet)
                     Spacer()
                     Button("取消", role: .destructive) {
                         cancelConversion()
@@ -215,12 +216,12 @@ struct VideoConverterView: View {
                     if let frac = lp.fraction {
                         ProgressView(value: min(1.0, max(0.0, frac)))
                             .progressViewStyle(.linear)
-                            .tint(.indigo)
+                            .tint(MediaTheme.violet)
                     } else {
                         HStack(spacing: 8) {
                             ProgressView()
                                 .controlSize(.small)
-                                .tint(.indigo)
+                                .tint(MediaTheme.violet)
                             Text(lp.phase.rawValue)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -228,12 +229,12 @@ struct VideoConverterView: View {
                     }
                     Text(lp.formattedSummary)
                         .font(.caption.weight(.medium).monospacedDigit())
-                        .foregroundStyle(.indigo)
+                        .foregroundStyle(MediaTheme.violet)
                 } else {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)
-                            .tint(.indigo)
+                            .tint(MediaTheme.violet)
                         Text("正在准备 FFmpeg 引擎…")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -258,7 +259,7 @@ struct VideoConverterView: View {
                         Text(items.isEmpty ? "选择要转换的视频文件" : "继续添加更多视频")
                             .font(.body.weight(.medium))
                             .foregroundStyle(.primary)
-                        Text("支持从「文件」App 或外接 U 盘多选任意后缀视频（MKV / WebM / AVI / FLV / RMVB / TS / 异常 MP4）")
+                        Text("可从本机、云盘或 U 盘多选视频")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -476,13 +477,13 @@ struct VideoConverterView: View {
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
                 }
-                .buttonStyle(SubtleProminentCapsuleStyle())
+                .buttonStyle(MediaActionStyle())
                 .disabled(!canStartConverting)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .background(.ultraThinMaterial)
+        .actionBarSurface()
     }
 
     // MARK: - Actions

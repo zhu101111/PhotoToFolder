@@ -21,8 +21,7 @@ struct CapturedMediaPickerSheet: View {
     }
 
     private let columns = [
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10)
+        GridItem(.adaptive(minimum: 138, maximum: 240), spacing: 10)
     ]
 
     init(
@@ -104,7 +103,7 @@ struct CapturedMediaPickerSheet: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(Color(.systemGroupedBackground))
+                .background(MediaTheme.canvas)
 
                 Divider()
 
@@ -121,7 +120,7 @@ struct CapturedMediaPickerSheet: View {
                             .padding(.horizontal, 32)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(.systemBackground))
+                    .background(MediaTheme.surface)
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 12) {
@@ -131,7 +130,7 @@ struct CapturedMediaPickerSheet: View {
                         }
                         .padding(14)
                     }
-                    .background(Color(.systemGroupedBackground))
+                    .background(MediaTheme.canvas)
                 }
 
                 bottomBar
@@ -241,17 +240,8 @@ struct CapturedMediaPickerSheet: View {
                         .padding(6)
                     }
                     .overlay(alignment: .topTrailing) {
-                        ZStack {
-                            Circle()
-                                .fill(isSelected ? Color.white : Color.black.opacity(0.35))
-                                .frame(width: 24, height: 24)
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 22))
-                                .foregroundStyle(isSelected ? Color.accentColor : Color.white)
-                        }
-                        .scaleEffect(isSelected ? 1.06 : 1.0)
-                        .animation(.spring(response: 0.22, dampingFraction: 0.72), value: isSelected)
-                        .padding(6)
+                        MediaSelectionMark(selected: isSelected, onThumbnail: true)
+                            .padding(6)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
@@ -263,6 +253,7 @@ struct CapturedMediaPickerSheet: View {
                     )
             }
             .buttonStyle(SubtlePressButtonStyle())
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
             .overlay(alignment: .bottomTrailing) {
                 if item.isVideo {
                     StreamPreviewButton(url: item.primaryURL)
@@ -315,7 +306,7 @@ struct CapturedMediaPickerSheet: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
                     .frame(maxWidth: .infinity)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(MediaTheme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
             }
         }
@@ -340,12 +331,12 @@ struct CapturedMediaPickerSheet: View {
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(SubtleProminentCapsuleStyle())
+            .buttonStyle(MediaActionStyle())
             .disabled(selectedIds.isEmpty)
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
         }
-        .background(.ultraThinMaterial)
+        .actionBarSurface()
     }
 
     private func placeholderIcon(for kind: CapturedMediaKind) -> some View {

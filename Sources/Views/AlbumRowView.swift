@@ -52,16 +52,19 @@ struct AlbumRowView: View {
 
                 Spacer(minLength: 8)
 
-                IceSelectionMark(selected: isSelected)
+                MediaSelectionMark(selected: isSelected)
             }
             .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
         .buttonStyle(SubtleRowButtonStyle())
+        .listRowBackground(isSelected ? MediaTheme.teal.opacity(0.12) : MediaTheme.surface)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .task(id: album.coverAssetId) {
+            thumbnail = nil
             guard let assetId = album.coverAssetId else { return }
-            thumbnail = await loadThumbnail(assetId, CGSize(width: 120, height: 120))
+            let image = await loadThumbnail(assetId, CGSize(width: 120, height: 120))
+            if !Task.isCancelled { thumbnail = image }
         }
     }
 }

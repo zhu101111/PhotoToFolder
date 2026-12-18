@@ -21,13 +21,13 @@ struct RootTabView: View {
         Group {
             if authStatus == .authorized || authStatus == .limited {
                 TabView(selection: $tab) {
-                    ContentView().tabPage(0, floating: floating)
-                    FolderImportView().tabPage(1, floating: floating)
-                    DirectDownloadView().tabPage(2, floating: floating)
-                    ToolboxView().tabPage(3, floating: floating)
+                    ContentView().tabPage(0, customBar: customBar)
+                    FolderImportView().tabPage(1, customBar: customBar)
+                    DirectDownloadView().tabPage(2, customBar: customBar)
+                    ToolboxView().tabPage(3, customBar: customBar)
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if floating && !keyboardVisible { dock }
+                    if customBar && !keyboardVisible { navigationStrip }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                     keyboardVisible = true
@@ -41,7 +41,7 @@ struct RootTabView: View {
                         status: authStatus,
                         onRequestPermission: requestPermission
                     )
-                    .navigationTitle("媒体魔盒")
+                    .toolbar(.hidden, for: .navigationBar)
                 }
             }
         }
@@ -61,11 +61,11 @@ struct RootTabView: View {
         }
     }
 
-    private var floating: Bool {
+    private var customBar: Bool {
         !typeSize.isAccessibilitySize && heightClass != .compact
     }
 
-    private var dock: some View {
+    private var navigationStrip: some View {
         HStack(spacing: 0) {
             ForEach(mediaTabs.indices, id: \.self) { index in
                 let page = mediaTabs[index]
@@ -73,32 +73,31 @@ struct RootTabView: View {
                 Button {
                     tab = index
                 } label: {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 5) {
                         Image(systemName: page.symbol)
                             .symbolVariant(active ? .fill : .none)
-                            .font(.system(size: 20, weight: .medium))
-                            .scaleEffect(active && !reduceMotion ? 1.08 : 1)
-                        Text(page.title).font(.caption2.weight(active ? .semibold : .regular))
+                            .font(.system(size: 20, weight: .semibold))
+                            .frame(width: 54, height: 30)
+                            .background(active ? MediaTheme.teal.opacity(0.13) : .clear, in: Capsule())
+                            .scaleEffect(active && !reduceMotion ? 1.04 : 1)
+                        Text(page.title).font(.caption.weight(active ? .semibold : .regular))
                             .lineLimit(1).minimumScaleFactor(0.75)
                     }
-                    .foregroundStyle(active ? Obsidian.ice : Obsidian.muted)
-                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .foregroundStyle(active ? MediaTheme.teal : MediaTheme.muted)
+                    .frame(maxWidth: .infinity, minHeight: 56)
                     .contentShape(Rectangle())
-                    .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.67), value: active)
+                    .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.74), value: active)
                 }
-                .buttonStyle(SubtlePressButtonStyle(pressedScale: 0.92))
+                .buttonStyle(SubtlePressButtonStyle())
                 .accessibilityLabel(page.title)
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
-        .padding(.horizontal, 6).padding(.vertical, 3)
-        .background(LinearGradient(colors: [Obsidian.panel, Color(red: 0.07, green: 0.09, blue: 0.12)],
-                                   startPoint: .top, endPoint: .bottom), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.8))
-        .frame(maxWidth: 560)
-        .padding(.horizontal, 12).padding(.vertical, 6)
+        .frame(maxWidth: 640)
+        .padding(.vertical, 6).padding(.horizontal, 8)
         .frame(maxWidth: .infinity)
-        .background(Obsidian.base.ignoresSafeArea(edges: .bottom))
+        .actionBarSurface()
+        .overlay(alignment: .top) { Divider() }
     }
 
     private func requestPermission() {
@@ -111,15 +110,15 @@ struct RootTabView: View {
 private let mediaTabs = [
     (title: "相册导出", symbol: "photo.on.rectangle"),
     (title: "文件夹导入", symbol: "folder"),
-    (title: "链接下载", symbol: "arrow.down.to.line"),
-    (title: "工具箱", symbol: "wrench.and.screwdriver")
+    (title: "链接下载", symbol: "arrow.down.circle"),
+    (title: "工具箱", symbol: "square.grid.2x2")
 ]
 
 private extension View {
-    func tabPage(_ index: Int, floating: Bool) -> some View {
+    func tabPage(_ index: Int, customBar: Bool) -> some View {
         let page = mediaTabs[index]
         return self
-            .toolbar(floating ? .hidden : .visible, for: .tabBar)
+            .toolbar(customBar ? .hidden : .visible, for: .tabBar)
             .tag(index)
             .onAppear { Diagnostics.record("打开\(page.title)") }
             .tabItem { Label(page.title, systemImage: page.symbol) }

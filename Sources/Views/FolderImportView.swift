@@ -32,11 +32,11 @@ struct FolderImportView: View {
                 List {
                     sourceFolderSection
                     destinationModeSection
-                    importSettingsSection
 
                     if !viewModel.filteredFolderGroups.isEmpty {
                         folderGroupsSection
                     }
+                    importSettingsSection
                 }
                 .listStyle(.insetGrouped).mediaListBackground()
                 .scrollDismissesKeyboard(.interactively)
@@ -46,13 +46,13 @@ struct FolderImportView: View {
                     prompt: "搜索子文件夹"
                 )
 
-                bottomBar
+                if viewModel.sourceFolderURL != nil { bottomBar }
             }
-            .navigationTitle(viewModel.isFolderSyncMode ? "复制到文件夹" : "导入到相册")
+            .navigationTitle("文件夹导入")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    NavigationLink("导入记录") { ImportHistoryView() }
+                    NavigationLink { ImportHistoryView() } label: { Label("导入记录", systemImage: "clock.arrow.circlepath") }
                 }
 
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -141,40 +141,19 @@ struct FolderImportView: View {
                     activePicker = .destination
                 } label: {
                     HStack(spacing: 12) {
-                        AppIconBadge(
-                            systemName: viewModel.destinationFolderURL == nil ? "folder.badge.plus" : "externaldrive.fill.badge.checkmark",
-                            tint: Color.accentColor
-                        )
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(viewModel.destinationDisplayName)
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Text(viewModel.destinationFolderURL == nil
-                                 ? "选择接收文件的位置"
-                                 : "文件将复制到这里")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-
+                        AppIconBadge(systemName: "folder.fill", tint: MediaTheme.teal, size: 40, iconSize: 19)
+                        Text(viewModel.destinationDisplayName)
+                            .font(.body.weight(.medium)).foregroundStyle(MediaTheme.ink)
+                            .lineLimit(2).truncationMode(.middle)
                         Spacer()
-
                         Text(viewModel.destinationFolderURL == nil ? "选择" : "更换")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color(.tertiaryLabel))
-                    }
-                    .padding(.vertical, 3)
-                    .contentShape(Rectangle())
+                            .font(.subheadline.bold()).foregroundStyle(MediaTheme.teal)
+                    }.padding(.vertical, 4).contentShape(Rectangle())
                 }
                 .buttonStyle(SubtleRowButtonStyle())
             }
         } header: {
-            MediaSectionTitle("保存到哪里")
+            MediaSectionTitle("保存位置")
         }
     }
 
@@ -184,38 +163,15 @@ struct FolderImportView: View {
                 AppHaptics.lightTap()
                 activePicker = .source
             } label: {
-                HStack(spacing: 12) {
-                    AppIconBadge(
-                        systemName: viewModel.sourceFolderURL == nil ? "folder.badge.questionmark" : "folder.fill",
-                        tint: Color.accentColor
-                    )
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(viewModel.sourceDisplayName)
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        if let scan = viewModel.scanResult {
-                            Text("\(scan.totalCount) 项 · \(formattedBytes(scan.totalBytes))")
-                                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                        } else {
-                            Text("本机、iCloud 云盘或 U 盘").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-
-                    Spacer()
-
-                    Text(viewModel.sourceFolderURL == nil ? "选择" : "更换")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color(.tertiaryLabel))
-                }
-                .padding(.vertical, 3)
-                .contentShape(Rectangle())
+                MediaBanner(kind: viewModel.isFolderSyncMode ? .copy : .library,
+                            title: viewModel.sourceFolderURL == nil ? "从文件夹读取" : viewModel.sourceDisplayName,
+                            detail: viewModel.scanResult.map { "\($0.totalCount) 项 · \(formattedBytes($0.totalBytes))" }
+                                ?? "本机、iCloud 云盘或 U 盘",
+                            action: viewModel.sourceFolderURL == nil ? "选择来源文件夹" : "更换来源",
+                            running: viewModel.isScanning)
             }
             .buttonStyle(SubtleRowButtonStyle())
+            .mediaFeatureRow()
 
             if viewModel.isScanning {
                 HStack(spacing: 10) {
@@ -286,7 +242,7 @@ struct FolderImportView: View {
                                 Spacer()
                                 Text("\(scan.incompatibleVideoCount) 项")
                                     .font(.subheadline.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(Obsidian.ice)
+                                    .foregroundStyle(MediaTheme.teal)
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(Color(.tertiaryLabel))
@@ -298,8 +254,6 @@ struct FolderImportView: View {
                     }
                 }
             }
-        } header: {
-            MediaSectionTitle("从哪个文件夹导入")
         } footer: {
             if viewModel.scanResult?.totalCount == 0 {
                 Text("没有符合条件的文件，请检查文件类型和子文件夹设置。")
@@ -375,16 +329,16 @@ struct FolderImportView: View {
                     }
                 }
             } else {
-                Toggle("将同名照片和视频合成实况照片", isOn: $viewModel.options.pairLivePhotos)
+                Toggle("同名照片和视频合成实况", isOn: $viewModel.options.pairLivePhotos)
                 Toggle("跳过已导入的文件", isOn: $viewModel.options.incrementalSkip)
                 if viewModel.options.incrementalSkip {
-                    Toggle("也检查通过其他方式保存的照片和视频", isOn: $viewModel.options.smartMatchExistingDestination)
+                    Toggle("同时比对相册中的已有项目", isOn: $viewModel.options.smartMatchExistingDestination)
                 }
             }
 
             Toggle("切换应用后继续处理", isOn: $viewModel.options.experimentalBackgroundKeepAlive)
         } header: {
-            MediaSectionTitle(viewModel.isFolderSyncMode ? "复制方式" : "如何整理照片")
+            MediaSectionTitle(viewModel.isFolderSyncMode ? "复制方式" : "导入选项")
         } footer: {
             if viewModel.isFolderSyncMode {
                 if viewModel.options.incrementalSkip { Text(viewModel.options.folderDuplicatePolicy.shortDescription) }
@@ -394,8 +348,8 @@ struct FolderImportView: View {
         }
         if !viewModel.isFolderSyncMode {
             Section {
-                Toggle("自动从文件名识别时间（适配微信图片/视频）", isOn: $viewModel.options.recognizeFilenameDate)
-                Toggle("无时间信息时回退使用文件修改时间", isOn: $viewModel.options.useModificationDateFallback)
+                Toggle("从文件名识别时间", isOn: $viewModel.options.recognizeFilenameDate)
+                Toggle("缺少时间时使用文件修改日期", isOn: $viewModel.options.useModificationDateFallback)
             } header: {
                 MediaSectionTitle("相册中的拍摄时间")
             } footer: {
@@ -413,7 +367,7 @@ struct FolderImportView: View {
                         viewModel.toggleGroup(group)
                     } label: {
                         HStack(spacing: 12) {
-                            IceSelectionMark(selected: viewModel.selectedGroupIds.contains(group.id))
+                            MediaSelectionMark(selected: viewModel.selectedGroupIds.contains(group.id))
 
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
@@ -439,10 +393,10 @@ struct FolderImportView: View {
                                     if group.incompatibleVideoCount > 0 {
                                         Text("需转码 \(group.incompatibleVideoCount)")
                                             .font(.caption2.weight(.semibold).monospacedDigit())
-                                            .foregroundStyle(Obsidian.ice)
+                                            .foregroundStyle(MediaTheme.teal)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
-                                            .background(Obsidian.ice.opacity(0.13), in: Capsule())
+                                            .background(MediaTheme.teal.opacity(0.13), in: Capsule())
                                     }
                                 }
                                 Text(groupSubtitle(group))
@@ -509,7 +463,6 @@ struct FolderImportView: View {
     }
 
     private var primaryActionTitle: String {
-        guard viewModel.sourceFolderURL != nil else { return "选来源" }
         guard viewModel.isFolderSyncMode else { return "导入到相册" }
         guard viewModel.destinationFolderURL != nil else { return "选目标" }
         guard viewModel.selectedRelocateCount > 0 else { return "开始复制" }
@@ -526,16 +479,10 @@ struct FolderImportView: View {
                     let relocateCount = viewModel.selectedRelocateCount
                     let skippedCount = viewModel.selectedAlreadyImportedCount
 
-                    if viewModel.sourceFolderURL == nil {
-                        Text("尚未选择来源文件夹")
-                            .font(.subheadline.weight(.semibold))
-                        Text("请选择 U 盘或本地素材目录")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if viewModel.isFolderSyncMode && viewModel.destinationFolderURL == nil {
+                    if viewModel.isFolderSyncMode && viewModel.destinationFolderURL == nil {
                         Text("尚未选择目标文件夹")
                             .font(.subheadline.weight(.semibold))
-                        Text("在「保存到哪里」中选择文件夹")
+                        Text("请在「保存位置」中选择文件夹")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else if viewModel.isScanning {
@@ -582,8 +529,7 @@ struct FolderImportView: View {
 
                 Button {
                     AppHaptics.mediumAction()
-                    if viewModel.sourceFolderURL == nil { activePicker = .source }
-                    else if viewModel.isFolderSyncMode && viewModel.destinationFolderURL == nil { activePicker = .destination }
+                    if viewModel.isFolderSyncMode && viewModel.destinationFolderURL == nil { activePicker = .destination }
                     else { viewModel.startImport() }
                 } label: {
                     HStack(spacing: 6) {
@@ -595,13 +541,13 @@ struct FolderImportView: View {
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
                 }
-                .buttonStyle(SubtleProminentCapsuleStyle())
+                .buttonStyle(MediaActionStyle())
                 .disabled(!viewModel.canStartImport && viewModel.sourceFolderURL != nil && (!viewModel.isFolderSyncMode || viewModel.destinationFolderURL != nil))
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .background(Obsidian.base)
+        .actionBarSurface()
     }
 
     private func groupSubtitle(_ group: ImportFolderGroup) -> String {

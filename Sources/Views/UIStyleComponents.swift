@@ -61,23 +61,20 @@ struct SubtleRowButtonStyle: ButtonStyle {
     }
 }
 
-/// Tactile prominent capsule CTA style for bottom bar primary actions.
-struct SubtleProminentCapsuleStyle: ButtonStyle {
+struct MediaActionStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
     var tint: Color? = nil
 
     func makeBody(configuration: Configuration) -> some View {
-        let fill = tint ?? Obsidian.ice
+        let fill = tint ?? MediaTheme.action
         return configuration.label
-            .frame(minHeight: 44)
-            .foregroundStyle(isEnabled ? (tint == nil ? Obsidian.base : Color.white) : Obsidian.muted)
-            .background(Capsule().fill(isEnabled ? fill : Obsidian.panel))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.7))
-            .brightness(configuration.isPressed && isEnabled ? -0.09 : 0)
-            .scaleEffect(!reduceMotion && configuration.isPressed && isEnabled ? 0.96 : 1.0)
-            .opacity(configuration.isPressed && isEnabled ? 0.9 : 1.0)
-            .animation(reduceMotion ? nil : .spring(response: configuration.isPressed ? 0.18 : 0.35, dampingFraction: 0.68), value: configuration.isPressed)
+            .frame(minWidth: 44, minHeight: 46)
+            .foregroundStyle(isEnabled ? .white : MediaTheme.muted)
+            .background(isEnabled ? fill : MediaTheme.line, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .brightness(configuration.isPressed && isEnabled ? -0.08 : 0)
+            .scaleEffect(!reduceMotion && configuration.isPressed && isEnabled ? 0.965 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
     }
 }
 
@@ -94,7 +91,9 @@ struct AppIconBadge: View {
             .font(.system(size: iconSize, weight: .medium))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: size * 0.3))
+            .background(LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.08)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: size * 0.34, style: .continuous))
     }
 }
 
@@ -105,7 +104,7 @@ struct AppPlatformBadge: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(Obsidian.panel)
+                .fill(platform == .xiaohongshu ? Color(rgb: 0xE43052) : Color(rgb: 0x14232B))
                 .overlay(RoundedRectangle(cornerRadius: size * 0.28).strokeBorder(Color.white.opacity(0.12)))
             switch platform {
             case .x:
@@ -114,6 +113,8 @@ struct AppPlatformBadge: View {
                     .foregroundStyle(.white)
             case .douyin:
                 Image(systemName: "music.note")
+                    .shadow(color: .cyan, radius: 0, x: -1.4, y: -0.8)
+                    .shadow(color: .pink, radius: 0, x: 1.4, y: 0.8)
                     .font(.system(size: size * 0.48, weight: .bold))
                     .foregroundStyle(.white)
             case .xiaohongshu:
@@ -348,70 +349,60 @@ private struct RemoteZoomableImagePage: View {
 
 struct MediaSectionTitle: View {
     let title: String
-
     init(_ title: String) { self.title = title }
 
     var body: some View {
-        Text(title)
-            .font(.headline)
-            .foregroundStyle(.primary)
-            .textCase(nil)
-            .padding(.bottom, 3)
+        Text(title).font(.headline).foregroundStyle(MediaTheme.ink)
+            .textCase(nil).padding(.bottom, 3)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
 struct MediaShortcut: View {
-    let symbol: String
+    let kind: MediaMotion
     let title: String
     let detail: String
-    let tint: Color
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: symbol)
-                .font(.title2.weight(.medium))
-                .foregroundStyle(tint)
-                .accessibilityHidden(true)
-            Text(title).font(.headline).foregroundStyle(.primary)
-            Text(detail).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                MotionIcon(kind: kind, size: 46)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(MediaTheme.muted)
+            }
+            Text(title).font(.headline).foregroundStyle(MediaTheme.ink)
+            Text(detail).font(.caption).foregroundStyle(MediaTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 16).padding(.vertical, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .contentShape(Rectangle())
+        .mediaSurface().contentShape(Rectangle())
     }
-}
-
-enum Obsidian {
-    static let base = Color(red: 0.035, green: 0.052, blue: 0.078)
-    static let panel = Color(red: 0.095, green: 0.122, blue: 0.162)
-    static let ice = Color(red: 0.58, green: 0.80, blue: 1)
-    static let silver = Color(red: 0.89, green: 0.915, blue: 0.96)
-    static let muted = Color(red: 0.69, green: 0.73, blue: 0.79)
 }
 
 struct MediaBackdrop: View {
     var body: some View {
-        Obsidian.base.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+        MediaTheme.canvas.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
-struct IceSelectionMark: View {
+struct MediaSelectionMark: View {
     let selected: Bool
+    var onThumbnail = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
-            Circle().strokeBorder(Obsidian.muted.opacity(0.65), lineWidth: 1.5)
-            Circle().fill(Obsidian.ice)
+            Circle().fill(onThumbnail ? Color.black.opacity(0.24) : .clear)
+            Circle().fill(MediaTheme.action)
                 .overlay(Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Obsidian.base))
+                    .foregroundStyle(Color.white))
                 .scaleEffect(reduceMotion || selected ? 1 : 0.45)
                 .opacity(selected ? 1 : 0)
         }
-        .frame(width: 23, height: 23)
+        .frame(width: 24, height: 24)
+        .overlay(Circle().strokeBorder(onThumbnail ? Color.white : (selected ? .clear : MediaTheme.muted.opacity(0.65)), lineWidth: 1.5))
         .animation(reduceMotion ? nil : .spring(response: 0.29, dampingFraction: 0.62), value: selected)
         .accessibilityHidden(true)
     }
@@ -420,5 +411,6 @@ struct IceSelectionMark: View {
 extension View {
     func mediaListBackground() -> some View {
         scrollContentBackground(.hidden).background(MediaBackdrop())
+            .environment(\.defaultMinListRowHeight, 48)
     }
 }

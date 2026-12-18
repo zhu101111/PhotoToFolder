@@ -67,6 +67,7 @@ struct DiagnosticsView: View {
 
     var body: some View {
         List {
+            ToolIntroduction(kind: .diagnostics, title: "运行诊断", detail: "分享前请检查日志中是否含有私人文件名或路径。")
             Section {
                 ShareLink(item: report) { Label("分享日志", systemImage: "square.and.arrow.up") }
                     .disabled(report.isEmpty)
@@ -81,6 +82,7 @@ struct DiagnosticsView: View {
                     .textSelection(.enabled)
             }
         }
+        .mediaListBackground()
         .navigationTitle("诊断日志")
         .onAppear { reload() }
         .confirmationDialog("清空本机诊断日志？", isPresented: $clearing) {

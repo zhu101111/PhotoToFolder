@@ -7,7 +7,7 @@ struct PhotoToFolderApp: App {
     var body: some Scene {
         WindowGroup {
             RootTabView()
-                .preferredColorScheme(.dark)
+                .tint(MediaTheme.teal)
                 .onAppear {
                     if !hasRestored {
                         hasRestored = true

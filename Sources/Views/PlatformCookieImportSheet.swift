@@ -126,7 +126,7 @@ struct PlatformCookieImportSheet: View {
                     Text("Cookie 仅保存在本机 App 独立沙盒中（与系统 Safari 隔离），不上传任何第三方服务器；随时可在右上角「•••」菜单按平台一键清除。")
                 }
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.insetGrouped).mediaListBackground()
             .navigationTitle("导入登录态（Cookie）")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -174,6 +174,7 @@ struct ImportHistoryView: View {
 
     var body: some View {
         List {
+            ToolIntroduction(kind: .history, title: "按批次核对", detail: "打开记录查看详情，左滑可管理整批导入。", running: model.loading || model.working)
             HistoryNotice(model: model)
             if model.loading { PetLine(mood: .working, text: "正在核对导入记录…") }
             else if model.batches.isEmpty && model.failure == nil { Text("暂无导入记录") }

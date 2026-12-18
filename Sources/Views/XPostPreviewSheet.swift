@@ -17,8 +17,7 @@ struct XPostPreviewSheet: View {
     @State private var quickLookStartIndex: Int?
 
     private let columns = [
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10)
+        GridItem(.adaptive(minimum: 138, maximum: 240), spacing: 10)
     ]
 
     init(model: DirectDownloadViewModel, liveFormat: Binding<LiveDownloadFormat>,
@@ -144,7 +143,7 @@ struct XPostPreviewSheet: View {
                         }
                     }
                 }
-                .listStyle(.insetGrouped)
+                .listStyle(.insetGrouped).mediaListBackground()
 
                 bottomBar
             }
@@ -255,17 +254,8 @@ struct XPostPreviewSheet: View {
                         .padding(6)
                     }
                     .overlay(alignment: .topTrailing) {
-                        ZStack {
-                            Circle()
-                                .fill(isSelected ? Color.white : Color.black.opacity(0.35))
-                                .frame(width: 24, height: 24)
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 22))
-                                .foregroundStyle(isSelected ? Color.accentColor : Color.white)
-                        }
-                        .scaleEffect(isSelected ? 1.06 : 1.0)
-                        .animation(.spring(response: 0.22, dampingFraction: 0.72), value: isSelected)
-                        .padding(6)
+                        MediaSelectionMark(selected: isSelected, onThumbnail: true)
+                            .padding(6)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
@@ -277,6 +267,7 @@ struct XPostPreviewSheet: View {
                     )
             }
             .buttonStyle(SubtlePressButtonStyle())
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
             .overlay(alignment: .bottomTrailing) {
                 if media.isVideo {
                     StreamPreviewButton(url: media.mediaURL)
@@ -349,7 +340,7 @@ struct XPostPreviewSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 14)
-            .background(Obsidian.panel)
+            .background(MediaTheme.surface)
         }
     }
 
@@ -382,7 +373,7 @@ struct XPostPreviewSheet: View {
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(SubtleProminentCapsuleStyle())
+            .buttonStyle(MediaActionStyle())
             .disabled(selectedIds.isEmpty)
             .confirmationDialog("所选图片中还有实况未识别完", isPresented: $confirmStatic, titleVisibility: .visible) {
                 Button("按当前结果下载") { downloadSelected() }
@@ -393,7 +384,7 @@ struct XPostPreviewSheet: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
         }
-        .background(.ultraThinMaterial)
+        .actionBarSurface()
     }
 
     private func badgeLabel(for media: XResolvedMediaItem) -> String {
