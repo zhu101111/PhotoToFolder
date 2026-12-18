@@ -52,6 +52,13 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            #if DEBUG && targetEnvironment(simulator)
+            if SimulatorGallery.tab != nil {
+                viewModel.authStatus = .authorized
+                viewModel.albums = SimulatorGallery.albums
+                return
+            }
+            #endif
             viewModel.onAppear()
         }
         .sheet(isPresented: $showFolderPicker, onDismiss: {

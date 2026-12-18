@@ -1,12 +1,24 @@
 import Photos
 import SwiftUI
 
+#if DEBUG && targetEnvironment(simulator)
+// Screenshots must be reproducible without a simulator photo library or a TCC grant.
+enum SimulatorGallery {
+    static let tab = mediaTabs.indices.first {
+        ProcessInfo.processInfo.arguments.contains("--media-preview-\($0)")
+    }
+    static let albums = [
+        AlbumItem(id: "trip", title: "海边旅行", assetCount: 86, category: .user, coverAssetId: nil),
+        AlbumItem(id: "life", title: "生活随拍", assetCount: 128, category: .user, coverAssetId: nil),
+        AlbumItem(id: "family", title: "家人", assetCount: 56, category: .user, coverAssetId: nil)
+    ]
+}
+#endif
+
 struct RootTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     #if DEBUG && targetEnvironment(simulator)
-    @State private var tab = mediaTabs.indices.first {
-        String($0) == ProcessInfo.processInfo.environment["MEDIA_PREVIEW_TAB"]
-    } ?? 0
+    @State private var tab = SimulatorGallery.tab ?? 0
     #else
     @State private var tab = 0
     #endif
@@ -17,9 +29,16 @@ struct RootTabView: View {
     @State private var keyboardVisible = false
     private let photoService = PhotoLibraryService()
 
+    private var showLibrary: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if SimulatorGallery.tab != nil { return true }
+        #endif
+        return authStatus == .authorized || authStatus == .limited
+    }
+
     var body: some View {
         Group {
-            if authStatus == .authorized || authStatus == .limited {
+            if showLibrary {
                 TabView(selection: $tab) {
                     ContentView().tabPage(0, customBar: customBar)
                     FolderImportView().tabPage(1, customBar: customBar)
@@ -45,6 +64,9 @@ struct RootTabView: View {
                 }
             }
         }
+        #if DEBUG && targetEnvironment(simulator)
+        .allowsHitTesting(SimulatorGallery.tab == nil)
+        #endif
         .onChange(of: tab) { _ in AppHaptics.selection() }
         .onOpenURL { url in
             guard url.scheme == "phototofolder", url.host == "transfer",

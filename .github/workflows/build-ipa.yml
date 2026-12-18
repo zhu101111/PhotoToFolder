@@ -70,13 +70,11 @@ jobs:
           fi
           capture() {
             echo "Capturing $2"
-            SIMCTL_CHILD_MEDIA_PREVIEW_TAB="$1" xcrun simctl launch --terminate-running-process "$SIM_ID" "$app" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+            xcrun simctl launch --terminate-running-process "$SIM_ID" "$app" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN "--media-preview-$1"
             sleep 6
             xcrun simctl io "$SIM_ID" screenshot "build/Screens/$2.png"
           }
-          capture 0 welcome
-          xcrun simctl terminate "$SIM_ID" "$app"
-          xcrun simctl privacy "$SIM_ID" grant photos "$app"
+          capture welcome welcome
           capture 0 export
           capture 1 import
           capture 2 download
