@@ -3,7 +3,13 @@ import SwiftUI
 
 struct RootTabView: View {
     @Environment(\.scenePhase) private var scenePhase
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var tab = mediaTabs.indices.first {
+        String($0) == ProcessInfo.processInfo.environment["MEDIA_PREVIEW_TAB"]
+    } ?? 0
+    #else
     @State private var tab = 0
+    #endif
     @State private var authStatus: PHAuthorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize

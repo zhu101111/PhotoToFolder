@@ -42,8 +42,10 @@ jobs:
           ")
           if [ -n "$SIM_ID" ]; then
             echo "Running tests on simulator: $SIM_ID"
+            echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
             mkdir -p build
             xcodebuild test \
+              -derivedDataPath build/DerivedData \
               -resultBundlePath build/Tests.xcresult \
               -project PhotoToFolder.xcodeproj \
               -scheme PhotoToFolder \
@@ -53,6 +55,37 @@ jobs:
             echo "::error::No available iPhone simulator found"
             exit 1
           fi
+
+      - name: Capture app screens on the test simulator
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          app=com.local.phototofolder.app
+          mkdir -p build/Screens
+          xcrun simctl bootstatus "$SIM_ID" -b
+          xcrun simctl uninstall "$SIM_ID" "$app" || true
+          xcrun simctl install "$SIM_ID" build/DerivedData/Build/Products/Debug-iphonesimulator/PhotoToFolder.app
+          xcrun simctl status_bar "$SIM_ID" override --time 9:41 --batteryLevel 100 --cellularBars 4 || true
+          capture() {
+            SIMCTL_CHILD_MEDIA_PREVIEW_TAB="$1" xcrun simctl launch --terminate-running-process "$SIM_ID" "$app" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+            sleep 4
+            xcrun simctl io "$SIM_ID" screenshot "build/Screens/$2.png"
+          }
+          capture 0 welcome
+          xcrun simctl terminate "$SIM_ID" "$app"
+          xcrun simctl privacy "$SIM_ID" grant photos "$app"
+          capture 0 export
+          capture 1 import
+          capture 2 download
+          capture 3 toolbox
+
+      - name: Upload simulator screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: App-screens
+          path: build/Screens/*.png
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Export dumpling simulator frames
         continue-on-error: true
