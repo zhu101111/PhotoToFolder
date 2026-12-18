@@ -54,7 +54,8 @@ struct MotionFrame: View {
     let kind: MediaMotion
     let phase: Double
     let size: CGFloat
-    private var wave: CGFloat { CGFloat(sin(phase * .pi)) }
+    private var angularWave: Double { sin(phase * .pi) }
+    private var wave: CGFloat { CGFloat(angularWave) }
     private var turn: Double { phase * phase * (3 - 2 * phase) }
 
     var body: some View {
@@ -90,9 +91,9 @@ struct MotionFrame: View {
                 Image(systemName: "doc.text.fill").font(.system(size: 60)).foregroundStyle(front)
                     .rotationEffect(.degrees(12)).offset(x: 13 + 12 * wave, y: -15 - 12 * wave)
             } else {
-                Postcard(warm: true).rotationEffect(.degrees(-13 + 7 * wave))
+                Postcard(warm: true).rotationEffect(.degrees(-13 + 7 * angularWave))
                     .offset(x: -11, y: (opening ? -1 : -20) + lift * 0.65)
-                Postcard().rotationEffect(.degrees(10 - 8 * wave))
+                Postcard().rotationEffect(.degrees(10 - 8 * angularWave))
                     .offset(x: 11, y: (opening ? -8 : -24) + lift)
             }
             RoundedRectangle(cornerRadius: 12)
@@ -101,7 +102,7 @@ struct MotionFrame: View {
                 .overlay(Image(systemName: opening ? "arrow.up" : kind == .copy ? "doc.on.doc.fill" : "arrow.down")
                     .font(.system(size: 19, weight: .heavy)).foregroundStyle(.white))
                 .frame(width: 105, height: 48)
-                .rotation3DEffect(.degrees(-18 - 24 * wave), axis: (x: 1, y: 0, z: 0), anchor: .bottom)
+                .rotation3DEffect(.degrees(-18 - 24 * angularWave), axis: (x: 1, y: 0, z: 0), anchor: .bottom)
                 .offset(y: 24)
         }
         .shadow(color: back.opacity(0.17), radius: 4, y: 5)
@@ -109,9 +110,9 @@ struct MotionFrame: View {
 
     private var photos: some View {
         ZStack {
-            Postcard(warm: true).rotationEffect(.degrees(-13 - 12 * wave))
+            Postcard(warm: true).rotationEffect(.degrees(-13 - 12 * angularWave))
                 .offset(x: -11 - 6 * wave, y: -9)
-            Postcard().rotationEffect(.degrees(9 + 8 * wave))
+            Postcard().rotationEffect(.degrees(9 + 8 * angularWave))
                 .offset(x: 10 + 6 * wave, y: 9 - 8 * wave)
         }
     }
@@ -124,7 +125,7 @@ struct MotionFrame: View {
             Image(systemName: "paperplane.fill").font(.system(size: 56))
                 .foregroundStyle(LinearGradient(colors: [Color(rgb: 0x73CFFF), Color(rgb: 0x6550DC)],
                                                  startPoint: .top, endPoint: .bottom))
-                .rotationEffect(.degrees(160 * wave))
+                .rotationEffect(.degrees(160 * angularWave))
                 .scaleEffect(1 - 0.42 * wave)
                 .offset(x: 7 - 10 * wave, y: -24 + 42 * wave)
         }
@@ -132,7 +133,7 @@ struct MotionFrame: View {
 
     private var player: some View {
         ZStack {
-            Postcard().scaleEffect(1.24).rotationEffect(.degrees(-8 + 6 * wave)).offset(y: -5)
+            Postcard().scaleEffect(1.24).rotationEffect(.degrees(-8 + 6 * angularWave)).offset(y: -5)
             Image(systemName: "play.fill").font(.system(size: 22)).foregroundStyle(.white)
                 .frame(width: 52, height: 52).background(Color(rgb: 0x1669CA).gradient, in: Circle())
                 .overlay(Circle().strokeBorder(.white, lineWidth: 3))
@@ -148,8 +149,8 @@ struct MotionFrame: View {
 
     private var duplicates: some View {
         ZStack {
-            Postcard().rotationEffect(.degrees(-9 + wave * 9)).offset(x: -13 + 12 * wave, y: -12 + 12 * wave)
-            Postcard().rotationEffect(.degrees(6 - wave * 6)).offset(x: 12 - 12 * wave, y: 10 - 10 * wave)
+            Postcard().rotationEffect(.degrees(-9 + angularWave * 9)).offset(x: -13 + 12 * wave, y: -12 + 12 * wave)
+            Postcard().rotationEffect(.degrees(6 - angularWave * 6)).offset(x: 12 - 12 * wave, y: 10 - 10 * wave)
             Image(systemName: "magnifyingglass").font(.system(size: 49, weight: .bold))
                 .foregroundStyle(kind.color).shadow(color: .white, radius: 1)
                 .offset(x: 27 - 48 * wave, y: 22 - 26 * wave)
@@ -173,7 +174,7 @@ struct MotionFrame: View {
                 Capsule().fill(Color(rgb: 0x1B3943)).frame(width: 7, height: 30)
                     .offset(y: -13).rotationEffect(.degrees((kind == .recent ? 360 : -360) * turn))
                 Capsule().fill(Color(rgb: 0x1B3943)).frame(width: 7, height: 23)
-                    .offset(y: -9).rotationEffect(.degrees(120 - 60 * wave))
+                    .offset(y: -9).rotationEffect(.degrees(120 - 60 * angularWave))
             }.frame(width: 84, height: 84)
                 .scaleEffect(kind == .dates ? 0.62 : 1).offset(x: kind == .dates ? 25 : 0, y: kind == .dates ? 24 : 0)
             if kind == .history {
@@ -231,7 +232,7 @@ struct MotionFrame: View {
         Image(systemName: kind == .browser ? "safari.fill" : "waveform.path.ecg.rectangle.fill")
             .resizable().scaledToFit().frame(width: 94, height: 94)
             .foregroundStyle(kind.color.gradient)
-            .rotationEffect(.degrees(kind == .browser ? -50 * wave : 0))
+            .rotationEffect(.degrees(kind == .browser ? -50 * angularWave : 0))
             .scaleEffect(x: 1, y: kind == .browser ? 1 : 1 + wave * 0.13 * CGFloat(sin(phase * .pi * 8)))
     }
 }

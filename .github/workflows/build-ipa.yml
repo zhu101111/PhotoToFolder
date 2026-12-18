@@ -60,17 +60,18 @@ jobs:
 
       - name: Capture app screens on the test simulator
         continue-on-error: true
-        timeout-minutes: 3
+        timeout-minutes: 5
         run: |
           app=com.local.phototofolder.app
           mkdir -p build/Screens
-          xcrun simctl boot "$SIM_ID" || true
-          xcrun simctl uninstall "$SIM_ID" "$app" || true
-          xcrun simctl install "$SIM_ID" build/DerivedData/Build/Products/Debug-iphonesimulator/PhotoToFolder.app
-          xcrun simctl status_bar "$SIM_ID" override --time 9:41 --batteryLevel 100 --cellularBars 4 || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+          if ! xcrun simctl get_app_container "$SIM_ID" "$app" app; then
+            xcrun simctl install "$SIM_ID" build/DerivedData/Build/Products/Debug-iphonesimulator/PhotoToFolder.app
+          fi
           capture() {
+            echo "Capturing $2"
             SIMCTL_CHILD_MEDIA_PREVIEW_TAB="$1" xcrun simctl launch --terminate-running-process "$SIM_ID" "$app" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
-            sleep 4
+            sleep 6
             xcrun simctl io "$SIM_ID" screenshot "build/Screens/$2.png"
           }
           capture 0 welcome
