@@ -10,7 +10,8 @@ enum SimulatorGallery {
     static func shows(_ name: String) -> Bool {
         tab != nil && ProcessInfo.processInfo.arguments.contains("--screen-\(name)")
     }
-    static let testingCleanup = shows("cleanup-folder") && ProcessInfo.processInfo.arguments.contains("--test-controls")
+    static let testingControls = (shows("cleanup-folder") || shows("import-ready"))
+        && ProcessInfo.processInfo.arguments.contains("--test-controls")
     static var tools: [ToolboxItem] {
         if shows("cleanup-folder") || shows("cleanup-album") { return [.cleanup] }
         if shows("convert-ready") { return [.converter] }
@@ -19,6 +20,18 @@ enum SimulatorGallery {
     }
     static let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         .appendingPathComponent("海边旅行")
+    static func photoURL(_ path: String) -> URL {
+        let url = folder.appendingPathComponent(path)
+        if testingControls {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 90)).pngData { context in
+                UIColor.systemTeal.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 120, height: 90))
+            }
+            try? data.write(to: url)
+        }
+        return url
+    }
     static let albumScan: DuplicateScanResult = {
         let items = (1...3).map { index in
             DuplicateAssetDescriptor(id: "sample-\(index)", fileName: "IMG_120\(index).JPG",
@@ -34,16 +47,7 @@ enum SimulatorGallery {
             let items = ["相机", "备份"].map { directory -> FolderDuplicateScanner.Item in
                 if index == 1 {
                     let path = "\(directory)/海边旅行/IMG_1201.png"
-                    let url = folder.appendingPathComponent(path)
-                    if testingCleanup {
-                        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                        let data = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 90)).pngData { context in
-                            UIColor.systemTeal.setFill()
-                            context.fill(CGRect(x: 0, y: 0, width: 120, height: 90))
-                        }
-                        try? data.write(to: url)
-                    }
-                    return .init(fileURL: url, relativePath: path, size: 4_200_000, kind: .image)
+                    return .init(fileURL: photoURL(path), relativePath: path, size: 4_200_000, kind: .image)
                 }
                 let path = "\(directory)/海边旅行/IMG_120\(index).MOV"
                 return .init(fileURL: folder.appendingPathComponent(path), relativePath: path,
@@ -116,7 +120,7 @@ struct RootTabView: View {
             }
         }
         #if DEBUG && targetEnvironment(simulator)
-        .allowsHitTesting(SimulatorGallery.tab == nil || SimulatorGallery.testingCleanup)
+        .allowsHitTesting(SimulatorGallery.tab == nil || SimulatorGallery.testingControls)
         #endif
         .onChange(of: tab) { _ in AppHaptics.selection() }
         .onOpenURL { url in

@@ -2,6 +2,31 @@ import XCTest
 
 final class DuplicateCleanupUITests: XCTestCase {
     #if targetEnvironment(simulator)
+    func testFolderImportCanPreviewWithoutLosingSelection() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--media-preview-1", "--screen-import-ready", "--test-controls"]
+        app.launch()
+        defer { app.terminate() }
+
+        let browse = app.buttons["import.browse"]
+        XCTAssertTrue(browse.waitForExistence(timeout: 30))
+        browse.tap()
+        let select = app.buttons["import.select"]
+        XCTAssertTrue(select.waitForExistence(timeout: 10))
+        select.tap()
+        let file = app.buttons["import.file"]
+        XCTAssertTrue(file.waitForExistence(timeout: 10))
+        file.tap()
+        let importSelected = app.buttons["import.selected"]
+        XCTAssertTrue(importSelected.isEnabled)
+        app.buttons["import.preview"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["preview.photo"].waitForExistence(timeout: 15))
+        app.buttons["import.closePreview"].tap()
+        XCTAssertTrue(importSelected.waitForExistence(timeout: 10))
+        XCTAssertTrue(importSelected.isEnabled)
+    }
+
     func testPreviewKeepsSelectionAndCleanupAsksForConfirmation() {
         continueAfterFailure = false
         let app = XCUIApplication()

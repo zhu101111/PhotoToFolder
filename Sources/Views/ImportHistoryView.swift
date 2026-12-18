@@ -245,7 +245,7 @@ private struct ImportBatchView: View {
     @State private var selected = Set<String>()
     @State private var selecting = false
     @State private var plan: ImportUndoPlan?
-    @State private var preview: PHAsset?
+    @State private var preview: PhotoLibraryPreview.Target?
     @State private var creating = false
     @State private var confirm = false
     @State private var message: String?
@@ -273,9 +273,7 @@ private struct ImportBatchView: View {
             selecting = false
             if batch == nil { dismiss() }
         }
-        .fullScreenCover(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } })) {
-            if let preview { PhotoLibraryPreview(asset: preview) }
-        }
+        .fullScreenCover(item: $preview) { PhotoLibraryPreview(target: $0) }
         .alert("导入记录", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("确定") {}
         } message: { Text(message ?? "") }
@@ -318,27 +316,33 @@ private struct ImportBatchView: View {
     private func row(_ record: ImportSyncRecord) -> some View {
         let id = record.assetLocalIdentifier
         let available = model.available.contains(id)
-        return Button {
-            if selecting {
-                if !selected.insert(id).inserted { selected.remove(id) }
-            } else {
-                Task {
-                    preview = await Task.detached { HistoryLibrary.fetch([id]).firstObject }.value
-                    if preview == nil { message = "无法访问该项目，请刷新记录。" }
+        return HStack {
+            Button {
+                if selecting {
+                    if !selected.insert(id).inserted { selected.remove(id) }
+                } else {
+                    preview = .init(id: id)
                 }
-            }
-        } label: {
-            HStack {
-                if selecting { Image(systemName: selected.contains(id) ? "checkmark.circle.fill" : "circle") }
-                if available { HistoryThumbnail(id: id) }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(record.relativePath).foregroundStyle(.primary)
-                    Text(available ? ByteCountFormatter.string(fromByteCount: record.fileSize, countStyle: .file)
-                         : (model.fullAccess ? "相册中未找到" : "无法访问"))
-                        .font(.caption).foregroundStyle(.secondary)
+            } label: {
+                HStack {
+                    if selecting { MediaSelectionMark(selected: selected.contains(id)) }
+                    if available { HistoryThumbnail(id: id) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(record.relativePath).foregroundStyle(.primary)
+                        Text(available ? ByteCountFormatter.string(fromByteCount: record.fileSize, countStyle: .file)
+                             : (model.fullAccess ? "相册中未找到" : "无法访问"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
-        }.disabled(!available && !selecting)
+            .buttonStyle(SubtleRowButtonStyle())
+            .disabled(!available && !selecting)
+            .accessibilityAddTraits(selected.contains(id) ? .isSelected : [])
+            if selecting && available {
+                Button("预览") { preview = .init(id: id) }.buttonStyle(.bordered)
+            }
+        }
     }
 
     private func collect(_ ids: Set<String>, batch: ImportBatch) {
@@ -383,7 +387,10 @@ struct HistoryThumbnail: View {
 }
 
 struct PhotoLibraryPreview: View {
-    let asset: PHAsset
+    struct Target: Identifiable {
+        let id: String
+    }
+    let target: Target
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
     @State private var player: AVPlayer?
@@ -399,12 +406,18 @@ struct PhotoLibraryPreview: View {
                 else if failed { Text("无法加载预览").foregroundStyle(.white) }
                 else { ProgressView().tint(.white) }
             }
-            .navigationTitle(asset.mediaType == .video ? "视频预览" : "照片预览")
+            .navigationTitle(player != nil ? "视频预览" : image != nil ? "照片预览" : "预览")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar { Button("关闭") { dismiss() } }
-            .task {
+            .task(id: target.id) {
+                let id = target.id
+                guard let asset = await Task.detached(operation: { HistoryLibrary.fetch([id]).firstObject }).value else {
+                    failed = true
+                    return
+                }
+                guard !Task.isCancelled else { return }
                 if asset.mediaType == .video {
                     let options = PHVideoRequestOptions()
                     options.isNetworkAccessAllowed = true

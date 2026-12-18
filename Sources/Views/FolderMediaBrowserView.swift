@@ -112,7 +112,7 @@ struct FolderMediaBrowserView: View {
                     .pickerStyle(.segmented)
 
                     HStack(spacing: 8) {
-                        Text("共 \(filteredFiles.count) 项 · 点击任意项全屏预览")
+                        Text(isSelecting ? "共 \(filteredFiles.count) 项 · 点左上角预览" : "共 \(filteredFiles.count) 项 · 点缩略图预览")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
@@ -221,6 +221,16 @@ struct FolderMediaBrowserView: View {
                                         }
                                     }
                                 )
+                                .accessibilityLabel(file.fileURL.lastPathComponent)
+                                .accessibilityIdentifier("import.file")
+                                .overlay(alignment: .topLeading) {
+                                    if isSelecting && !file.isOtherFile {
+                                        MediaPreviewButton(isVideo: file.isVideo) {
+                                            previewingIndex = index
+                                        }
+                                        .accessibilityIdentifier("import.preview")
+                                    }
+                                }
                             }
                         }
                         .padding(6)
@@ -246,7 +256,8 @@ struct FolderMediaBrowserView: View {
                             selectedIds.removeAll()
                         }
                     }
-                    .disabled(filteredFiles.isEmpty)
+                    .disabled(!isSelecting && filteredFiles.isEmpty)
+                    .accessibilityIdentifier("import.select")
                 }
             }
         }
@@ -316,6 +327,7 @@ struct FolderMediaBrowserView: View {
                     }
                     .buttonStyle(MediaActionStyle())
                     .disabled(selectedIds.isEmpty)
+                    .accessibilityIdentifier("import.selected")
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(title)")
@@ -618,6 +630,7 @@ private struct LocalMediaFullScreenViewer: View {
                     Button("关闭") {
                         dismiss()
                     }
+                    .accessibilityIdentifier("import.closePreview")
                 }
 
                 ToolbarItem(placement: .navigationBarTrailing) {

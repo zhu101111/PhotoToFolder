@@ -78,7 +78,7 @@ struct FolderImportView: View {
             #if DEBUG && targetEnvironment(simulator)
             if SimulatorGallery.shows("import-ready") {
                 let root = SimulatorGallery.folder
-                let file = ScannedMediaFile(fileURL: root.appendingPathComponent("海边.jpg"), relativePath: "海边.jpg",
+                let file = ScannedMediaFile(fileURL: SimulatorGallery.photoURL("海边.png"), relativePath: "海边.png",
                     subfolderName: nil, isVideo: false, fileSize: 4_200_000, modificationDate: nil)
                 viewModel.sourceFolderURL = root
                 viewModel.scanResult = FolderImportScanResult(rootFolderName: root.lastPathComponent, files: [file],
@@ -231,6 +231,7 @@ struct FolderImportView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(SubtleRowButtonStyle())
+                    .accessibilityIdentifier("import.browse")
 
                     if scan.incompatibleVideoCount > 0 {
                         Button {

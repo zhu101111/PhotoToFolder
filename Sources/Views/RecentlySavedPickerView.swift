@@ -14,6 +14,7 @@ struct RecentlySavedPickerView: View {
     @State private var items: [RecentAssetItem] = []
     @State private var totalCount: Int = 0
     @State private var selectedIds: Set<String> = []
+    @State private var preview: PhotoLibraryPreview.Target?
     @State private var isLoading: Bool = false
 
     private let columns = [
@@ -44,7 +45,7 @@ struct RecentlySavedPickerView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    Text("按保存时间从新到旧排列，拍摄日期不影响顺序。")
+                    Text("按保存时间从新到旧排列。点缩略图勾选，点左上角预览。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -89,6 +90,11 @@ struct RecentlySavedPickerView: View {
                                             }
                                         }
                                     )
+                                    .overlay(alignment: .topLeading) {
+                                        MediaPreviewButton(isVideo: item.isVideo) {
+                                            preview = .init(id: item.id)
+                                        }
+                                    }
                                 }
                             }
                             .padding(6)
@@ -144,9 +150,8 @@ struct RecentlySavedPickerView: View {
                 }
             }
         }
-        .task {
-            reload()
-        }
+        .task { if items.isEmpty { reload() } }
+        .fullScreenCover(item: $preview) { PhotoLibraryPreview(target: $0) }
         .onChange(of: filter) { _ in
             limit = 300
             selectedIds.removeAll()

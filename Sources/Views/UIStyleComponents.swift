@@ -387,6 +387,28 @@ struct MediaBackdrop: View {
     }
 }
 
+struct MediaPreviewButton: View {
+    let isVideo: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            AppHaptics.lightTap()
+            action()
+        } label: {
+            Image(systemName: isVideo ? "play.fill" : "eye.fill")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(.black.opacity(0.62), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SubtlePressButtonStyle())
+        .accessibilityLabel(isVideo ? "播放视频" : "预览照片")
+    }
+}
+
 struct MediaSelectionMark: View {
     let selected: Bool
     var onThumbnail = false

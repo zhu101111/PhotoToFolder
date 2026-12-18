@@ -55,7 +55,7 @@ private struct AlbumDuplicateCleanerView: View {
 
     @Binding var isDeleting: Bool
     @State private var scanTask: Task<Void, Never>?
-    @State private var previewAsset: PHAsset?
+    @State private var previewAsset: PhotoLibraryPreview.Target?
     @State private var noticeMood: DumplingMood = .failure
     @State private var alertMessage: String?
 
@@ -119,12 +119,7 @@ private struct AlbumDuplicateCleanerView: View {
                 }.value
             }
         }
-        .fullScreenCover(isPresented: Binding(
-            get: { previewAsset != nil },
-            set: { if !$0 { previewAsset = nil } }
-        )) {
-            if let previewAsset { PhotoLibraryPreview(asset: previewAsset) }
-        }
+        .fullScreenCover(item: $previewAsset) { PhotoLibraryPreview(target: $0) }
         .onChange(of: selectedAlbumId) { _ in resetResults() }
         .onChange(of: mediaScope) { _ in resetResults() }
         .onChange(of: includeICloudDownloads) { _ in resetResults() }
@@ -303,14 +298,7 @@ private struct AlbumDuplicateCleanerView: View {
                             },
                             onPreview: {
                                 AppHaptics.lightTap()
-                                Task {
-                                    let id = item.id
-                                    previewAsset = await Task.detached { HistoryLibrary.fetch([id]).firstObject }.value
-                                    if previewAsset == nil {
-                                        noticeMood = .failure
-                                        alertMessage = "无法访问该项目，请重新扫描。"
-                                    }
-                                }
+                                previewAsset = .init(id: item.id)
                             }
                         )
                     }
