@@ -60,7 +60,7 @@ jobs:
 
       - name: Capture app screens on the test simulator
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 9
         run: |
           app=com.local.phototofolder.app
           mkdir -p build/Screens
@@ -70,11 +70,18 @@ jobs:
           fi
           capture() {
             echo "Capturing $2"
-            xcrun simctl launch --terminate-running-process "$SIM_ID" "$app" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN "--media-preview-$1"
+            xcrun simctl launch --terminate-running-process "$SIM_ID" "$app" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN "--media-preview-$1" "--screen-$2"
             sleep 6
             xcrun simctl io "$SIM_ID" screenshot "build/Screens/$2.png"
           }
           capture welcome welcome
+          capture 3 cleanup-folder
+          capture 3 cleanup-album
+          capture 0 export-ready
+          capture 1 import-ready
+          capture 2 download-ready
+          capture 3 dates-ready
+          capture 3 convert-ready
           capture 0 export
           capture 1 import
           capture 2 download

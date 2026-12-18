@@ -3,7 +3,11 @@ import SwiftUI
 
 struct AlbumDateRepairView: View {
     @State private var albums: [AlbumItem] = []
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var albumID = SimulatorGallery.shows("dates-ready") ? "trip" : ""
+    #else
     @State private var albumID = ""
+    #endif
     @State private var loading = true
     @State private var limited = false
     @State private var weChatOnly = true
@@ -68,6 +72,18 @@ struct AlbumDateRepairView: View {
             }
         }
         .task {
+            #if DEBUG && targetEnvironment(simulator)
+            if SimulatorGallery.shows("dates-ready") {
+                albums = SimulatorGallery.albums
+                let item = AlbumDateChange(id: "sample", name: "mmexport1720000000.jpg",
+                    previous: Date(timeIntervalSince1970: 1730000000),
+                    proposed: Date(timeIntervalSince1970: 1720000000), isVideo: false)
+                result = AlbumDateRepair.Scan(items: [item], checked: 86)
+                selected = [item.id]
+                loading = false
+                return
+            }
+            #endif
             let access = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
             limited = access == .limited
             if access == .authorized || limited {

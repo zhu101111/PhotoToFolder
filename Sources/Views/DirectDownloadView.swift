@@ -142,6 +142,12 @@ struct DirectDownloadView: View {
             }
         }
         .onAppear {
+            #if DEBUG && targetEnvironment(simulator)
+            if SimulatorGallery.shows("download-ready") {
+                viewModel.inputText = "https://example.org/trip.mp4"
+                return
+            }
+            #endif
             viewModel.refreshHistoryRetention()
         }
         .sheet(isPresented: $showFolderPicker) {

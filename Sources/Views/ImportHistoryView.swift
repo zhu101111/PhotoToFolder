@@ -374,6 +374,9 @@ struct HistoryThumbnail: View {
         .frame(width: 56, height: 56)
         .clipShape(RoundedRectangle(cornerRadius: 7))
         .task(id: id) {
+            #if DEBUG && targetEnvironment(simulator)
+            if SimulatorGallery.tab != nil { return }
+            #endif
             image = await PhotoLibraryService().fetchThumbnail(forAssetId: id, targetSize: CGSize(width: 160, height: 160))
         }
     }

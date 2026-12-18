@@ -73,7 +73,11 @@ struct ToolboxView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editing = false
     @State private var didSave = false
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var path = SimulatorGallery.tools
+    #else
     @State private var path: [ToolboxItem] = []
+    #endif
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var savedFeedback: UUID?

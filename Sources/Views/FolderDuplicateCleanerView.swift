@@ -146,6 +146,15 @@ struct FolderDuplicateCleanerView: View {
             Text(mode == .firstFrame ? "仅永久删除已勾选的图片，保留视频。请确认图片确实是对应视频的缩略图。" : "删除的文件不会进入相册或「文件」的最近删除。每组必须保留至少一份。")
         }
         .petNotice($message, mood: noticeMood, title: "文件夹清理")
+        #if DEBUG && targetEnvironment(simulator)
+        .onAppear {
+            if SimulatorGallery.shows("cleanup-folder") {
+                folder = SimulatorGallery.folder
+                scan = SimulatorGallery.folderScan
+                selected = Set(SimulatorGallery.folderScan.groups.prefix(3).map { $0.items[1].id })
+            }
+        }
+        #endif
         .onDisappear { scanTask?.cancel() }
     }
 

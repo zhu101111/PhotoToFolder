@@ -8,7 +8,11 @@ struct DuplicatePhotosCleanerView: View {
         case folder = "文件夹"
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var source: Source = SimulatorGallery.shows("cleanup-folder") ? .folder : .album
+    #else
     @State private var source: Source = .album
+    #endif
     @State private var isDeleting = false
 
     var body: some View {
@@ -103,6 +107,14 @@ private struct AlbumDuplicateCleanerView: View {
             }
         }
         .task {
+            #if DEBUG && targetEnvironment(simulator)
+            if SimulatorGallery.shows("cleanup-album") {
+                albums = SimulatorGallery.albums
+                scanResult = SimulatorGallery.albumScan
+                selectSmartDuplicates(in: SimulatorGallery.albumScan)
+                return
+            }
+            #endif
             if albums.isEmpty {
                 albums = await Task.detached(priority: .userInitiated) {
                     photoLibraryService.fetchAlbums()
@@ -575,6 +587,9 @@ private struct DuplicatePhotoCard: View {
                 .frame(width: 118, alignment: .leading)
         }
         .task(id: descriptor.id) {
+            #if DEBUG && targetEnvironment(simulator)
+            if SimulatorGallery.tab != nil { return }
+            #endif
             thumbnail = await Self.loadThumbnail(for: descriptor.id, targetSize: CGSize(width: 240, height: 240))
         }
     }

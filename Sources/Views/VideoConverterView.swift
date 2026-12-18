@@ -180,6 +180,14 @@ struct VideoConverterView: View {
         }
         .petNotice($alertMessage)
         .onAppear {
+            #if DEBUG && targetEnvironment(simulator)
+            if SimulatorGallery.shows("convert-ready") {
+                let url = SimulatorGallery.folder.appendingPathComponent("海边.mkv")
+                items = [VideoConvertQueueItem(id: UUID(), sourceURL: url, fileName: url.lastPathComponent,
+                    fileSize: 15_900_000, modificationDate: nil, probedInfo: nil, isNativelyPlayable: false, status: .ready)]
+                return
+            }
+            #endif
             if destinationFolderURL == nil {
                 destinationFolderURL = folderBookmarkStore.restoreFolderURL()
             }

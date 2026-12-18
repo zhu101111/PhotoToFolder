@@ -56,6 +56,10 @@ struct ContentView: View {
             if SimulatorGallery.tab != nil {
                 viewModel.authStatus = .authorized
                 viewModel.albums = SimulatorGallery.albums
+                if SimulatorGallery.shows("export-ready") {
+                    viewModel.destinationURL = SimulatorGallery.folder
+                    viewModel.selectedAlbumIds = ["trip"]
+                }
                 return
             }
             #endif

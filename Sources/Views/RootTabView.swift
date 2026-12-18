@@ -7,6 +7,37 @@ enum SimulatorGallery {
     static let tab = mediaTabs.indices.first {
         ProcessInfo.processInfo.arguments.contains("--media-preview-\($0)")
     }
+    static func shows(_ name: String) -> Bool {
+        tab != nil && ProcessInfo.processInfo.arguments.contains("--screen-\(name)")
+    }
+    static var tools: [ToolboxItem] {
+        if shows("cleanup-folder") || shows("cleanup-album") { return [.cleanup] }
+        if shows("convert-ready") { return [.converter] }
+        if shows("dates-ready") { return [.dates] }
+        return []
+    }
+    static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("海边旅行")
+    static let albumScan: DuplicateScanResult = {
+        let items = (1...3).map { index in
+            DuplicateAssetDescriptor(id: "sample-\(index)", fileName: "IMG_120\(index).JPG",
+                fileSize: 4_200_000, pixelWidth: 4032, pixelHeight: 3024, isVideo: false,
+                isLivePhoto: false, isFavorite: index == 1, creationDate: Date(timeIntervalSince1970: 1720000000),
+                contentHash: "sample")
+        }
+        return DuplicateScanResult(totalAssetsScanned: 86, candidateAssetsChecked: 3,
+            groups: [DuplicateGroup(contentHash: "sample", items: items)], skippedICloudCount: 0)
+    }()
+    static let folderScan: FolderDuplicateScanner.Scan = {
+        let groups = (1...8).map { index -> FolderDuplicateScanner.Group in
+            let items = ["相机", "备份"].map { directory -> FolderDuplicateScanner.Item in
+                let path = "\(directory)/海边旅行/IMG_120\(index).MOV"
+                return .init(fileURL: folder.appendingPathComponent(path), relativePath: path,
+                             size: Int64(index * 15_900_000), kind: .video)
+            }
+            return .init(digests: [:], items: items)
+        }
+        return .init(groups: groups, checkedCount: 86, skippedCount: 0)
+    }()
     static let albums = [
         AlbumItem(id: "trip", title: "海边旅行", assetCount: 86, category: .user, coverAssetId: nil),
         AlbumItem(id: "life", title: "生活随拍", assetCount: 128, category: .user, coverAssetId: nil),

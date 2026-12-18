@@ -75,6 +75,18 @@ struct FolderImportView: View {
             }
         }
         .onAppear {
+            #if DEBUG && targetEnvironment(simulator)
+            if SimulatorGallery.shows("import-ready") {
+                let root = SimulatorGallery.folder
+                let file = ScannedMediaFile(fileURL: root.appendingPathComponent("海边.jpg"), relativePath: "海边.jpg",
+                    subfolderName: nil, isVideo: false, fileSize: 4_200_000, modificationDate: nil)
+                viewModel.sourceFolderURL = root
+                viewModel.scanResult = FolderImportScanResult(rootFolderName: root.lastPathComponent, files: [file],
+                    photoCount: 1, videoCount: 0, totalBytes: file.fileSize, subfolderNames: [], alreadyImportedCount: 0)
+                viewModel.selectAllGroups()
+                return
+            }
+            #endif
             viewModel.onAppear()
         }
         .onReceive(NotificationCenter.default.publisher(for: .importHistoryChanged)) { _ in
