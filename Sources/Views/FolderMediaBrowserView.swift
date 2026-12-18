@@ -883,6 +883,8 @@ struct LocalZoomableImageView: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
+                    .accessibilityLabel("原图预览")
+                    .accessibilityIdentifier("preview.photo")
                     .scaleEffect(scale)
                     .gesture(
                         MagnificationGesture()

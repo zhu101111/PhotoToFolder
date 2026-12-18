@@ -274,7 +274,7 @@ private struct ImportBatchView: View {
             if batch == nil { dismiss() }
         }
         .fullScreenCover(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } })) {
-            if let preview { HistoryPreview(asset: preview) }
+            if let preview { PhotoLibraryPreview(asset: preview) }
         }
         .alert("导入记录", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("确定") {}
@@ -382,7 +382,7 @@ struct HistoryThumbnail: View {
     }
 }
 
-private struct HistoryPreview: View {
+struct PhotoLibraryPreview: View {
     let asset: PHAsset
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
@@ -399,6 +399,10 @@ private struct HistoryPreview: View {
                 else if failed { Text("无法加载预览").foregroundStyle(.white) }
                 else { ProgressView().tint(.white) }
             }
+            .navigationTitle(asset.mediaType == .video ? "视频预览" : "照片预览")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar { Button("关闭") { dismiss() } }
             .task {
                 if asset.mediaType == .video {

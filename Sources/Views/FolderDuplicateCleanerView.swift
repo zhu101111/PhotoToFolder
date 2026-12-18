@@ -11,6 +11,7 @@ struct FolderDuplicateCleanerView: View {
     @State private var preview: FolderDuplicateScanner.Item?
     @State private var showFolderPicker = false
     @State private var scan: FolderDuplicateScanner.Scan?
+    @State private var settingsExpanded = false
     @State private var selected: Set<String> = []
     @State private var scanTask: Task<Void, Never>?
     @State private var isStopping = false
@@ -18,69 +19,73 @@ struct FolderDuplicateCleanerView: View {
     @State private var noticeMood: DumplingMood = .failure
     @State private var message: String?
 
-    private var hasGroupWithoutKeeper: Bool {
-        scan?.groups.contains { group in
-            group.items.allSatisfy { selected.contains($0.id) }
-        } ?? false
-    }
+    private var scanOptions: some View {
+        Section {
+            Button {
+                showFolderPicker = true
+            } label: {
+                Label(folder?.lastPathComponent ?? "选取文件夹", systemImage: "folder")
+            }
+            .disabled(scanTask != nil || isDeleting)
+            .accessibilityHint("打开文件 App 选择扫描位置")
 
-    var body: some View {
-        List {
-            ToolIntroduction(kind: .duplicates, title: "比对文件夹", detail: "可查找重复文件、缩略图和视频首帧。", running: scanTask != nil)
-            Section {
-                Button {
-                    showFolderPicker = true
-                } label: {
-                    Label(folder?.lastPathComponent ?? "选取文件夹", systemImage: "folder")
+            Picker("查重方式", selection: $mode) {
+                ForEach(FolderDuplicateScanner.Mode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
                 }
-                .disabled(scanTask != nil || isDeleting)
-                .accessibilityHint("打开文件 App 选择扫描位置")
-
-                Picker("查重方式", selection: $mode) {
-                    ForEach(FolderDuplicateScanner.Mode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .disabled(scanTask != nil || isDeleting)
-                .onChange(of: mode) { _ in
-                    scan = nil
-                    selected.removeAll()
-                }
-
-                if scanTask != nil {
-                    HStack {
-                        Dumpling(mood: isStopping ? .paused : .working, size: 44, symbol: "magnifyingglass")
-                        Text(isStopping ? "正在停止…" : "正在扫描并核验内容…")
-                        Spacer()
-                        Button("停止") {
-                            stopScan()
-                        }
-                        .disabled(isStopping)
-                    }
-                } else {
-                    Button {
-                        startScan()
-                    } label: {
-                        Label(scan == nil ? "扫描重复文件" : "重新扫描", systemImage: "magnifyingglass")
-                    }
-                    .disabled(folder == nil || isDeleting)
-                }
-            } header: {
-                Text("扫描位置")
-            } footer: {
-                Text(mode == .firstFrame ? "将视频第一帧与图片并排比较。核对后勾选缩略图，视频始终保留。" : mode == .exact
-                    ? "扫描文件夹及子文件夹内内容完全相同的照片和视频。"
-                    : "匹配同一照片的缩略图和高清图。查看预览后手动勾选小图，保留高清版本。")
+            }
+            .pickerStyle(.segmented)
+            .disabled(scanTask != nil || isDeleting)
+            .onChange(of: mode) { _ in
+                scan = nil
+                selected.removeAll()
             }
 
+            if scanTask != nil {
+                HStack {
+                    Dumpling(mood: isStopping ? .paused : .working, size: 44, symbol: "magnifyingglass")
+                    Text(isStopping ? "正在停止…" : "正在扫描并核验内容…")
+                    Spacer()
+                    Button("停止") {
+                        stopScan()
+                    }
+                    .disabled(isStopping)
+                }
+            } else {
+                Button {
+                    startScan()
+                } label: {
+                    Label(scan == nil ? "扫描重复文件" : "重新扫描", systemImage: "magnifyingglass")
+                }
+                .disabled(folder == nil || isDeleting)
+            }
+        } header: {
+            Text("扫描位置")
+        } footer: {
+            Text(mode == .firstFrame ? "将视频第一帧与图片并排比较。核对后勾选缩略图，视频始终保留。" : mode == .exact
+                ? "扫描文件夹及子文件夹内内容完全相同的照片和视频。"
+                : "匹配同一照片的缩略图和高清图。查看预览后手动勾选小图，保留高清版本。")
+        }
+    }
+
+    private var resultsList: some View {
+        List {
+            if let scan, !scan.groups.isEmpty, let folder {
+                DuplicateScanSettings(location: folder.lastPathComponent, mode: mode.rawValue,
+                                      expanded: $settingsExpanded, rescan: startScan)
+                    .disabled(isDeleting || scanTask != nil)
+                if settingsExpanded { scanOptions }
+            } else {
+                ToolIntroduction(kind: .duplicates, title: "比对文件夹", detail: "可查找重复文件、缩略图和视频首帧。", running: scanTask != nil)
+                scanOptions
+            }
             if let scan {
                 summary(scan)
-                ForEach(scan.groups.prefix(visibleGroups)) { group in
+                ForEach(Array(scan.groups.prefix(visibleGroups).enumerated()), id: \.element.id) { index, group in
                     if group.isResized, let folder {
                         resizedPhotoGroup(group, folder: folder)
                     } else {
-                        duplicateGroup(group)
+                        duplicateGroup(group, number: index + 1)
                     }
                 }
                 if scan.groups.count > visibleGroups {
@@ -89,9 +94,16 @@ struct FolderDuplicateCleanerView: View {
             }
         }
         .listStyle(.insetGrouped).mediaListBackground()
-        .safeAreaInset(edge: .bottom) {
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            resultsList
             if let scan, !scan.groups.isEmpty {
-                cleanupBar
+                DuplicateCleanupBar(selection: DuplicateCleanupSelection(scan, selected: selected),
+                                    isDeleting: isDeleting) {
+                    confirmCleanup = true
+                }
             }
         }
         .sheet(isPresented: $showFolderPicker) {
@@ -128,6 +140,7 @@ struct FolderDuplicateCleanerView: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("关闭") { preview = nil }
+                                .accessibilityIdentifier("duplicates.closePreview")
                         }
                     }
                 }
@@ -148,7 +161,7 @@ struct FolderDuplicateCleanerView: View {
         .petNotice($message, mood: noticeMood, title: "文件夹清理")
         #if DEBUG && targetEnvironment(simulator)
         .onAppear {
-            if SimulatorGallery.shows("cleanup-folder") {
+            if SimulatorGallery.shows("cleanup-folder"), scan == nil {
                 folder = SimulatorGallery.folder
                 scan = SimulatorGallery.folderScan
                 selected = Set(SimulatorGallery.folderScan.groups.prefix(3).map { $0.items[1].id })
@@ -159,28 +172,31 @@ struct FolderDuplicateCleanerView: View {
     }
 
     private func summary(_ scan: FolderDuplicateScanner.Scan) -> some View {
-        Section("扫描结果") {
-            PetLine(mood: .success, text: "扫描完成", symbol: "checkmark")
+        Section("扫描结果 · 已检查 \(scan.checkedCount) 项") {
             if scan.groups.isEmpty {
                 Label(mode == .firstFrame ? "没有找到与视频首帧匹配的图片" : mode == .exact ? "没有找到完全相同的文件" : "没有找到疑似同图的不同尺寸版本", systemImage: "checkmark.circle")
             } else {
                 Text(mode == .exact
-                    ? "发现 \(scan.groups.count) 组重复文件"
+                    ? "发现 \(scan.groups.count) 组重复文件。点文件名勾选，点右侧预览。"
                     : "发现 \(scan.groups.count) 组疑似匹配，请对照预览")
-                if mode == .exact {
-                    Button("选中每组的多余副本") {
-                        selected = Set(scan.groups.flatMap { $0.items.dropFirst().map(\.id) })
+                if mode == .exact || !selected.isEmpty {
+                    HStack {
+                        if mode == .exact {
+                            Button("选中多余副本") {
+                                selected = Set(scan.groups.flatMap { $0.items.dropFirst().map(\.id) })
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        if !selected.isEmpty {
+                            Button("取消勾选") { selected.removeAll() }
+                                .buttonStyle(.bordered)
+                        }
                     }
+                    .font(.subheadline.weight(.medium))
                     .disabled(isDeleting)
-                }
-                if !selected.isEmpty {
-                    Button("取消全部勾选") { selected.removeAll() }
-                        .disabled(isDeleting)
                 }
             }
 
-            Text("发现 \(scan.checkedCount) 个媒体文件")
-                .foregroundStyle(.secondary)
             if scan.skippedCount > 0 {
                 Text("跳过 \(scan.skippedCount) 项，包括无法读取、空文件或可能属于实况照片配对的文件。")
                     .foregroundStyle(.secondary)
@@ -188,37 +204,59 @@ struct FolderDuplicateCleanerView: View {
         }
     }
 
-    private func duplicateGroup(_ group: FolderDuplicateScanner.Group) -> some View {
+    private func duplicateGroup(_ group: FolderDuplicateScanner.Group, number: Int) -> some View {
         Section {
             ForEach(group.items) { item in
-                Button {
-                    AppHaptics.selection()
-                    if selected.contains(item.id) {
-                        selected.remove(item.id)
-                    } else {
-                        selected.insert(item.id)
-                    }
-                } label: {
+                HStack(spacing: 10) {
                     let marked = selected.contains(item.id)
-                    Label {
-                        Text(item.relativePath)
-                            .foregroundStyle(.primary)
-                    } icon: {
-                        Image(systemName: marked ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(marked ? Color.accentColor : Color.secondary)
+                    Button {
+                        AppHaptics.selection()
+                        if !selected.insert(item.id).inserted { selected.remove(item.id) }
+                    } label: {
+                        HStack(spacing: 10) {
+                            MediaSelectionMark(selected: marked)
+                            Text(item.relativePath)
+                                .font(.subheadline)
+                                .foregroundStyle(MediaTheme.ink)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                    .buttonStyle(SubtleRowButtonStyle())
                     .accessibilityAddTraits(marked ? .isSelected : [])
+                    .accessibilityValue(marked ? "已选清理" : "保留")
+
+                    Button {
+                        AppHaptics.lightTap()
+                        preview = item
+                    } label: {
+                        Label("预览", systemImage: item.kind == .video ? "play.circle.fill" : "eye")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(MediaTheme.teal)
+                            .padding(.horizontal, 10).padding(.vertical, 7)
+                            .background(MediaTheme.teal.opacity(0.10), in: Capsule())
+                            .fixedSize()
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SubtlePressButtonStyle())
+                    .accessibilityLabel("预览 \(item.relativePath)")
+                    .accessibilityIdentifier("duplicates.preview")
                 }
                 .disabled(isDeleting)
                 .swipeActions(edge: .trailing) {
-                    Button("预览") { preview = item }
+                    Button("预览") { preview = item }.disabled(isDeleting)
                 }
+            }
+            if group.items.allSatisfy({ selected.contains($0.id) }) {
+                Label("请取消勾选其中一份作为保留项", systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(.red)
             }
         } header: {
             let size = ByteCountFormatter.string(fromByteCount: group.items[0].size, countStyle: .file)
-            Text("\(group.items.count) 份相同文件 · 每份 \(size)")
+            Text("第 \(number) 组 · \(group.items.count) 份相同文件 · 每份 \(size)")
         }
     }
 
@@ -235,12 +273,13 @@ struct FolderDuplicateCleanerView: View {
                             } label: {
                                 ComparisonThumbnail(folder: folder, fileURL: item.fileURL, isVideo: item.kind == .video)
                                     .overlay(alignment: .bottomTrailing) {
-                                        Image(systemName: item.kind == .video ? "play.fill" : "arrow.up.left.and.arrow.down.right")
+                                        Label("预览", systemImage: item.kind == .video ? "play.fill" : "eye")
                                             .font(.caption).foregroundStyle(.white)
-                                            .padding(7).background(.black.opacity(0.6), in: Circle()).padding(5)
+                                            .padding(7).background(.black.opacity(0.6), in: Capsule()).padding(5)
                                     }
                             }
                             .buttonStyle(.plain)
+                            .disabled(isDeleting)
                             .accessibilityLabel(item.kind == .video ? "播放视频" : "查看大图")
                             let sizeText = ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)
                             let resolutionText = group.resolutions[item.id] ?? ""
@@ -281,24 +320,9 @@ struct FolderDuplicateCleanerView: View {
         }
     }
 
-    private var cleanupBar: some View {
-        HStack {
-            Text(hasGroupWithoutKeeper ? "每组须保留至少一份" : "已选 \(selected.count) 项")
-                .font(.subheadline)
-            Spacer()
-            Button(isDeleting ? "清理中…" : "清理选中项", role: .destructive) {
-                confirmCleanup = true
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
-            .disabled(selected.isEmpty || hasGroupWithoutKeeper || isDeleting)
-        }
-        .padding()
-        .actionBarSurface()
-    }
-
     private func startScan() {
         guard let folder, scanTask == nil else { return }
+        settingsExpanded = false
         scan = nil
         selected.removeAll()
         isStopping = false
@@ -336,7 +360,8 @@ struct FolderDuplicateCleanerView: View {
     }
 
     private func cleanSelected() {
-        guard let folder, let scan, !isDeleting, !hasGroupWithoutKeeper, !selected.isEmpty else { return }
+        guard let folder, let scan, !isDeleting,
+              DuplicateCleanupSelection(scan, selected: selected).canClean else { return }
         isDeleting = true
         let selection = selected
         Task {

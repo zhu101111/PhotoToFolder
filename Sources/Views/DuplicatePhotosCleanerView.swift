@@ -50,11 +50,12 @@ private struct AlbumDuplicateCleanerView: View {
     @State private var isScanning: Bool = false
     @State private var scanProgress: DuplicateScanProgress?
     @State private var scanResult: DuplicateScanResult?
+    @State private var settingsExpanded = false
     @State private var selectedDeleteIds: Set<String> = []
 
     @Binding var isDeleting: Bool
     @State private var scanTask: Task<Void, Never>?
-    @State private var previewAssetId: String?
+    @State private var previewAsset: PHAsset?
     @State private var noticeMood: DumplingMood = .failure
     @State private var alertMessage: String?
 
@@ -71,22 +72,18 @@ private struct AlbumDuplicateCleanerView: View {
         return .allLibrary
     }
 
-    private var selectedDeleteBytes: Int64 {
-        guard let scanResult else { return 0 }
-        var total: Int64 = 0
-        for group in scanResult.groups {
-            for item in group.items where selectedDeleteIds.contains(item.id) {
-                total += max(0, item.fileSize)
-            }
-        }
-        return total
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             List {
-                ToolIntroduction(kind: .duplicates, title: "比对相册原件", detail: "先核对文件内容，再选择要移除的副本。", running: isScanning)
-                scanOptionsSection
+                if let result = scanResult, !result.groups.isEmpty {
+                    DuplicateScanSettings(location: activeScope.displayName, mode: mediaScope.displayName,
+                                          expanded: $settingsExpanded, rescan: startScan)
+                        .disabled(isDeleting)
+                    if settingsExpanded { scanOptionsSection }
+                } else {
+                    ToolIntroduction(kind: .duplicates, title: "比对相册原件", detail: "先核对文件内容，再选择要移除的副本。", running: isScanning)
+                    scanOptionsSection
+                }
 
                 if isScanning, let prog = scanProgress {
                     scanningProgressSection(prog)
@@ -103,7 +100,8 @@ private struct AlbumDuplicateCleanerView: View {
             .listStyle(.insetGrouped).mediaListBackground()
 
             if let result = scanResult, !result.groups.isEmpty, !isScanning {
-                bottomCleanBar
+                DuplicateCleanupBar(selection: DuplicateCleanupSelection(result, selected: selectedDeleteIds),
+                                    isDeleting: isDeleting, requestCleanup: deleteSelectedDuplicates)
             }
         }
         .task {
@@ -121,16 +119,15 @@ private struct AlbumDuplicateCleanerView: View {
                 }.value
             }
         }
-        .sheet(
-            isPresented: Binding(
-                get: { previewAssetId != nil },
-                set: { if !$0 { previewAssetId = nil } }
-            )
-        ) {
-            if let assetId = previewAssetId {
-                DuplicateAssetPreviewSheet(assetLocalIdentifier: assetId)
-            }
+        .fullScreenCover(isPresented: Binding(
+            get: { previewAsset != nil },
+            set: { if !$0 { previewAsset = nil } }
+        )) {
+            if let previewAsset { PhotoLibraryPreview(asset: previewAsset) }
         }
+        .onChange(of: selectedAlbumId) { _ in resetResults() }
+        .onChange(of: mediaScope) { _ in resetResults() }
+        .onChange(of: includeICloudDownloads) { _ in resetResults() }
         .petNotice($alertMessage, mood: noticeMood)
         .onDisappear {
             scanTask?.cancel()
@@ -216,7 +213,6 @@ private struct AlbumDuplicateCleanerView: View {
 
     private func resultSummarySection(_ result: DuplicateScanResult) -> some View {
         Section {
-            PetLine(mood: .success, text: "扫描完成", symbol: "checkmark")
             if result.groups.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "checkmark.seal.fill")
@@ -235,7 +231,7 @@ private struct AlbumDuplicateCleanerView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("发现 \(result.groups.count) 组完全一致重复")
+                            Text("发现 \(result.groups.count) 组重复媒体")
                                 .font(.headline)
                             Text("共 \(result.totalDuplicateItemCount) 份多余副本 · 最多可释放 \(ByteCountFormatter.string(fromByteCount: result.totalReclaimableBytes, countStyle: .file))")
                                 .font(.caption.monospacedDigit())
@@ -254,7 +250,7 @@ private struct AlbumDuplicateCleanerView: View {
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                                 .foregroundStyle(.white)
-                                .background(Color.orange, in: Capsule())
+                                .background(MediaTheme.action, in: Capsule())
                         }
                         .buttonStyle(SubtlePressButtonStyle())
 
@@ -279,6 +275,7 @@ private struct AlbumDuplicateCleanerView: View {
                     }
                 }
                 .padding(.vertical, 4)
+                .disabled(isDeleting)
             }
         } header: {
             Text("扫描结果")
@@ -306,13 +303,21 @@ private struct AlbumDuplicateCleanerView: View {
                             },
                             onPreview: {
                                 AppHaptics.lightTap()
-                                previewAssetId = item.id
+                                Task {
+                                    let id = item.id
+                                    previewAsset = await Task.detached { HistoryLibrary.fetch([id]).firstObject }.value
+                                    if previewAsset == nil {
+                                        noticeMood = .failure
+                                        alertMessage = "无法访问该项目，请重新扫描。"
+                                    }
+                                }
                             }
                         )
                     }
                 }
                 .padding(.vertical, 4)
             }
+            .disabled(isDeleting)
             .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
 
             if allSelectedInGroup {
@@ -330,52 +335,19 @@ private struct AlbumDuplicateCleanerView: View {
         }
     }
 
-    private var bottomCleanBar: some View {
-        VStack(spacing: 0) {
-            Divider()
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("已选 \(selectedDeleteIds.count) 项待清理")
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                    Text("预计释放 \(ByteCountFormatter.string(fromByteCount: selectedDeleteBytes, countStyle: .file))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Button {
-                    AppHaptics.mediumAction()
-                    deleteSelectedDuplicates()
-                } label: {
-                    Text(isDeleting ? "清理中…" : "一键清理")
-                        .font(.headline)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                        .foregroundStyle(.white)
-                        .background(
-                            selectedDeleteIds.isEmpty || isDeleting ? Color.gray.opacity(0.4) : Color.red,
-                            in: Capsule()
-                        )
-                }
-                .buttonStyle(SubtlePressButtonStyle())
-                .disabled(selectedDeleteIds.isEmpty || isDeleting)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-        }
-        .actionBarSurface()
-    }
-
     // MARK: - Actions
+
+    private func resetResults() {
+        scanResult = nil
+        selectedDeleteIds.removeAll()
+    }
 
     private func startScan() {
         scanTask?.cancel()
         Diagnostics.record("开始相册扫描")
         isScanning = true
-        scanResult = nil
-        selectedDeleteIds.removeAll()
+        settingsExpanded = false
+        resetResults()
         scanProgress = DuplicateScanProgress(
             phaseTitle: "正在读取相册列表…",
             processedCount: 0,
@@ -424,8 +396,9 @@ private struct AlbumDuplicateCleanerView: View {
     }
 
     private func deleteSelectedDuplicates() {
+        guard let result = scanResult, !isDeleting, !isScanning,
+              DuplicateCleanupSelection(result, selected: selectedDeleteIds).canClean else { return }
         let idsToDelete = Array(selectedDeleteIds)
-        guard !idsToDelete.isEmpty else { return }
 
         isDeleting = true
         Task {
@@ -481,97 +454,50 @@ private struct DuplicatePhotoCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            ZStack {
-                Color(.tertiarySystemFill)
-                    .frame(width: 118, height: 118)
-                    .overlay {
-                        if let thumbnail {
-                            Image(uiImage: thumbnail)
-                                .resizable()
-                                .scaledToFill()
-                        } else {
-                            Image(systemName: descriptor.isVideo ? "video.fill" : "photo")
-                                .foregroundStyle(.secondary)
-                        }
+            Button(action: onToggle) {
+                ZStack {
+                    Color(.tertiarySystemFill)
+                    if let thumbnail {
+                        Image(uiImage: thumbnail).resizable().scaledToFill()
+                            .frame(width: 118, height: 118).clipped()
+                    } else {
+                        Image(systemName: descriptor.isVideo ? "video.fill" : "photo")
+                            .foregroundStyle(.secondary)
                     }
-                    .clipped()
-                    .onTapGesture(perform: onToggle)
-
-                // Top-left status badge
-                VStack {
-                    HStack {
-                        if isMarkedForDeletion {
-                            Text("待清理")
-                                .font(.system(size: 10, weight: .bold))
+                    VStack {
+                        HStack {
+                            Text(isMarkedForDeletion ? "待清理" : isRecommendedKeep ? "建议保留" : "保留")
+                                .font(.caption2.weight(.bold))
                                 .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.red.opacity(0.9), in: Capsule())
-                        } else if isRecommendedKeep {
-                            Text("建议保留")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.green.opacity(0.9), in: Capsule())
-                        } else {
-                            Text("保留")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.black.opacity(0.55), in: Capsule())
+                                .padding(.horizontal, 6).padding(.vertical, 3)
+                                .background(isMarkedForDeletion ? Color.red : MediaTheme.action, in: Capsule())
+                            Spacer()
+                            if descriptor.isFavorite {
+                                Image(systemName: "heart.fill").foregroundStyle(.pink)
+                            }
                         }
                         Spacer()
-                        Button(action: onPreview) {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white)
-                                .padding(5)
-                                .background(Color.black.opacity(0.55), in: Circle())
+                        HStack {
+                            if descriptor.isLivePhoto || descriptor.isVideo {
+                                Image(systemName: descriptor.isVideo ? "play.fill" : "livephoto")
+                                    .font(.caption).foregroundStyle(.white)
+                                    .padding(5).background(.black.opacity(0.55), in: Circle())
+                            }
+                            Spacer()
+                            MediaSelectionMark(selected: isMarkedForDeletion, onThumbnail: true)
                         }
-                        .buttonStyle(.plain)
                     }
-                    Spacer()
-                    HStack {
-                        if descriptor.isFavorite {
-                            Image(systemName: "heart.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.pink)
-                                .padding(4)
-                                .background(Color.black.opacity(0.45), in: Circle())
-                        } else if descriptor.isLivePhoto {
-                            Image(systemName: "livephoto")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.white)
-                                .padding(4)
-                                .background(Color.orange.opacity(0.85), in: Circle())
-                        } else if descriptor.isVideo {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.white)
-                                .padding(4)
-                                .background(Color.black.opacity(0.55), in: Circle())
-                        }
-                        Spacer()
-                        Image(systemName: isMarkedForDeletion ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 20))
-                            .foregroundStyle(isMarkedForDeletion ? Color.red : Color.white)
-                            .background(Circle().fill(isMarkedForDeletion ? Color.white : Color.black.opacity(0.35)))
-                            .onTapGesture(perform: onToggle)
-                    }
+                    .padding(6)
                 }
-                .padding(6)
+                .frame(width: 118, height: 118)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(isMarkedForDeletion ? Color.red : Color.clear, lineWidth: 2))
             }
-            .frame(width: 118, height: 118)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(
-                        isMarkedForDeletion ? Color.red : (isRecommendedKeep ? Color.green : Color.clear),
-                        lineWidth: 2.2
-                    )
-            )
+            .buttonStyle(SubtlePressButtonStyle())
+            .accessibilityLabel(descriptor.fileName)
+            .accessibilityValue(isMarkedForDeletion ? "已选清理" : "保留")
+            .accessibilityAddTraits(isMarkedForDeletion ? .isSelected : [])
 
             Text(descriptor.fileName)
                 .font(.caption2.monospaced())
@@ -585,6 +511,15 @@ private struct DuplicatePhotoCard: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .frame(width: 118, alignment: .leading)
+            Button(action: onPreview) {
+                Label("预览", systemImage: descriptor.isVideo ? "play.circle.fill" : "eye")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(MediaTheme.teal)
+                    .frame(width: 118, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(SubtlePressButtonStyle())
+            .accessibilityLabel("预览 \(descriptor.fileName)")
         }
         .task(id: descriptor.id) {
             #if DEBUG && targetEnvironment(simulator)
@@ -622,60 +557,6 @@ private struct DuplicatePhotoCard: View {
                 if !didResume && !isDegraded {
                     didResume = true
                     continuation.resume(returning: image)
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Full-Screen Asset Preview
-
-private struct DuplicateAssetPreviewSheet: View {
-    let assetLocalIdentifier: String
-    @Environment(\.dismiss) private var dismiss
-    @State private var image: UIImage?
-
-    var body: some View {
-        NavigationStack {
-            ZStack {
-                Color.black.ignoresSafeArea()
-                if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                } else {
-                    ProgressView().tint(.white)
-                }
-            }
-            .navigationTitle("照片详情预览")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
-                }
-            }
-            .task(id: assetLocalIdentifier) {
-                let fetched = PHAsset.fetchAssets(withLocalIdentifiers: [assetLocalIdentifier], options: nil)
-                guard let asset = fetched.firstObject else { return }
-                image = await withCheckedContinuation { continuation in
-                    let opts = PHImageRequestOptions()
-                    opts.deliveryMode = .highQualityFormat
-                    opts.isNetworkAccessAllowed = true
-                    var resumed = false
-                    PHImageManager.default().requestImage(
-                        for: asset,
-                        targetSize: CGSize(width: 1600, height: 1600),
-                        contentMode: .aspectFit,
-                        options: opts
-                    ) { img, info in
-                        let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
-                        if !resumed && !degraded {
-                            resumed = true
-                            continuation.resume(returning: img)
-                        }
-                    }
                 }
             }
         }

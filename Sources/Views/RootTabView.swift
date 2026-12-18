@@ -10,13 +10,15 @@ enum SimulatorGallery {
     static func shows(_ name: String) -> Bool {
         tab != nil && ProcessInfo.processInfo.arguments.contains("--screen-\(name)")
     }
+    static let testingCleanup = shows("cleanup-folder") && ProcessInfo.processInfo.arguments.contains("--test-controls")
     static var tools: [ToolboxItem] {
         if shows("cleanup-folder") || shows("cleanup-album") { return [.cleanup] }
         if shows("convert-ready") { return [.converter] }
         if shows("dates-ready") { return [.dates] }
         return []
     }
-    static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("海边旅行")
+    static let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        .appendingPathComponent("海边旅行")
     static let albumScan: DuplicateScanResult = {
         let items = (1...3).map { index in
             DuplicateAssetDescriptor(id: "sample-\(index)", fileName: "IMG_120\(index).JPG",
@@ -30,6 +32,19 @@ enum SimulatorGallery {
     static let folderScan: FolderDuplicateScanner.Scan = {
         let groups = (1...8).map { index -> FolderDuplicateScanner.Group in
             let items = ["相机", "备份"].map { directory -> FolderDuplicateScanner.Item in
+                if index == 1 {
+                    let path = "\(directory)/海边旅行/IMG_1201.png"
+                    let url = folder.appendingPathComponent(path)
+                    if testingCleanup {
+                        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        let data = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 90)).pngData { context in
+                            UIColor.systemTeal.setFill()
+                            context.fill(CGRect(x: 0, y: 0, width: 120, height: 90))
+                        }
+                        try? data.write(to: url)
+                    }
+                    return .init(fileURL: url, relativePath: path, size: 4_200_000, kind: .image)
+                }
                 let path = "\(directory)/海边旅行/IMG_120\(index).MOV"
                 return .init(fileURL: folder.appendingPathComponent(path), relativePath: path,
                              size: Int64(index * 15_900_000), kind: .video)
@@ -70,14 +85,19 @@ struct RootTabView: View {
     var body: some View {
         Group {
             if showLibrary {
-                TabView(selection: $tab) {
-                    ContentView().tabPage(0, customBar: customBar)
-                    FolderImportView().tabPage(1, customBar: customBar)
-                    DirectDownloadView().tabPage(2, customBar: customBar)
-                    ToolboxView().tabPage(3, customBar: customBar)
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if customBar && !keyboardVisible { navigationStrip }
+                // Reserve real layout space. A bottom inset on TabView can cover
+                // the action bar of a nested NavigationStack on iPhone.
+                VStack(spacing: 0) {
+                    TabView(selection: $tab) {
+                        ContentView().tabPage(0, customBar: customBar)
+                        FolderImportView().tabPage(1, customBar: customBar)
+                        DirectDownloadView().tabPage(2, customBar: customBar)
+                        ToolboxView().tabPage(3, customBar: customBar)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if customBar && !keyboardVisible {
+                        navigationStrip.fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                     keyboardVisible = true
@@ -96,7 +116,7 @@ struct RootTabView: View {
             }
         }
         #if DEBUG && targetEnvironment(simulator)
-        .allowsHitTesting(SimulatorGallery.tab == nil)
+        .allowsHitTesting(SimulatorGallery.tab == nil || SimulatorGallery.testingCleanup)
         #endif
         .onChange(of: tab) { _ in AppHaptics.selection() }
         .onOpenURL { url in

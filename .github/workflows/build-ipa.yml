@@ -59,6 +59,7 @@ jobs:
           fi
 
       - name: Capture app screens on the test simulator
+        if: ${{ !cancelled() && env.SIM_ID != '' }}
         continue-on-error: true
         timeout-minutes: 9
         run: |
@@ -91,6 +92,7 @@ jobs:
           capture 0 export-dark
 
       - name: Upload simulator screenshots
+        if: ${{ !cancelled() && env.SIM_ID != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: App-screens

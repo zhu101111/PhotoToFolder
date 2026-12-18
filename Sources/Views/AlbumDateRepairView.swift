@@ -33,7 +33,7 @@ struct AlbumDateRepairView: View {
         return query.isEmpty ? items : items.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
-    var body: some View {
+    private var resultsList: some View {
         List {
             ToolIntroduction(kind: .dates, title: "从文件名恢复日期", detail: "先对照拍摄时间，再勾选要修正的项目。", running: scanning || saving)
             if loading {
@@ -56,10 +56,11 @@ struct AlbumDateRepairView: View {
             }
         }
         .mediaListBackground()
-        .navigationTitle("修正相册时间")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(saving)
-        .safeAreaInset(edge: .bottom) {
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            resultsList
             if saving {
                 PetLine(mood: .working, text: "正在更新相册…", symbol: "calendar").frame(maxWidth: .infinity).padding().background(.bar)
             } else if !selected.isEmpty {
@@ -68,9 +69,13 @@ struct AlbumDateRepairView: View {
                 } label: {
                     Text("修正所选 \(selected.count) 项").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).controlSize(.large).padding().background(.bar)
+                .buttonStyle(MediaActionStyle()).padding(.horizontal, 16).padding(.vertical, 10)
+                .actionBarSurface().overlay(alignment: .top) { Divider() }
             }
         }
+        .navigationTitle("修正相册时间")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(saving)
         .task {
             #if DEBUG && targetEnvironment(simulator)
             if SimulatorGallery.shows("dates-ready") {
