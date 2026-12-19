@@ -62,6 +62,44 @@ struct SyncManifest: Codable, Equatable {
         fileManager: FileManager = .default
     ) -> URL? {
         guard let record = records[key] else { return nil }
+        return validFileURL(for: record, in: rootURL, fileManager: fileManager)
+    }
+
+    /// Looks up an existing valid exported file for `(assetId, resourceTag)` even when previously
+    /// exported under a different scope (e.g. "最近保存" / "自选导出" / another album or layout mode).
+    func existingValidFileURL(
+        matchingAssetId assetId: String,
+        resourceTag: String,
+        preferredRelativeFolder: String,
+        allowAnyFolder: Bool,
+        in rootURL: URL,
+        fileManager: FileManager = .default
+    ) -> SyncRecord? {
+        let normalizedPreferred = preferredRelativeFolder
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            .lowercased()
+        var fallbackMatch: SyncRecord?
+
+        for record in records.values where record.assetId == assetId && record.resourceTag == resourceTag {
+            guard validFileURL(for: record, in: rootURL, fileManager: fileManager) != nil else {
+                continue
+            }
+            let recordFolder = Self.parentRelativeFolder(of: record.relativePath).lowercased()
+            if recordFolder == normalizedPreferred {
+                return record
+            }
+            if allowAnyFolder && fallbackMatch == nil {
+                fallbackMatch = record
+            }
+        }
+        return fallbackMatch
+    }
+
+    private func validFileURL(
+        for record: SyncRecord,
+        in rootURL: URL,
+        fileManager: FileManager
+    ) -> URL? {
         let fileURL = rootURL.appendingPathComponent(record.relativePath)
         var isDir: ObjCBool = false
         guard fileManager.fileExists(atPath: fileURL.path, isDirectory: &isDir), !isDir.boolValue else {
@@ -73,6 +111,12 @@ struct SyncManifest: Codable, Equatable {
             return fileURL
         }
         return nil
+    }
+
+    private static func parentRelativeFolder(of relativePath: String) -> String {
+        let trimmed = relativePath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let slashIndex = trimmed.lastIndex(of: "/") else { return "" }
+        return String(trimmed[..<slashIndex])
     }
 
     mutating func upsert(_ record: SyncRecord) {

@@ -212,6 +212,21 @@ final class MainViewModel: ObservableObject {
         }.value
     }
 
+    func findExportedAssetIds(for assetIds: [String]) async -> Set<String> {
+        guard let targetURL = destinationURL, !assetIds.isEmpty, options.incrementalSkip else {
+            return []
+        }
+        let service = exportService
+        let currentOptions = options
+        return await Task.detached(priority: .utility) {
+            service.findAlreadyExportedAssetIds(
+                assetIds: assetIds,
+                destinationRootURL: targetURL,
+                options: currentOptions
+            )
+        }.value
+    }
+
     // MARK: - Preflight Estimation
 
     func schedulePreflightEstimate() {

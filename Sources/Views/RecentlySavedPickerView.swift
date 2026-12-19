@@ -5,6 +5,7 @@ struct RecentlySavedPickerView: View {
     let initialFilter: MediaFilterMode
     let loadItems: (MediaFilterMode, Int) async -> (items: [RecentAssetItem], totalCount: Int)
     let loadThumbnail: (String, CGSize) async -> UIImage?
+    let loadExportedAssetIds: ([String]) async -> Set<String>
     let onConfirm: ([String]) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -14,6 +15,8 @@ struct RecentlySavedPickerView: View {
     @State private var items: [RecentAssetItem] = []
     @State private var totalCount: Int = 0
     @State private var selectedIds: Set<String> = []
+    @State private var exportedIds: Set<String> = []
+    @State private var hideExported: Bool = false
     @State private var preview: PhotoLibraryPreview.Target?
     @State private var isLoading: Bool = false
 
@@ -25,13 +28,19 @@ struct RecentlySavedPickerView: View {
         initialFilter: MediaFilterMode,
         loadItems: @escaping (MediaFilterMode, Int) async -> (items: [RecentAssetItem], totalCount: Int),
         loadThumbnail: @escaping (String, CGSize) async -> UIImage?,
+        loadExportedAssetIds: @escaping ([String]) async -> Set<String> = { _ in [] },
         onConfirm: @escaping ([String]) -> Void
     ) {
         self.initialFilter = initialFilter
         self.loadItems = loadItems
         self.loadThumbnail = loadThumbnail
+        self.loadExportedAssetIds = loadExportedAssetIds
         self.onConfirm = onConfirm
         self._filter = State(initialValue: initialFilter)
+    }
+
+    private var visibleItems: [RecentAssetItem] {
+        hideExported ? items.filter { !exportedIds.contains($0.id) } : items
     }
 
     var body: some View {
@@ -45,43 +54,68 @@ struct RecentlySavedPickerView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    Text("按保存时间从新到旧排列。点缩略图勾选，点左上角预览。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 8) {
+                        Text(exportedIds.isEmpty
+                             ? "按保存时间从新到旧排列。点缩略图勾选，点左上角预览。"
+                             : "已识别 \(exportedIds.count) 项在目标中已存在。点缩略图勾选。")
+                            .font(.caption)
+                            .foregroundStyle(MediaTheme.muted)
+                            .monospacedDigit()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if !exportedIds.isEmpty {
+                            Button {
+                                AppHaptics.selection()
+                                hideExported.toggle()
+                            } label: {
+                                Text(hideExported ? "显示全部" : "只看未导出")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(hideExported ? .white : MediaTheme.teal)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        hideExported ? MediaTheme.action : MediaTheme.teal.opacity(0.10),
+                                        in: Capsule()
+                                    )
+                                    .overlay(
+                                        Capsule().strokeBorder(MediaTheme.teal.opacity(0.24), lineWidth: 0.65)
+                                    )
+                            }
+                            .buttonStyle(SubtlePressButtonStyle())
+                        }
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(MediaTheme.canvas)
 
-                Divider()
+                MediaHairlineDivider()
 
                 Group {
                     if isLoading && items.isEmpty {
                         VStack(spacing: 12) {
                             MotionIcon(kind: .recent, size: 76, running: true)
-                            Text("正在读取最近保存…")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                            MediaShimmerText(text: "正在读取最近保存…", font: .footnote)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else if items.isEmpty {
+                    } else if visibleItems.isEmpty {
                         VStack(spacing: 10) {
-                            Image(systemName: "photo.on.rectangle.angled")
+                            Image(systemName: hideExported ? "checkmark.circle.fill" : "photo.on.rectangle.angled")
                                 .font(.system(size: 40))
-                                .foregroundStyle(.secondary)
-                            Text("没有符合条件的项目")
+                                .foregroundStyle(hideExported ? MediaTheme.success : MediaTheme.muted)
+                            Text(hideExported ? "当前已加载项目均已导出" : "没有符合条件的项目")
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(MediaTheme.muted)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         ScrollView {
                             LazyVGrid(columns: columns, spacing: 4) {
-                                ForEach(items) { item in
+                                ForEach(visibleItems) { item in
                                     RecentAssetCell(
                                         item: item,
                                         isSelected: selectedIds.contains(item.id),
+                                        isAlreadyExported: exportedIds.contains(item.id),
                                         loadThumbnail: loadThumbnail,
                                         onTap: {
                                             AppHaptics.selection()
@@ -135,10 +169,16 @@ struct RecentlySavedPickerView: View {
 
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu("快选") {
+                        if !exportedIds.isEmpty {
+                            Button("选中当前全部未导出（\(items.filter { !exportedIds.contains($0.id) }.count) 项）") {
+                                selectAllUnexported()
+                            }
+                            Divider()
+                        }
                         Button("选择最新 10 项") { selectLatest(count: 10) }
                         Button("选择最新 30 项") { selectLatest(count: 30) }
                         Button("选择最新 50 项") { selectLatest(count: 50) }
-                        Button("选择当前全部（\(items.count) 项）") { selectLatest(count: items.count) }
+                        Button("选择当前全部（\(visibleItems.count) 项）") { selectLatest(count: visibleItems.count) }
                         if !selectedIds.isEmpty {
                             Divider()
                             Button("清空勾选", role: .destructive) {
@@ -161,16 +201,24 @@ struct RecentlySavedPickerView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 0) {
-            Divider()
+            MediaHairlineDivider()
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
+                    let selectedExported = selectedIds.intersection(exportedIds).count
                     Text("已选 \(selectedIds.count) 项")
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                    Text("最近保存共 \(totalCount) 项")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+                    if selectedExported > 0 {
+                        Text("其中 \(selectedExported) 项已存在，导出时将自动跳过")
+                            .font(.caption)
+                            .foregroundStyle(MediaTheme.success)
+                            .monospacedDigit()
+                    } else {
+                        Text("最近保存共 \(totalCount) 项")
+                            .font(.caption)
+                            .foregroundStyle(MediaTheme.muted)
+                            .monospacedDigit()
+                    }
                 }
 
                 Spacer()
@@ -208,6 +256,11 @@ struct RecentlySavedPickerView: View {
             let valid = Set(result.items.map(\.id))
             selectedIds = selectedIds.intersection(valid)
             isLoading = false
+
+            let matched = await loadExportedAssetIds(result.items.map(\.id))
+            if filter == currentFilter {
+                exportedIds = matched
+            }
         }
     }
 
@@ -220,14 +273,20 @@ struct RecentlySavedPickerView: View {
     }
 
     private func selectLatest(count: Int) {
-        let slice = items.prefix(max(0, count)).map(\.id)
+        let slice = visibleItems.prefix(max(0, count)).map(\.id)
         selectedIds = Set(slice)
+    }
+
+    private func selectAllUnexported() {
+        let pending = items.filter { !exportedIds.contains($0.id) }.map(\.id)
+        selectedIds = Set(pending)
     }
 }
 
 private struct RecentAssetCell: View {
     let item: RecentAssetItem
     let isSelected: Bool
+    let isAlreadyExported: Bool
     let loadThumbnail: (String, CGSize) async -> UIImage?
     let onTap: () -> Void
 
@@ -235,7 +294,7 @@ private struct RecentAssetCell: View {
 
     var body: some View {
         Button(action: onTap) {
-            Color(.tertiarySystemFill)
+            MediaTheme.secondary
                 .aspectRatio(1, contentMode: .fit)
                 .overlay {
                     if let thumbnail {
@@ -245,10 +304,21 @@ private struct RecentAssetCell: View {
                             .transition(.opacity.animation(.easeOut(duration: 0.16)))
                     } else {
                         Image(systemName: item.isVideo ? "video" : "photo")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MediaTheme.muted)
                     }
                 }
                 .clipped()
+                .overlay(alignment: .topTrailing) {
+                    if isAlreadyExported {
+                        Text("已导出")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(MediaTheme.success.opacity(0.92), in: Capsule())
+                            .padding(5)
+                    }
+                }
                 .overlay(alignment: .bottomLeading) {
                     if item.isVideo {
                         Text(formatDuration(item.duration))

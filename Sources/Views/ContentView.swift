@@ -79,7 +79,8 @@ struct ContentView: View {
             RecentlySavedPickerView(
                 initialFilter: viewModel.options.mediaFilter,
                 loadItems: viewModel.fetchRecentlySavedAssets,
-                loadThumbnail: viewModel.fetchThumbnail
+                loadThumbnail: viewModel.fetchThumbnail,
+                loadExportedAssetIds: viewModel.findExportedAssetIds
             ) { assetIds in
                 viewModel.startPickedAssetsExport(assetIds: assetIds, folderName: "最近保存")
             }
@@ -371,10 +372,17 @@ struct ContentView: View {
                             Text("正在核对已导出项目").font(.caption).foregroundStyle(.secondary)
                         }
                     } else if let estimate = viewModel.preflightEstimate {
-                        Text("待新增 \(estimate.pendingAssets) 项 · 跳过 \(estimate.alreadyExportedAssets) 项")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
+                        if estimate.pendingAssets == 0 && estimate.alreadyExportedAssets > 0 {
+                            Text("所选 \(estimate.alreadyExportedAssets) 项均已存在于目标中")
+                                .font(.caption)
+                                .foregroundStyle(MediaTheme.success)
+                                .monospacedDigit()
+                        } else {
+                            Text("待新增 \(estimate.pendingAssets) 项 · 跳过 \(estimate.alreadyExportedAssets) 项")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
                     } else {
                         Text(viewModel.destinationURL == nil ? "请先选择保存位置" : "共 \(viewModel.selectedAssetCount) 项")
                             .font(.caption)
@@ -427,6 +435,9 @@ struct ContentView: View {
 
                 Section {
                     Toggle("跳过已导出的文件", isOn: $viewModel.options.incrementalSkip)
+                    if viewModel.options.incrementalSkip {
+                        Toggle("同时比对目标文件夹中已有文件", isOn: $viewModel.options.smartMatchExistingDestination)
+                    }
                     Toggle("自动下载 iCloud 原件", isOn: $viewModel.options.allowNetworkAccess)
                     Picker("文件日期", selection: $viewModel.options.fileDateStrategy) {
                         ForEach(FileDateStrategy.allCases) { strategy in
@@ -437,7 +448,7 @@ struct ContentView: View {
                 } header: {
                     Text("核心设置")
                 } footer: {
-                    Text("若经常导出刚下载的旧日期图/视频，可将「文件日期」设为「使用导出时间」，让新导出文件在「文件」App 排最前；原图与视频内部的 EXIF 拍摄时间仍会 100% 完整保留。")
+                    Text("开启「同时比对目标文件夹中已有文件」后，即使目标文件夹里的文件没有同步记录、带编号前缀或已改名，也会按文件名、大小与内容指纹自动识别并跳过重复项。若经常导出刚下载的旧日期图/视频，可将「文件日期」设为「使用导出时间」，原图 EXIF 拍摄时间仍会完整保留。")
                 }
 
                 Section {
@@ -488,7 +499,11 @@ struct ContentView: View {
             parts.append("所选内容已全部同步")
         }
         if estimate.alreadyExportedAssets > 0 {
-            parts.append("已跳过 \(estimate.alreadyExportedAssets) 项")
+            if estimate.matchedByDestinationAssets > 0 {
+                parts.append("已跳过 \(estimate.alreadyExportedAssets) 项（识别到目标已有 \(estimate.matchedByDestinationAssets) 项）")
+            } else {
+                parts.append("已跳过 \(estimate.alreadyExportedAssets) 项")
+            }
         }
         if let avail = estimate.availableDestinationBytes {
             parts.append("目标可用 \(formattedBytes(avail))")

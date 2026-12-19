@@ -626,15 +626,226 @@ final class PhotoToFolderTests: XCTestCase {
         let decodedLegacy = try JSONDecoder().decode(ExportOptions.self, from: legacyJSON)
         XCTAssertEqual(decodedLegacy.fileDateStrategy, .exportTime)
         XCTAssertFalse(decodedLegacy.preserveOrderWithNumberPrefix)
+        XCTAssertTrue(decodedLegacy.smartMatchExistingDestination)
 
-        // New v1.2 JSON should round-trip fileDateStrategy and preserveOrderWithNumberPrefix cleanly.
+        // New v1.2 JSON should round-trip fileDateStrategy, preserveOrderWithNumberPrefix, and smartMatchExistingDestination cleanly.
         var modern = ExportOptions()
         modern.fileDateStrategy = .originalCreationDate
         modern.preserveOrderWithNumberPrefix = true
+        modern.smartMatchExistingDestination = false
         let encoded = try JSONEncoder().encode(modern)
         let decodedModern = try JSONDecoder().decode(ExportOptions.self, from: encoded)
         XCTAssertEqual(decodedModern.fileDateStrategy, .originalCreationDate)
         XCTAssertTrue(decodedModern.preserveOrderWithNumberPrefix)
+        XCTAssertFalse(decodedModern.smartMatchExistingDestination)
+    }
+
+    func testExportDestinationIndexMatchesExactPrefixSuffixAndCrossFolder() throws {
+        let tripDir = tempRoot.appendingPathComponent("海边旅行", isDirectory: true)
+        let otherDir = tempRoot.appendingPathComponent("其他文件夹", isDirectory: true)
+        try FileManager.default.createDirectory(at: tripDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: otherDir, withIntermediateDirectories: true)
+
+        try Data(repeating: 0x11, count: 100).write(to: tripDir.appendingPathComponent("IMG_1234.HEIC"))
+        try Data(repeating: 0x22, count: 200).write(to: tripDir.appendingPathComponent("0001_IMG_2000.JPG"))
+        try Data(repeating: 0x33, count: 300).write(to: tripDir.appendingPathComponent("IMG_3000_2.MOV"))
+        try Data(repeating: 0x44, count: 400).write(to: tripDir.appendingPathComponent("IMG_4000 (2).PNG"))
+        try Data(repeating: 0x55, count: 500).write(to: otherDir.appendingPathComponent("IMG_5000.HEIC"))
+        try Data(repeating: 0x66, count: 600).write(to: tripDir.appendingPathComponent("IMG_0002.JPG"))
+        try Data("{}".utf8).write(to: tempRoot.appendingPathComponent(".photo-folder-sync.json"))
+
+        let index = ExportDestinationIndex.build(in: tempRoot)
+        XCTAssertFalse(index.isEmpty)
+
+        // Exact match in target folder
+        XCTAssertEqual(
+            index.findMetadataMatch(
+                inRelativeFolder: "海边旅行",
+                sanitizedFileName: "IMG_1234.HEIC",
+                preferredFileName: "IMG_1234.HEIC",
+                expectedSize: 100,
+                matchAcrossFolders: false
+            )?.relativePath,
+            "海边旅行/IMG_1234.HEIC"
+        )
+
+        // Different byte size must NOT match
+        XCTAssertNil(
+            index.findMetadataMatch(
+                inRelativeFolder: "海边旅行",
+                sanitizedFileName: "IMG_1234.HEIC",
+                preferredFileName: "IMG_1234.HEIC",
+                expectedSize: 101,
+                matchAcrossFolders: true
+            )
+        )
+
+        // Order-numbered prefix `0001_` stripped match
+        XCTAssertEqual(
+            index.findMetadataMatch(
+                inRelativeFolder: "海边旅行",
+                sanitizedFileName: "IMG_2000.JPG",
+                preferredFileName: "IMG_2000.JPG",
+                expectedSize: 200,
+                matchAcrossFolders: false
+            )?.relativePath,
+            "海边旅行/0001_IMG_2000.JPG"
+        )
+
+        // `_2` and ` (2)` duplicate suffix match
+        XCTAssertEqual(
+            index.findMetadataMatch(
+                inRelativeFolder: "海边旅行",
+                sanitizedFileName: "IMG_3000.MOV",
+                preferredFileName: "IMG_3000.MOV",
+                expectedSize: 300,
+                matchAcrossFolders: false
+            )?.relativePath,
+            "海边旅行/IMG_3000_2.MOV"
+        )
+        XCTAssertEqual(
+            index.findMetadataMatch(
+                inRelativeFolder: "海边旅行",
+                sanitizedFileName: "IMG_4000.PNG",
+                preferredFileName: "IMG_4000.PNG",
+                expectedSize: 400,
+                matchAcrossFolders: false
+            )?.relativePath,
+            "海边旅行/IMG_4000 (2).PNG"
+        )
+
+        // Leading-zero 4-digit camera IDs (`IMG_0002.JPG`) must NOT collapse into `img.jpg`
+        XCTAssertEqual(ExportDestinationIndex.canonicalFileName("IMG_0002.JPG"), "img_0002.jpg")
+        XCTAssertNil(
+            index.findMetadataMatch(
+                inRelativeFolder: "海边旅行",
+                sanitizedFileName: "IMG.JPG",
+                preferredFileName: "IMG.JPG",
+                expectedSize: 600,
+                matchAcrossFolders: true
+            )
+        )
+
+        // Cross-folder match respects `matchAcrossFolders`
+        XCTAssertNil(
+            index.findMetadataMatch(
+                inRelativeFolder: "海边旅行",
+                sanitizedFileName: "IMG_5000.HEIC",
+                preferredFileName: "IMG_5000.HEIC",
+                expectedSize: 500,
+                matchAcrossFolders: false
+            )
+        )
+        XCTAssertEqual(
+            index.findMetadataMatch(
+                inRelativeFolder: "海边旅行",
+                sanitizedFileName: "IMG_5000.HEIC",
+                preferredFileName: "IMG_5000.HEIC",
+                expectedSize: 500,
+                matchAcrossFolders: true
+            )?.relativePath,
+            "其他文件夹/IMG_5000.HEIC"
+        )
+    }
+
+    func testExportDestinationIndexContentMatchCatchesRenamedFilesAndRejectsDifferentBytes() throws {
+        let dir = tempRoot.appendingPathComponent("相册", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let payloadA = Data((0..<2048).map { UInt8($0 & 0xFF) })
+        let payloadB = Data((0..<2048).map { UInt8((255 - $0) & 0xFF) })
+
+        let existingURL = dir.appendingPathComponent("x_downloaded_original.jpg")
+        try payloadA.write(to: existingURL)
+
+        let tempSame = tempRoot.appendingPathComponent(".tmp_p2f_same.jpg")
+        let tempDifferent = tempRoot.appendingPathComponent(".tmp_p2f_diff.jpg")
+        try payloadA.write(to: tempSame)
+        try payloadB.write(to: tempDifferent)
+
+        var index = ExportDestinationIndex.build(in: tempRoot)
+
+        // Renamed file with identical bytes must be matched via content fingerprint
+        let hit = index.findContentMatch(
+            forTempFile: tempSame,
+            fileSize: Int64(payloadA.count),
+            inRelativeFolder: "另一相簿",
+            matchAcrossFolders: true
+        )
+        XCTAssertEqual(hit?.relativePath, "相册/x_downloaded_original.jpg")
+
+        // Same byte size but different content must NOT false-positive match
+        let miss = index.findContentMatch(
+            forTempFile: tempDifferent,
+            fileSize: Int64(payloadB.count),
+            inRelativeFolder: "相册",
+            matchAcrossFolders: true
+        )
+        XCTAssertNil(miss)
+
+        // Recording a newly exported file immediately deduplicates subsequent identical items
+        let newlyWritten = dir.appendingPathComponent("IMG_9001.JPG")
+        try payloadB.write(to: newlyWritten)
+        index.recordExportedFile(
+            url: newlyWritten,
+            relativePath: "相册/IMG_9001.JPG",
+            relativeFolder: "相册",
+            fileSize: Int64(payloadB.count)
+        )
+        let intraBatchHit = index.findContentMatch(
+            forTempFile: tempDifferent,
+            fileSize: Int64(payloadB.count),
+            inRelativeFolder: "相册",
+            matchAcrossFolders: false
+        )
+        XCTAssertEqual(intraBatchHit?.relativePath, "相册/IMG_9001.JPG")
+    }
+
+    func testSyncManifestCrossScopeLookupFindsExistingExportedFile() throws {
+        let recentDir = tempRoot.appendingPathComponent("最近保存", isDirectory: true)
+        try FileManager.default.createDirectory(at: recentDir, withIntermediateDirectories: true)
+        let fileURL = recentDir.appendingPathComponent("IMG_7777.HEIC")
+        try Data("photo-bytes".utf8).write(to: fileURL)
+
+        var manifest = SyncManifest()
+        manifest.upsert(SyncRecord(
+            albumId: "picked::最近保存",
+            assetId: "asset-7777",
+            resourceTag: "photo",
+            relativePath: "最近保存/IMG_7777.HEIC",
+            fileSize: 11,
+            exportedAt: Date()
+        ))
+
+        XCTAssertNil(
+            manifest.existingValidFileURL(
+                matchingAssetId: "asset-7777",
+                resourceTag: "photo",
+                preferredRelativeFolder: "海边旅行",
+                allowAnyFolder: false,
+                in: tempRoot
+            )
+        )
+        XCTAssertEqual(
+            manifest.existingValidFileURL(
+                matchingAssetId: "asset-7777",
+                resourceTag: "photo",
+                preferredRelativeFolder: "最近保存",
+                allowAnyFolder: false,
+                in: tempRoot
+            )?.relativePath,
+            "最近保存/IMG_7777.HEIC"
+        )
+        XCTAssertEqual(
+            manifest.existingValidFileURL(
+                matchingAssetId: "asset-7777",
+                resourceTag: "photo",
+                preferredRelativeFolder: "海边旅行",
+                allowAnyFolder: true,
+                in: tempRoot
+            )?.relativePath,
+            "最近保存/IMG_7777.HEIC"
+        )
     }
 
     func testMediaFileClassifierRecognizesMediaAndIgnoresHiddenFiles() {

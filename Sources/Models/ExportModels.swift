@@ -77,6 +77,7 @@ struct ExportOptions: Codable, Equatable {
     var organizationMode: FolderOrganizationMode = .byAlbum
     var mediaFilter: MediaFilterMode = .all
     var incrementalSkip: Bool = true
+    var smartMatchExistingDestination: Bool = true
     var allowNetworkAccess: Bool = true
     var includeLivePhotoVideo: Bool = false
     var preferEditedVersion: Bool = true
@@ -88,6 +89,7 @@ struct ExportOptions: Codable, Equatable {
         case organizationMode
         case mediaFilter
         case incrementalSkip
+        case smartMatchExistingDestination
         case allowNetworkAccess
         case includeLivePhotoVideo
         case preferEditedVersion
@@ -101,6 +103,7 @@ struct ExportOptions: Codable, Equatable {
         organizationMode: FolderOrganizationMode = .byAlbum,
         mediaFilter: MediaFilterMode = .all,
         incrementalSkip: Bool = true,
+        smartMatchExistingDestination: Bool = true,
         allowNetworkAccess: Bool = true,
         includeLivePhotoVideo: Bool = false,
         preferEditedVersion: Bool = true,
@@ -111,6 +114,7 @@ struct ExportOptions: Codable, Equatable {
         self.organizationMode = organizationMode
         self.mediaFilter = mediaFilter
         self.incrementalSkip = incrementalSkip
+        self.smartMatchExistingDestination = smartMatchExistingDestination
         self.allowNetworkAccess = allowNetworkAccess
         self.includeLivePhotoVideo = includeLivePhotoVideo
         self.preferEditedVersion = preferEditedVersion
@@ -124,6 +128,7 @@ struct ExportOptions: Codable, Equatable {
         self.organizationMode = try c.decodeIfPresent(FolderOrganizationMode.self, forKey: .organizationMode) ?? .byAlbum
         self.mediaFilter = try c.decodeIfPresent(MediaFilterMode.self, forKey: .mediaFilter) ?? .all
         self.incrementalSkip = try c.decodeIfPresent(Bool.self, forKey: .incrementalSkip) ?? true
+        self.smartMatchExistingDestination = try c.decodeIfPresent(Bool.self, forKey: .smartMatchExistingDestination) ?? true
         self.allowNetworkAccess = try c.decodeIfPresent(Bool.self, forKey: .allowNetworkAccess) ?? true
         self.includeLivePhotoVideo = try c.decodeIfPresent(Bool.self, forKey: .includeLivePhotoVideo) ?? false
         self.preferEditedVersion = try c.decodeIfPresent(Bool.self, forKey: .preferEditedVersion) ?? true
@@ -143,6 +148,7 @@ struct ExportOptions: Codable, Equatable {
         try c.encode(organizationMode, forKey: .organizationMode)
         try c.encode(mediaFilter, forKey: .mediaFilter)
         try c.encode(incrementalSkip, forKey: .incrementalSkip)
+        try c.encode(smartMatchExistingDestination, forKey: .smartMatchExistingDestination)
         try c.encode(allowNetworkAccess, forKey: .allowNetworkAccess)
         try c.encode(includeLivePhotoVideo, forKey: .includeLivePhotoVideo)
         try c.encode(preferEditedVersion, forKey: .preferEditedVersion)
@@ -260,6 +266,23 @@ struct ExportPreflightEstimate: Equatable {
     let pendingAssets: Int
     let estimatedPendingBytes: Int64
     let availableDestinationBytes: Int64?
+    let matchedByDestinationAssets: Int
+
+    init(
+        totalMatchingAssets: Int,
+        alreadyExportedAssets: Int,
+        pendingAssets: Int,
+        estimatedPendingBytes: Int64,
+        availableDestinationBytes: Int64?,
+        matchedByDestinationAssets: Int = 0
+    ) {
+        self.totalMatchingAssets = totalMatchingAssets
+        self.alreadyExportedAssets = alreadyExportedAssets
+        self.pendingAssets = pendingAssets
+        self.estimatedPendingBytes = estimatedPendingBytes
+        self.availableDestinationBytes = availableDestinationBytes
+        self.matchedByDestinationAssets = matchedByDestinationAssets
+    }
 
     var hasLowDiskSpaceWarning: Bool {
         guard let available = availableDestinationBytes, estimatedPendingBytes > 0 else {
