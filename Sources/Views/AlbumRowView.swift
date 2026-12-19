@@ -16,8 +16,8 @@ struct AlbumRowView: View {
         } label: {
             HStack(spacing: 12) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color(.tertiarySystemFill))
+                    RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
+                        .fill(MediaTheme.secondary)
                     if let thumbnail {
                         Image(uiImage: thumbnail)
                             .resizable()
@@ -26,27 +26,27 @@ struct AlbumRowView: View {
                     } else {
                         Image(systemName: "photo.on.rectangle")
                             .font(.body)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MediaTheme.muted)
                     }
                 }
-                .frame(width: 52, height: 52)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .frame(width: 50, height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
                         .strokeBorder(
-                            isSelected ? Color.accentColor.opacity(0.6) : Color(.separator).opacity(0.28),
-                            lineWidth: isSelected ? 1.5 : 0.5
+                            isSelected ? MediaTheme.teal.opacity(0.70) : MediaTheme.border,
+                            lineWidth: isSelected ? 1.5 : 0.75
                         )
                 )
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(album.title)
                         .font(.body.weight(.medium))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(MediaTheme.ink)
                         .lineLimit(1)
                     Text("\(album.assetCount) 个项目")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MediaTheme.muted)
                         .monospacedDigit()
                 }
 
@@ -58,7 +58,7 @@ struct AlbumRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SubtleRowButtonStyle())
-        .listRowBackground(isSelected ? MediaTheme.teal.opacity(0.12) : MediaTheme.surface)
+        .listRowBackground(isSelected ? MediaTheme.teal.opacity(0.10) : MediaTheme.surface)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .task(id: album.coverAssetId) {
             thumbnail = nil

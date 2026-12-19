@@ -104,13 +104,13 @@ struct DuplicateCleanupBar: View {
                     .font(.headline)
                     .padding(.horizontal, 14).padding(.vertical, 8)
             }
-            .buttonStyle(MediaActionStyle(tint: Color(rgb: 0xC32E39)))
+            .buttonStyle(MediaActionStyle(tint: MediaTheme.destructive))
             .disabled(!selection.canClean || isDeleting)
             .accessibilityIdentifier("duplicates.cleanup")
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .fixedSize(horizontal: false, vertical: true)
         .actionBarSurface()
-        .overlay(alignment: .top) { Divider() }
+        .overlay(alignment: .top) { MediaHairlineDivider() }
     }
 }

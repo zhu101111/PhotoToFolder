@@ -188,11 +188,12 @@ struct FolderImportView: View {
             if viewModel.isScanning {
                 HStack(spacing: 10) {
                     Dumpling(mood: .working, size: 48, symbol: "magnifyingglass")
-                    Text(viewModel.isFolderSyncMode
-                         ? "正在扫描来源并比对目标文件夹已有文件…"
-                         : "正在扫描文件夹并比对相册已有文件…")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    MediaShimmerText(
+                        text: viewModel.isFolderSyncMode
+                            ? "正在扫描来源并比对目标文件夹已有文件…"
+                            : "正在扫描文件夹并比对相册已有文件…",
+                        font: .subheadline
+                    )
                 }
             } else if let scan = viewModel.scanResult {
                 if scan.totalCount > 0 {
@@ -436,37 +437,44 @@ struct FolderImportView: View {
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .foregroundStyle(Color.accentColor)
-                            .background(Color.accentColor.opacity(0.11), in: Capsule())
+                            .foregroundStyle(MediaTheme.teal)
+                            .background(MediaTheme.teal.opacity(0.10), in: Capsule())
+                            .overlay(Capsule().strokeBorder(MediaTheme.teal.opacity(0.22), lineWidth: 0.65))
                     }
                     .buttonStyle(SubtlePressButtonStyle())
                 }
                 .padding(.vertical, 2)
             }
         } header: {
-            HStack {
-                Text("文件夹列表（\(viewModel.filteredFolderGroups.count)）")
+            HStack(alignment: .firstTextBaseline) {
+                MediaSectionTitle("文件夹列表（\(viewModel.filteredFolderGroups.count)）")
                 Spacer()
                 let hasMixedPending = viewModel.folderGroups.contains { $0.actionableCount > 0 }
                     && viewModel.folderGroups.contains { $0.actionableCount == 0 }
                 if hasMixedPending {
                     Button("仅选待处理") {
+                        AppHaptics.selection()
                         viewModel.selectGroupsWithPendingFiles()
                     }
-                    .font(.footnote)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(MediaTheme.teal)
                     .textCase(nil)
                 }
                 if viewModel.selectedGroupIds.count == viewModel.folderGroups.count && !viewModel.folderGroups.isEmpty {
                     Button("清空勾选") {
+                        AppHaptics.selection()
                         viewModel.clearGroupSelection()
                     }
-                    .font(.footnote)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(MediaTheme.teal)
                     .textCase(nil)
                 } else {
                     Button("全选") {
+                        AppHaptics.selection()
                         viewModel.selectAllGroups()
                     }
-                    .font(.footnote)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(MediaTheme.teal)
                     .textCase(nil)
                 }
             }
@@ -484,7 +492,7 @@ struct FolderImportView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 0) {
-            Divider()
+            MediaHairlineDivider()
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     let selectedCount = viewModel.selectedFilesForImport.count

@@ -210,22 +210,43 @@ struct PetLine: View {
 struct PetCelebration: View {
     var mood: DumplingMood = .success
     var title = "成功了"
-    @State private var visible = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @State private var visible = false
 
     var body: some View {
         Group {
             if visible {
                 PetLine(mood: mood, text: title)
-                    .padding(.horizontal, 16).padding(.vertical, 4)
-                    .background(MediaTheme.surface, in: Capsule())
-                    .overlay(Capsule().strokeBorder(MediaTheme.teal.opacity(0.3)))
-                    .shadow(color: .black.opacity(0.3), radius: 8)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .background(
+                        Capsule()
+                            .fill(.ultraThinMaterial)
+                            .overlay(Capsule().fill(MediaTheme.surfaceElevated.opacity(0.84)))
+                    )
+                    .overlay(Capsule().strokeBorder(MediaTheme.border, lineWidth: 0.85))
+                    .shadow(
+                        color: .black.opacity(scheme == .dark ? 0.36 : 0.12),
+                        radius: 12,
+                        y: 4
+                    )
                     .padding(.top, 8)
                     .allowsHitTesting(false)
-                    .task {
-                        do { try await Task.sleep(nanoseconds: 1_500_000_000) } catch { return }
-                        withAnimation(.easeOut(duration: 0.18)) { visible = false }
-                    }
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .opacity.combined(with: .scale(scale: 0.95)).combined(with: .move(edge: .top))
+                    )
+            }
+        }
+        .task {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                visible = true
+            }
+            do { try await Task.sleep(nanoseconds: 1_500_000_000) } catch { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                visible = false
             }
         }
     }
@@ -241,6 +262,8 @@ private struct PetNotice: ViewModifier {
     @Binding var message: String?
     let mood: DumplingMood
     let title: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content
@@ -249,30 +272,37 @@ private struct PetNotice: ViewModifier {
             .overlay {
                 if let message {
                     ZStack {
-                        Color.black.opacity(0.43).ignoresSafeArea()
-                        VStack(spacing: 12) {
+                        Color.black.opacity(scheme == .dark ? 0.56 : 0.42).ignoresSafeArea()
+                        VStack(spacing: 14) {
                             HStack(spacing: 12) {
-                                Dumpling(mood: mood, size: 68)
-                                Text(title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                                Dumpling(mood: mood, size: 64)
+                                Text(title)
+                                    .font(.headline)
+                                    .foregroundStyle(MediaTheme.ink)
+                                    .fixedSize(horizontal: false, vertical: true)
                                     .accessibilityAddTraits(.isHeader)
                             }
                             ViewThatFits(in: .vertical) {
                                 Text(message).fixedSize(horizontal: false, vertical: true)
                                 ScrollView { Text(message) }
                             }
-                            .font(.subheadline).foregroundStyle(MediaTheme.ink)
+                            .font(.subheadline)
+                            .foregroundStyle(MediaTheme.muted)
                             Button { self.message = nil } label: {
-                                Text("确定").font(.headline).frame(minWidth: 100)
+                                Text("确定")
+                                    .font(.headline)
+                                    .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(MediaActionStyle())
                         }
                         .multilineTextAlignment(.center)
                         .padding(20)
-                        .frame(maxWidth: 360)
-                        .background(MediaTheme.surface, in: RoundedRectangle(cornerRadius: 24))
-                        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(MediaTheme.teal.opacity(0.22)))
+                        .frame(maxWidth: 344)
+                        .mediaSurface(cornerRadius: MediaRadius.xl, elevated: true)
                         .padding(16)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95)))
                     }
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: message)
                     .accessibilityAddTraits(.isModal)
                     .accessibilityAction(.escape) { self.message = nil }
                     .onAppear {

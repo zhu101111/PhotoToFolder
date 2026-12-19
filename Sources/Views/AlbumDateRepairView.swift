@@ -70,7 +70,7 @@ struct AlbumDateRepairView: View {
                     Text("修正所选 \(selected.count) 项").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(MediaActionStyle()).padding(.horizontal, 16).padding(.vertical, 10)
-                .actionBarSurface().overlay(alignment: .top) { Divider() }
+                .actionBarSurface().overlay(alignment: .top) { MediaHairlineDivider() }
             }
         }
         .navigationTitle("修正相册时间")

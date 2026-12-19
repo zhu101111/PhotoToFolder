@@ -25,6 +25,7 @@ struct DirectDownloadView: View {
         case customCookie
     }
 
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var type
     @StateObject private var viewModel = DirectDownloadViewModel()
     @FocusState private var focusedField: InputField?
@@ -236,34 +237,64 @@ struct DirectDownloadView: View {
 
     private var linkInputSection: some View {
         Section {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
-                    MotionIcon(kind: .download, size: 60, running: viewModel.isDownloading)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
+                            .fill(MediaTheme.violet.opacity(scheme == .dark ? 0.14 : 0.09))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
+                                    .strokeBorder(MediaTheme.violet.opacity(scheme == .dark ? 0.24 : 0.14), lineWidth: 0.75)
+                            )
+                        MotionIcon(kind: .download, size: 48, running: viewModel.isDownloading)
+                    }
+                    .frame(width: 58, height: 58)
+
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("粘贴链接").font(.title3.bold()).foregroundStyle(MediaTheme.ink)
+                        Text("粘贴链接")
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(MediaTheme.ink)
                         Text(viewModel.parsedURLs.isEmpty ? "可一次粘贴多条，预览后再保存" : recognizedSummaryText)
-                            .font(.subheadline).foregroundStyle(MediaTheme.muted)
+                            .font(.subheadline)
+                            .foregroundStyle(viewModel.parsedURLs.isEmpty ? MediaTheme.muted : MediaTheme.teal)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+
+                let editorShape = RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
+                let isFocused = focusedField == .linkInput
                 ZStack(alignment: .topLeading) {
                     if viewModel.inputText.isEmpty {
                         Text("输入分享内容、图片或视频网址")
-                            .font(.body).foregroundStyle(MediaTheme.muted)
-                            .padding(.top, 12).padding(.leading, 9)
+                            .font(.body)
+                            .foregroundStyle(MediaTheme.muted.opacity(0.85))
+                            .padding(.top, 12)
+                            .padding(.leading, 9)
                             .allowsHitTesting(false)
                     }
                     TextEditor(text: $viewModel.inputText)
-                        .font(.body).scrollContentBackground(.hidden)
-                        .frame(minHeight: 75, maxHeight: 144)
-                        .padding(4).focused($focusedField, equals: .linkInput)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled(true)
+                        .font(.body)
+                        .foregroundStyle(MediaTheme.ink)
+                        .scrollContentBackground(.hidden)
+                        .frame(minHeight: 76, maxHeight: 144)
+                        .padding(4)
+                        .focused($focusedField, equals: .linkInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
                         .accessibilityLabel("链接或分享内容")
                 }
-                .background(MediaTheme.surface, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(
-                    focusedField == .linkInput ? MediaTheme.teal : MediaTheme.line, lineWidth: 1)
-                    .allowsHitTesting(false))
+                .background(MediaTheme.secondary.opacity(scheme == .dark ? 0.72 : 0.58), in: editorShape)
+                .overlay(
+                    editorShape
+                        .strokeBorder(isFocused ? MediaTheme.teal : MediaTheme.inputBorder, lineWidth: isFocused ? 1.25 : 0.85)
+                        .allowsHitTesting(false)
+                )
+                .overlay(
+                    editorShape
+                        .stroke(isFocused ? MediaTheme.ring : .clear, lineWidth: 3)
+                        .allowsHitTesting(false)
+                )
+                .animation(.easeOut(duration: 0.16), value: isFocused)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
@@ -273,7 +304,8 @@ struct DirectDownloadView: View {
                             dismissKeyboard()
                         } label: {
                             Label("粘贴", systemImage: "doc.on.clipboard")
-                                .font(.subheadline.bold()).padding(.horizontal, 17)
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 17)
                         }
                         .buttonStyle(MediaActionStyle())
 
@@ -290,10 +322,11 @@ struct DirectDownloadView: View {
                                 .font(.subheadline.weight(.medium))
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .foregroundStyle(.primary)
-                                .background(Color(.tertiarySystemFill), in: Capsule())
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 8)
+                                .foregroundStyle(MediaTheme.ink)
+                                .background(MediaTheme.secondary, in: Capsule())
+                                .overlay(Capsule().strokeBorder(MediaTheme.border, lineWidth: 0.75))
                             }
                             .buttonStyle(SubtlePressButtonStyle())
                             .disabled(viewModel.isResolvingXPosts)
@@ -314,10 +347,11 @@ struct DirectDownloadView: View {
                                 .font(.subheadline.weight(.medium))
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 7)
-                                .foregroundStyle(.red)
-                                .background(Color.red.opacity(0.11), in: Capsule())
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .foregroundStyle(MediaTheme.destructive)
+                                .background(MediaTheme.destructive.opacity(0.10), in: Capsule())
+                                .overlay(Capsule().strokeBorder(MediaTheme.destructive.opacity(0.20), lineWidth: 0.75))
                             }
                             .buttonStyle(SubtlePressButtonStyle())
                             .accessibilityLabel("清空输入")
@@ -335,10 +369,11 @@ struct DirectDownloadView: View {
                                 .font(.subheadline.weight(.medium))
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 7)
-                                .foregroundStyle(.secondary)
-                                .background(Color(.tertiarySystemFill), in: Capsule())
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .foregroundStyle(MediaTheme.muted)
+                                .background(MediaTheme.secondary, in: Capsule())
+                                .overlay(Capsule().strokeBorder(MediaTheme.border, lineWidth: 0.75))
                             }
                             .buttonStyle(SubtlePressButtonStyle())
                             .accessibilityLabel("收起键盘")
@@ -347,7 +382,23 @@ struct DirectDownloadView: View {
                 }
             }
             .padding(16)
-            .background(MediaTheme.violet.opacity(0.09), in: RoundedRectangle(cornerRadius: 20))
+            .background {
+                ZStack {
+                    MediaTheme.surface
+                    LinearGradient(
+                        colors: [MediaTheme.violet.opacity(scheme == .dark ? 0.10 : 0.055), .clear],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                }
+                .clipShape(RoundedRectangle(cornerRadius: MediaRadius.xl, style: .continuous))
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: MediaRadius.xl, style: .continuous)
+                    .strokeBorder(MediaTheme.border, lineWidth: 0.75)
+                    .allowsHitTesting(false)
+            )
+            .shadow(color: MediaTheme.shadow, radius: 8, y: 2)
             .mediaFeatureRow()
 
             if !viewModel.flaggedSuspiciousURLs.isEmpty {
@@ -515,22 +566,24 @@ struct DirectDownloadView: View {
                     }
             }
         } header: {
-            HStack(spacing: 10) {
-                Text(queueHeaderTitle)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                MediaSectionTitle(queueHeaderTitle)
                     .monospacedDigit()
                 Spacer()
                 if viewModel.isDownloading && viewModel.hasFinishedTasks {
                     Button("清理已停") {
                         viewModel.clearFinishedTasks()
                     }
-                    .font(.footnote)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(MediaTheme.teal)
                     .textCase(nil)
                 }
                 if viewModel.hasFailedTasks {
                     Button("重试失败") {
                         viewModel.retryAllFailed()
                     }
-                    .font(.footnote)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(MediaTheme.teal)
                     .textCase(nil)
                 }
             }
@@ -564,12 +617,12 @@ struct DirectDownloadView: View {
                     }
             }
         } header: {
-            HStack {
-                Text("已下载记录（\(viewModel.historyRecords.count)）")
+            HStack(alignment: .firstTextBaseline) {
+                MediaSectionTitle("已下载记录（\(viewModel.historyRecords.count)）")
                 Spacer()
                 Text("保留 30 天")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MediaTheme.muted)
                     .textCase(nil)
             }
         } footer: {
@@ -877,7 +930,7 @@ struct DirectDownloadView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 0) {
-            Divider()
+            MediaHairlineDivider()
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     if viewModel.isResolvingXPosts {
@@ -943,7 +996,7 @@ struct DirectDownloadView: View {
                             .padding(.horizontal, viewModel.parsedURLs.isEmpty ? 16 : 12)
                             .padding(.vertical, 10)
                         }
-                        .buttonStyle(MediaActionStyle(tint: .red))
+                        .buttonStyle(MediaActionStyle(tint: MediaTheme.destructive))
                         .accessibilityLabel("全部停止")
                         .confirmationDialog("停止所有下载？", isPresented: $confirmStop, titleVisibility: .visible) {
                             Button("全部停止", role: .destructive) { viewModel.cancelAllDownloads() }

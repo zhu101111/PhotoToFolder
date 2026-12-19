@@ -64,17 +64,52 @@ struct SubtleRowButtonStyle: ButtonStyle {
 struct MediaActionStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
     var tint: Color? = nil
 
     func makeBody(configuration: Configuration) -> some View {
         let fill = tint ?? MediaTheme.action
+        let shape = RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
         return configuration.label
             .frame(minWidth: 44, minHeight: 46)
             .foregroundStyle(isEnabled ? .white : MediaTheme.muted)
-            .background(isEnabled ? fill : MediaTheme.line, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-            .brightness(configuration.isPressed && isEnabled ? -0.08 : 0)
-            .scaleEffect(!reduceMotion && configuration.isPressed && isEnabled ? 0.965 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
+            .background(isEnabled ? fill : MediaTheme.secondary, in: shape)
+            .overlay(
+                shape.strokeBorder(
+                    isEnabled ? Color.white.opacity(0.18) : MediaTheme.border,
+                    lineWidth: 0.75
+                )
+            )
+            .shadow(
+                color: isEnabled ? fill.opacity(scheme == .dark ? 0.28 : 0.18) : .clear,
+                radius: configuration.isPressed ? 2 : 6,
+                y: configuration.isPressed ? 1 : 2
+            )
+            .brightness(configuration.isPressed && isEnabled ? -0.06 : 0)
+            .scaleEffect(!reduceMotion && configuration.isPressed && isEnabled ? 0.97 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+struct MediaOutlineButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    var foreground: Color = MediaTheme.ink
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
+        return configuration.label
+            .frame(minWidth: 44, minHeight: 40)
+            .foregroundStyle(isEnabled ? foreground : MediaTheme.muted)
+            .background(
+                configuration.isPressed ? MediaTheme.secondary : MediaTheme.surface,
+                in: shape
+            )
+            .overlay(
+                shape.strokeBorder(MediaTheme.inputBorder, lineWidth: 0.85)
+            )
+            .scaleEffect(!reduceMotion && configuration.isPressed && isEnabled ? 0.97 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }
 
@@ -87,13 +122,20 @@ struct AppIconBadge: View {
     var iconSize: CGFloat = 15
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
         Image(systemName: systemName)
-            .font(.system(size: iconSize, weight: .medium))
+            .font(.system(size: iconSize, weight: .semibold))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.08)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: RoundedRectangle(cornerRadius: size * 0.34, style: .continuous))
+            .background(
+                LinearGradient(
+                    colors: [tint.opacity(0.20), tint.opacity(0.08)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: shape
+            )
+            .overlay(shape.strokeBorder(tint.opacity(0.18), lineWidth: 0.65))
     }
 }
 
@@ -102,10 +144,11 @@ struct AppPlatformBadge: View {
     var size: CGFloat = 34
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(platform == .xiaohongshu ? Color(rgb: 0xE43052) : Color(rgb: 0x14232B))
-                .overlay(RoundedRectangle(cornerRadius: size * 0.28).strokeBorder(Color.white.opacity(0.12)))
+            shape
+                .fill(platform == .xiaohongshu ? Color(rgb: 0xE12D4F) : Color(rgb: 0x161B22))
+                .overlay(shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
             switch platform {
             case .x:
                 Text("𝕏")
@@ -124,6 +167,7 @@ struct AppPlatformBadge: View {
             }
         }
         .frame(width: size, height: size)
+        .shadow(color: MediaTheme.shadow, radius: 3, y: 1)
     }
 }
 
@@ -142,7 +186,8 @@ struct AppStatPill: View {
         .foregroundStyle(tint)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(tint.opacity(0.11), in: Capsule())
+        .background(tint.opacity(0.10), in: Capsule())
+        .overlay(Capsule().strokeBorder(tint.opacity(0.18), lineWidth: 0.65))
     }
 }
 
@@ -352,8 +397,11 @@ struct MediaSectionTitle: View {
     init(_ title: String) { self.title = title }
 
     var body: some View {
-        Text(title).font(.headline).foregroundStyle(MediaTheme.ink)
-            .textCase(nil).padding(.bottom, 3)
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(MediaTheme.ink)
+            .textCase(nil)
+            .padding(.bottom, 3)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -362,22 +410,43 @@ struct MediaShortcut: View {
     let kind: MediaMotion
     let title: String
     let detail: String
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                MotionIcon(kind: kind, size: 46)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
+                        .fill(kind.color.opacity(scheme == .dark ? 0.14 : 0.09))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
+                                .strokeBorder(kind.color.opacity(scheme == .dark ? 0.22 : 0.14), lineWidth: 0.65)
+                        )
+                    MotionIcon(kind: kind, size: 38)
+                }
+                .frame(width: 46, height: 46)
                 Spacer()
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(MediaTheme.muted)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(MediaTheme.muted.opacity(0.75))
+                    .padding(.top, 4)
             }
-            Text(title).font(.headline).foregroundStyle(MediaTheme.ink)
-            Text(detail).font(.caption).foregroundStyle(MediaTheme.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(MediaTheme.ink)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(MediaTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .multilineTextAlignment(.leading)
-        .padding(.horizontal, 16).padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 13)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .mediaSurface().contentShape(Rectangle())
+        .mediaSurface(cornerRadius: MediaRadius.lg)
+        .contentShape(Rectangle())
     }
 }
 
@@ -397,10 +466,11 @@ struct MediaPreviewButton: View {
             action()
         } label: {
             Image(systemName: isVideo ? "play.fill" : "eye.fill")
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(.black.opacity(0.62), in: Circle())
+                .background(.black.opacity(0.64), in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75))
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -416,16 +486,21 @@ struct MediaSelectionMark: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(onThumbnail ? Color.black.opacity(0.24) : .clear)
+            Circle().fill(onThumbnail ? Color.black.opacity(0.28) : (selected ? .clear : MediaTheme.surface))
             Circle().fill(MediaTheme.action)
-                .overlay(Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
+                .overlay(Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Color.white))
                 .scaleEffect(reduceMotion || selected ? 1 : 0.45)
                 .opacity(selected ? 1 : 0)
         }
         .frame(width: 24, height: 24)
-        .overlay(Circle().strokeBorder(onThumbnail ? Color.white : (selected ? .clear : MediaTheme.muted.opacity(0.65)), lineWidth: 1.5))
-        .animation(reduceMotion ? nil : .spring(response: 0.29, dampingFraction: 0.62), value: selected)
+        .overlay(
+            Circle().strokeBorder(
+                onThumbnail ? Color.white.opacity(0.92) : (selected ? MediaTheme.action : MediaTheme.inputBorder),
+                lineWidth: 1.4
+            )
+        )
+        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.72), value: selected)
         .accessibilityHidden(true)
     }
 }

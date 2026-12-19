@@ -125,8 +125,7 @@ struct ContentView: View {
                     Section {
                         HStack(spacing: 12) {
                             Dumpling(mood: .working, size: 44)
-                            Text("正在读取相簿列表…")
-                                .foregroundStyle(.secondary)
+                            MediaShimmerText(text: "正在读取相簿列表…", font: .subheadline)
                         }
                     }
                 } else {
@@ -141,13 +140,15 @@ struct ContentView: View {
                                 )
                             }
                         } header: {
-                            HStack {
-                                Text("我的相簿（\(viewModel.filteredUserAlbums.count)）")
+                            HStack(alignment: .firstTextBaseline) {
+                                MediaSectionTitle("我的相簿（\(viewModel.filteredUserAlbums.count)）")
                                 Spacer()
                                 Button("全选") {
+                                    AppHaptics.selection()
                                     viewModel.selectAllUserAlbums()
                                 }
-                                .font(.footnote)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(MediaTheme.teal)
                                 .textCase(nil)
                             }
                         }
@@ -164,14 +165,16 @@ struct ContentView: View {
                                 )
                             }
                         } header: {
-                            HStack {
-                                Text("系统相簿")
+                            HStack(alignment: .firstTextBaseline) {
+                                MediaSectionTitle("系统相簿")
                                 Spacer()
                                 if !viewModel.selectedAlbumIds.isEmpty {
                                     Button("清空勾选") {
+                                        AppHaptics.selection()
                                         viewModel.clearSelection()
                                     }
-                                    .font(.footnote)
+                                    .font(.footnote.weight(.medium))
+                                    .foregroundStyle(MediaTheme.teal)
                                     .textCase(nil)
                                 }
                             }
@@ -357,7 +360,7 @@ struct ContentView: View {
 
     private var bottomActionBar: some View {
         VStack(spacing: 0) {
-            Divider()
+            MediaHairlineDivider()
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("已选 \(viewModel.selectedAlbumIds.count) 个相簿")

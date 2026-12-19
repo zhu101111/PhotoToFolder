@@ -143,38 +143,48 @@ struct RootTabView: View {
     }
 
     private var navigationStrip: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 4) {
             ForEach(mediaTabs.indices, id: \.self) { index in
                 let page = mediaTabs[index]
                 let active = tab == index
                 Button {
                     tab = index
                 } label: {
-                    VStack(spacing: 5) {
+                    VStack(spacing: 4) {
                         Image(systemName: page.symbol)
                             .symbolVariant(active ? .fill : .none)
-                            .font(.system(size: 20, weight: .semibold))
-                            .frame(width: 54, height: 30)
-                            .background(active ? MediaTheme.teal.opacity(0.13) : .clear, in: Capsule())
-                            .scaleEffect(active && !reduceMotion ? 1.04 : 1)
-                        Text(page.title).font(.caption.weight(active ? .semibold : .regular))
-                            .lineLimit(1).minimumScaleFactor(0.75)
+                            .font(.system(size: 19, weight: active ? .semibold : .regular))
+                            .frame(width: 52, height: 30)
+                            .background(
+                                Capsule()
+                                    .fill(active ? MediaTheme.teal.opacity(0.14) : .clear)
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(active ? MediaTheme.teal.opacity(0.24) : .clear, lineWidth: 0.75)
+                                    )
+                            )
+                            .scaleEffect(active && !reduceMotion ? 1.03 : 1)
+                        Text(page.title)
+                            .font(.caption2.weight(active ? .semibold : .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                     .foregroundStyle(active ? MediaTheme.teal : MediaTheme.muted)
-                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .frame(maxWidth: .infinity, minHeight: 54)
                     .contentShape(Rectangle())
-                    .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.74), value: active)
+                    .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.78), value: active)
                 }
-                .buttonStyle(SubtlePressButtonStyle())
+                .buttonStyle(SubtlePressButtonStyle(pressedScale: 0.96, pressedOpacity: 0.88))
                 .accessibilityLabel(page.title)
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
         .frame(maxWidth: 640)
-        .padding(.vertical, 6).padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
         .frame(maxWidth: .infinity)
         .actionBarSurface()
-        .overlay(alignment: .top) { Divider() }
+        .overlay(alignment: .top) { MediaHairlineDivider() }
     }
 
     private func requestPermission() {

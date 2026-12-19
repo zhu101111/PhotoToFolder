@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import XCTest
 @testable import PhotoToFolder
 
@@ -9,6 +10,32 @@ final class MediaMotionTests: XCTestCase {
         XCTAssertEqual(MediaMotion.phase(elapsed: 2, repeating: true, reduced: false), 0.25, accuracy: 0.001)
         XCTAssertEqual(MediaMotion.phase(elapsed: 0.4, repeating: true, reduced: true), 1)
         XCTAssertEqual(Set(ToolboxItem.allCases.map(\.motion)).count, ToolboxItem.allCases.count)
+    }
+
+    func testThemeSurfaceLayeringAndRadiusScale() {
+        let lightTraits = UITraitCollection(userInterfaceStyle: .light)
+        let darkTraits = UITraitCollection(userInterfaceStyle: .dark)
+
+        let lightCanvas = UIColor(MediaTheme.canvas).resolvedColor(with: lightTraits)
+        let lightSurface = UIColor(MediaTheme.surface).resolvedColor(with: lightTraits)
+        let darkCanvas = UIColor(MediaTheme.canvas).resolvedColor(with: darkTraits)
+        let darkSurface = UIColor(MediaTheme.surface).resolvedColor(with: darkTraits)
+        let darkElevated = UIColor(MediaTheme.surfaceElevated).resolvedColor(with: darkTraits)
+
+        XCTAssertNotEqual(lightCanvas, lightSurface)
+        XCTAssertNotEqual(darkCanvas, darkSurface)
+        XCTAssertNotEqual(darkSurface, darkElevated)
+        XCTAssertNotEqual(lightCanvas, darkCanvas)
+
+        var darkBorderAlpha: CGFloat = 0
+        UIColor(MediaTheme.border).resolvedColor(with: darkTraits)
+            .getRed(nil, green: nil, blue: nil, alpha: &darkBorderAlpha)
+        XCTAssertGreaterThan(darkBorderAlpha, 0.05)
+        XCTAssertLessThan(darkBorderAlpha, 0.25)
+
+        XCTAssertLessThan(MediaRadius.sm, MediaRadius.md)
+        XCTAssertLessThan(MediaRadius.md, MediaRadius.lg)
+        XCTAssertLessThan(MediaRadius.lg, MediaRadius.xl)
     }
 
     @MainActor

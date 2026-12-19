@@ -17,7 +17,7 @@ PhotoToFolder 是面向 iPhone 和 iPad 的 SwiftUI 媒体管理工具。主干�
 
 ## 界面与动效
 
-- [MediaTheme.swift](Sources/Views/MediaTheme.swift) 管理浅深色、任务入口与进度展示。[UIStyleComponents.swift](Sources/Views/UIStyleComponents.swift) 提供操作按钮、触感、选择标记和大图预览。
+- [MediaTheme.swift](Sources/Views/MediaTheme.swift) 管理亮/暗中性层级、发丝边框、微阴影、`MediaShimmerText`、任务入口与进度展示。[UIStyleComponents.swift](Sources/Views/UIStyleComponents.swift) 提供主/轮廓操作按钮、触感、选择标记和大图预览。
 - [MediaMotion.swift](Sources/Views/MediaMotion.swift) 定义各功能的图形与时间轴。[DumplingFeedback.swift](Sources/Views/DumplingFeedback.swift) 负责任务结果与提示。动效需支持减弱动态效果。
 - [MediaMotionTests.swift](Tests/MediaMotionTests.swift) 验证静态帧和动态帧，并输出功能动画的预览帧。模拟器的页面截图与动画帧仅供检查，发布到文档前需确认没有个人内容。
 - 底部导航在 [RootTabView](Sources/Views/RootTabView.swift) 中独立占位。相册和文件夹共用[清理栏](Sources/Views/DuplicateCleanupBar.swift)。[选择保护测试](Tests/DuplicateCleanupTests.swift)检查每组保留项和容量统计，[界面测试](Tests/UI/DuplicateCleanupUITests.swift)在模拟器中打开临时图片、关闭预览并取消删除确认。构建产物 App-screens 包含查重、时间修正、转换、导入、导出及链接预览的操作状态截图。

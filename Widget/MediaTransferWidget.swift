@@ -45,7 +45,8 @@ struct MediaTransferWidget: Widget {
                     Image(systemName: context.attributes.kind.symbol)
                         .font(.title3).foregroundStyle(mintInk)
                         .frame(width: 42, height: 42)
-                        .background(mintInk.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
+                        .background(mintInk.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(mintInk.opacity(0.24), lineWidth: 0.75))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("媒体魔盒").font(.caption).foregroundStyle(mintInk)
                         Text(context.attributes.kind.title).font(.headline)
@@ -57,7 +58,7 @@ struct MediaTransferWidget: Widget {
             }
             .padding(18)
             .foregroundStyle(.white)
-            .activityBackgroundTint(Color(red: 0.02, green: 0.15, blue: 0.19))
+            .activityBackgroundTint(Color(red: 0.055, green: 0.075, blue: 0.09))
             .activitySystemActionForegroundColor(.white)
             .widgetURL(URL(string: "phototofolder://transfer/\(context.attributes.kind.tab)"))
         } dynamicIsland: { context in

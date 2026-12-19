@@ -70,6 +70,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
 
 struct ToolboxView: View {
     @AppStorage("toolbox.order.v1") private var saved = ""
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editing = false
     @State private var didSave = false
@@ -107,11 +108,11 @@ struct ToolboxView: View {
                         NavigationLink { ImportHistoryView() } label: {
                             utility("导入记录与撤销", kind: .history)
                         }
-                        Divider().padding(.leading, 64)
+                        MediaHairlineDivider().padding(.leading, 64)
                         NavigationLink { DiagnosticsView() } label: {
                             utility("诊断日志", kind: .diagnostics)
                         }
-                    }.mediaSurface()
+                    }.mediaSurface(cornerRadius: MediaRadius.lg)
                 }
                 .buttonStyle(SubtleRowButtonStyle())
                 .frame(maxWidth: 660)
@@ -192,16 +193,39 @@ struct ToolboxView: View {
                 MediaBanner(kind: item.motion, title: item.name, detail: item.subtitle,
                             action: item == .player ? "打开媒体库" : "打开工具")
             } else {
-                VStack(alignment: .leading, spacing: 5) {
-                    MotionIcon(kind: item.motion, size: 62)
-                    Text(item.name).font(.headline).foregroundStyle(MediaTheme.ink)
-                    Text(item.subtitle).font(.caption).foregroundStyle(MediaTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
+                                .fill(item.motion.color.opacity(scheme == .dark ? 0.14 : 0.09))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
+                                        .strokeBorder(item.motion.color.opacity(scheme == .dark ? 0.22 : 0.14), lineWidth: 0.65)
+                                )
+                            MotionIcon(kind: item.motion, size: 46)
+                        }
+                        .frame(width: 56, height: 56)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(MediaTheme.muted.opacity(0.70))
+                            .padding(.top, 4)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.name)
+                            .font(.headline)
+                            .foregroundStyle(MediaTheme.ink)
+                        Text(item.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(MediaTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .multilineTextAlignment(.leading)
-                .padding(.horizontal, 16).padding(.vertical, 13)
-                .frame(maxWidth: .infinity, minHeight: 144, alignment: .topLeading)
-                .mediaSurface()
+                .padding(.horizontal, 15)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity, minHeight: 142, alignment: .topLeading)
+                .mediaSurface(cornerRadius: MediaRadius.lg)
                 .contentShape(Rectangle())
             }
         }
@@ -210,11 +234,22 @@ struct ToolboxView: View {
 
     private func utility(_ title: String, kind: MediaMotion) -> some View {
         HStack(spacing: 12) {
-            MotionIcon(kind: kind, size: 38)
-            Text(title).font(.body.weight(.medium)).foregroundStyle(MediaTheme.ink)
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(kind.color.opacity(scheme == .dark ? 0.14 : 0.09))
+                MotionIcon(kind: kind, size: 32)
+            }
+            .frame(width: 40, height: 40)
+            Text(title)
+                .font(.body.weight(.medium))
+                .foregroundStyle(MediaTheme.ink)
             Spacer()
-            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(MediaTheme.muted)
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(MediaTheme.muted.opacity(0.75))
         }
-        .padding(.horizontal, 14).padding(.vertical, 10).contentShape(Rectangle())
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .contentShape(Rectangle())
     }
 }
