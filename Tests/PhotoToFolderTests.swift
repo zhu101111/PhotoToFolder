@@ -883,6 +883,131 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: realRoot.appendingPathComponent(target.relativePath).path))
     }
 
+    func testFolderTimeOrganizerFormatsMultiYearSlashAndDashStyles() {
+        let tz = TimeZone(secondsFromGMT: 8 * 3600)!
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = tz
+        let d2024 = cal.date(from: DateComponents(year: 2024, month: 3, day: 15, hour: 12))!
+        let d2025 = cal.date(from: DateComponents(year: 2025, month: 8, day: 21, hour: 12))!
+        let d2026 = cal.date(from: DateComponents(year: 2026, month: 10, day: 2, hour: 12))!
+
+        XCTAssertEqual(FolderTimeStyle.yearSlashMonth.folderPath(for: d2024, timeZone: tz), "2024/3月")
+        XCTAssertEqual(FolderTimeStyle.yearSlashMonth.folderPath(for: d2025, timeZone: tz), "2025/8月")
+        XCTAssertEqual(FolderTimeStyle.yearSlashMonth.folderPath(for: d2026, timeZone: tz), "2026/10月")
+        XCTAssertEqual(FolderTimeStyle.yearSlashMonth.folderPath(for: nil, timeZone: tz), "未知日期")
+
+        XCTAssertEqual(FolderTimeStyle.yearDashMonth.folderPath(for: d2024, timeZone: tz), "2024-03")
+        XCTAssertEqual(FolderTimeStyle.yearDashMonth.folderPath(for: d2025, timeZone: tz), "2025-08")
+        XCTAssertEqual(FolderTimeStyle.yearDashMonth.folderPath(for: d2026, timeZone: tz), "2026-10")
+        XCTAssertEqual(FolderTimeStyle.yearDashMonth.folderPath(for: nil, timeZone: tz), "未知日期")
+    }
+
+    func testFolderTimeOrganizerMoveInPlaceMultiYearLivePhotoPairAndUndo() async throws {
+        let root = tempRoot.appendingPathComponent("organize-root", isDirectory: true)
+        let oldSub = root.appendingPathComponent("自选导出", isDirectory: true)
+        let existingMonth = root.appendingPathComponent("2025/8月", isDirectory: true)
+        try FileManager.default.createDirectory(at: oldSub, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: existingMonth, withIntermediateDirectories: true)
+
+        // Multi-year files: 2025 photo + 2026 Live Photo pair + already-in-place 2025 photo
+        try Data("photo-2025".utf8).write(to: oldSub.appendingPathComponent("IMG_20250821_120000.jpg"))
+        try Data("still-2026".utf8).write(to: oldSub.appendingPathComponent("IMG_20261002_093000.jpg"))
+        try Data("video-2026".utf8).write(to: oldSub.appendingPathComponent("IMG_20261002_093000.mov"))
+        try Data("already-here".utf8).write(to: existingMonth.appendingPathComponent("IMG_20250801_080000.jpg"))
+
+        let opts = FolderTimeOrganizerOptions(
+            style: .yearSlashMonth,
+            operationMode: .moveInPlace,
+            includeSubfolders: true,
+            recognizeFilenameDate: true,
+            useFileDateFallback: false,
+            removeEmptySourceSubfolders: true
+        )
+
+        let tz = TimeZone(secondsFromGMT: 8 * 3600)!
+        let plan = try await FolderTimeOrganizerService.scanPlan(
+            sourceURL: root,
+            destinationURL: nil,
+            options: opts,
+            timeZone: tz
+        )
+
+        // Live Photo pair counts as 1 paired item, total = 3 items across 2026/10月 & 2025/8月
+        XCTAssertEqual(plan.totalItems, 3)
+        XCTAssertEqual(plan.actionableItems, 2)
+        XCTAssertEqual(plan.alreadyInPlaceItems, 1)
+        XCTAssertEqual(plan.groups.map(\.targetFolder), ["2026/10月", "2025/8月"])
+
+        let result = try await FolderTimeOrganizerService.execute(
+            plan: plan,
+            sourceURL: root,
+            destinationURL: nil,
+            options: opts
+        )
+        XCTAssertEqual(result.movedOrCopiedCount, 2)
+        XCTAssertEqual(result.alreadyInPlaceCount, 1)
+        XCTAssertEqual(result.failedCount, 0)
+        XCTAssertEqual(result.removedEmptyDirsCount, 1)
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("2025/8月/IMG_20250821_120000.jpg").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("2026/10月/IMG_20261002_093000.jpg").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("2026/10月/IMG_20261002_093000.mov").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: oldSub.path))
+
+        // Undo restores all moved files back to 自选导出
+        let restored = try FolderTimeOrganizerService.undoMove(records: result.movedRecords, rootURL: root)
+        XCTAssertEqual(restored, 3)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: oldSub.appendingPathComponent("IMG_20250821_120000.jpg").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: oldSub.appendingPathComponent("IMG_20261002_093000.jpg").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: oldSub.appendingPathComponent("IMG_20261002_093000.mov").path))
+    }
+
+    func testFolderTimeOrganizerCopyModeSkipsDuplicateAndRenamesDifferentContent() async throws {
+        let src = tempRoot.appendingPathComponent("org-src", isDirectory: true)
+        let dst = tempRoot.appendingPathComponent("org-dst", isDirectory: true)
+        let existingDir = dst.appendingPathComponent("2025-11", isDirectory: true)
+        try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: existingDir, withIntermediateDirectories: true)
+
+        let sameBytes = Data("identical-photo-data".utf8)
+        let diffBytesA = Data("version-A-bytes".utf8)
+        let diffBytesB = Data("version-B-bytes".utf8)
+
+        try sameBytes.write(to: src.appendingPathComponent("IMG_20251105_100000.jpg"))
+        try sameBytes.write(to: existingDir.appendingPathComponent("IMG_20251105_100000.jpg"))
+        try diffBytesA.write(to: src.appendingPathComponent("IMG_20251106_100000.jpg"))
+        try diffBytesB.write(to: existingDir.appendingPathComponent("IMG_20251106_100000.jpg"))
+
+        let opts = FolderTimeOrganizerOptions(
+            style: .yearDashMonth,
+            operationMode: .copyToDestination,
+            includeSubfolders: true,
+            recognizeFilenameDate: true,
+            useFileDateFallback: false
+        )
+        let tz = TimeZone(secondsFromGMT: 8 * 3600)!
+        let plan = try await FolderTimeOrganizerService.scanPlan(
+            sourceURL: src,
+            destinationURL: dst,
+            options: opts,
+            timeZone: tz
+        )
+        let result = try await FolderTimeOrganizerService.execute(
+            plan: plan,
+            sourceURL: src,
+            destinationURL: dst,
+            options: opts
+        )
+
+        XCTAssertEqual(result.skippedDuplicateCount, 1)
+        XCTAssertEqual(result.movedOrCopiedCount, 1)
+        XCTAssertEqual(result.failedCount, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: existingDir.appendingPathComponent("IMG_20251106_100000_2.jpg").path))
+        // Source files must stay untouched in copy mode
+        XCTAssertTrue(FileManager.default.fileExists(atPath: src.appendingPathComponent("IMG_20251105_100000.jpg").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: src.appendingPathComponent("IMG_20251106_100000.jpg").path))
+    }
+
     func testMediaFileClassifierRecognizesMediaAndIgnoresHiddenFiles() {
         XCTAssertEqual(MediaFileClassifier.classify(fileURL: URL(fileURLWithPath: "/tmp/IMG_001.HEIC")), .image)
         XCTAssertEqual(MediaFileClassifier.classify(fileURL: URL(fileURLWithPath: "/tmp/clip.mp4")), .video)

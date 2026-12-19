@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ToolboxItem: String, CaseIterable, Identifiable {
-    case player, cleanup, dates, converter, live
+    case player, cleanup, organize, dates, converter, live
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         switch self {
         case .player: return "本地播放器"
         case .cleanup: return "重复清理"
+        case .organize: return "按时间整理"
         case .dates: return "修正相册时间"
         case .converter: return "视频转格式"
         case .live: return "实况工坊"
@@ -27,6 +28,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         switch self {
         case .player: return "浏览文件夹，接着上次的进度播放"
         case .cleanup: return "对比重复照片和视频"
+        case .organize: return "按各自年份与月份归档"
         case .dates: return "从文件名还原日期"
         case .converter: return "将视频转为 MP4"
         case .live: return "合成、拆分与 GIF"
@@ -37,6 +39,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         switch self {
         case .player: return "play.rectangle.fill"
         case .cleanup: return "square.on.square"
+        case .organize: return "folder.badge.gearshape"
         case .dates: return "calendar.badge.clock"
         case .converter: return "film"
         case .live: return "livephoto"
@@ -47,6 +50,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         switch self {
         case .player: return .player
         case .cleanup: return .duplicates
+        case .organize: return .copy
         case .dates: return .dates
         case .converter: return .converter
         case .live: return .live
@@ -61,6 +65,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         switch self {
         case .player: FolderVideoPlayerView()
         case .cleanup: DuplicatePhotosCleanerView()
+        case .organize: FolderTimeOrganizerView()
         case .dates: AlbumDateRepairView()
         case .converter: VideoConverterView()
         case .live: LivePhotoStudioView()
