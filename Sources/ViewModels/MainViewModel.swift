@@ -212,7 +212,18 @@ final class MainViewModel: ObservableObject {
         }.value
     }
 
-    func findExportedAssetIds(for assetIds: [String]) async -> Set<String> {
+    func fetchAlbumAssets(
+        albumId: String,
+        mediaFilter: MediaFilterMode,
+        limit: Int
+    ) async -> (items: [RecentAssetItem], totalCount: Int) {
+        let service = photoService
+        return await Task.detached(priority: .userInitiated) {
+            service.fetchAssets(inAlbumId: albumId, mediaFilter: mediaFilter, limit: limit)
+        }.value
+    }
+
+    func findExportedAssetIds(for assetIds: [String], folderName: String = "最近保存") async -> Set<String> {
         guard let targetURL = destinationURL, !assetIds.isEmpty, options.incrementalSkip else {
             return []
         }
@@ -222,7 +233,8 @@ final class MainViewModel: ObservableObject {
             service.findAlreadyExportedAssetIds(
                 assetIds: assetIds,
                 destinationRootURL: targetURL,
-                options: currentOptions
+                options: currentOptions,
+                folderName: folderName
             )
         }.value
     }

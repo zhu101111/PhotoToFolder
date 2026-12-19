@@ -6,60 +6,94 @@ struct AlbumRowView: View {
     let isSelected: Bool
     let loadThumbnail: (String, CGSize) async -> UIImage?
     let onToggle: () -> Void
+    var onPreview: (() -> Void)? = nil
 
     @State private var thumbnail: UIImage?
 
     var body: some View {
-        Button {
-            AppHaptics.selection()
-            onToggle()
-        } label: {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
-                        .fill(MediaTheme.secondary)
-                    if let thumbnail {
-                        Image(uiImage: thumbnail)
-                            .resizable()
-                            .scaledToFill()
-                            .transition(.opacity.animation(.easeOut(duration: 0.16)))
-                    } else {
-                        Image(systemName: "photo.on.rectangle")
-                            .font(.body)
-                            .foregroundStyle(MediaTheme.muted)
+        HStack(spacing: 10) {
+            Button {
+                AppHaptics.selection()
+                onToggle()
+            } label: {
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
+                            .fill(MediaTheme.secondary)
+                        if let thumbnail {
+                            Image(uiImage: thumbnail)
+                                .resizable()
+                                .scaledToFill()
+                                .transition(.opacity.animation(.easeOut(duration: 0.16)))
+                        } else {
+                            Image(systemName: "photo.on.rectangle")
+                                .font(.body)
+                                .foregroundStyle(MediaTheme.muted)
+                        }
                     }
+                    .frame(width: 50, height: 50)
+                    .clipShape(RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
+                            .strokeBorder(
+                                isSelected ? MediaTheme.teal.opacity(0.70) : MediaTheme.border,
+                                lineWidth: isSelected ? 1.5 : 0.75
+                            )
+                    )
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(album.title)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(MediaTheme.ink)
+                            .lineLimit(1)
+                        Text("\(album.assetCount) 个项目")
+                            .font(.footnote)
+                            .foregroundStyle(MediaTheme.muted)
+                            .monospacedDigit()
+                    }
+
+                    Spacer(minLength: 4)
                 }
-                .frame(width: 50, height: 50)
-                .clipShape(RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
-                        .strokeBorder(
-                            isSelected ? MediaTheme.teal.opacity(0.70) : MediaTheme.border,
-                            lineWidth: isSelected ? 1.5 : 0.75
-                        )
-                )
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(album.title)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(MediaTheme.ink)
-                        .lineLimit(1)
-                    Text("\(album.assetCount) 个项目")
-                        .font(.footnote)
-                        .foregroundStyle(MediaTheme.muted)
-                        .monospacedDigit()
-                }
-
-                Spacer(minLength: 8)
-
-                MediaSelectionMark(selected: isSelected)
+                .padding(.vertical, 3)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 3)
-            .contentShape(Rectangle())
+            .buttonStyle(.borderless)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+            if let onPreview {
+                Button {
+                    AppHaptics.lightTap()
+                    onPreview()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "eye")
+                        Text("预览")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .foregroundStyle(MediaTheme.teal)
+                    .background(MediaTheme.teal.opacity(0.10), in: Capsule())
+                    .overlay(Capsule().strokeBorder(MediaTheme.teal.opacity(0.22), lineWidth: 0.65))
+                    .frame(minHeight: 40)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("预览 \(album.title)")
+            }
+
+            Button {
+                AppHaptics.selection()
+                onToggle()
+            } label: {
+                MediaSelectionMark(selected: isSelected)
+                    .frame(width: 32, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(isSelected ? "取消勾选 \(album.title)" : "勾选 \(album.title)")
         }
-        .buttonStyle(SubtleRowButtonStyle())
         .listRowBackground(isSelected ? MediaTheme.teal.opacity(0.10) : MediaTheme.surface)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .task(id: album.coverAssetId) {
             thumbnail = nil
             guard let assetId = album.coverAssetId else { return }

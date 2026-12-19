@@ -848,6 +848,41 @@ final class PhotoToFolderTests: XCTestCase {
         )
     }
 
+    func testFolderDuplicateScannerCleansThroughSymlinkedRootAndUnicodeFolderName() throws {
+        let realRoot = tempRoot.appendingPathComponent("real-target", isDirectory: true)
+        let chineseDir = realRoot.appendingPathComponent("中文相册", isDirectory: true)
+        let backupDir = realRoot.appendingPathComponent("备份", isDirectory: true)
+        try FileManager.default.createDirectory(at: chineseDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: backupDir, withIntermediateDirectories: true)
+
+        let payload = Data((0..<1024).map { UInt8(($0 * 7) & 0xFF) })
+        let keeperFile = chineseDir.appendingPathComponent("测试照片.jpg")
+        let duplicateFile = backupDir.appendingPathComponent("测试照片.jpg")
+        try payload.write(to: keeperFile)
+        try payload.write(to: duplicateFile)
+
+        let symlinkRoot = tempRoot.appendingPathComponent("symlink-root")
+        try FileManager.default.createSymbolicLink(at: symlinkRoot, withDestinationURL: realRoot)
+
+        let scan = try FolderDuplicateScanner.scan(folder: symlinkRoot, mode: .exact)
+        XCTAssertEqual(scan.groups.count, 1)
+        let group = try XCTUnwrap(scan.groups.first)
+        XCTAssertEqual(group.items.count, 2)
+        XCTAssertTrue(group.items.allSatisfy { !$0.relativePath.hasPrefix("real-target/") })
+
+        let target = group.items[1]
+        let cleanup = FolderDuplicateScanner.clean(
+            folder: symlinkRoot,
+            groups: scan.groups,
+            selected: [target.id]
+        )
+        XCTAssertEqual(cleanup.removedCount, 1)
+        XCTAssertEqual(cleanup.skippedCount, 0)
+        XCTAssertEqual(cleanup.removedIDs, [target.id])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: realRoot.appendingPathComponent(group.items[0].relativePath).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: realRoot.appendingPathComponent(target.relativePath).path))
+    }
+
     func testMediaFileClassifierRecognizesMediaAndIgnoresHiddenFiles() {
         XCTAssertEqual(MediaFileClassifier.classify(fileURL: URL(fileURLWithPath: "/tmp/IMG_001.HEIC")), .image)
         XCTAssertEqual(MediaFileClassifier.classify(fileURL: URL(fileURLWithPath: "/tmp/clip.mp4")), .video)

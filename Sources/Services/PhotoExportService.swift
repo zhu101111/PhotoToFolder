@@ -440,7 +440,8 @@ final class PhotoExportService {
     func findAlreadyExportedAssetIds(
         assetIds: [String],
         destinationRootURL: URL,
-        options: ExportOptions
+        options: ExportOptions,
+        folderName: String = "最近保存"
     ) -> Set<String> {
         guard !assetIds.isEmpty, options.incrementalSkip else { return [] }
         let hasAccess = destinationRootURL.startAccessingSecurityScopedResource()
@@ -454,7 +455,7 @@ final class PhotoExportService {
         let manifest = SyncManifestStore.load(from: destinationRootURL, fileManager: fileManager)
         let destinationIndex = ExportDestinationIndex.build(in: destinationRootURL, fileManager: fileManager)
         let workItems = resolveWorkItems(
-            for: .pickedAssets(assetIds: assetIds, folderName: "最近保存"),
+            for: .pickedAssets(assetIds: assetIds, folderName: folderName),
             options: options,
             manifest: manifest
         )

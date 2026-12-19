@@ -40,6 +40,7 @@ enum FolderDuplicateScanner {
     struct Cleanup {
         var removedCount = 0
         var skippedCount = 0
+        var removedIDs: Set<Item.ID> = []
     }
 
     static func scan(folder: URL, mode: Mode = .exact) throws -> Scan {
@@ -58,7 +59,7 @@ enum FolderDuplicateScanner {
         let access = folder.startAccessingSecurityScopedResource()
         defer { if access { folder.stopAccessingSecurityScopedResource() } }
 
-        let root = folder.standardizedFileURL
+        let root = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manager = FileManager.default
         guard try root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
             throw CocoaError(.fileReadNoSuchFile)
@@ -88,6 +89,7 @@ enum FolderDuplicateScanner {
             }
         }
 
+        let rootPathPrefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
         let rootDepth = root.pathComponents.count
         var files: [(url: URL, item: Item)] = []
         var imageStems = Set<PairKey>()
@@ -100,12 +102,18 @@ enum FolderDuplicateScanner {
                 do {
                     let values = try url.resourceValues(forKeys: keys)
                     guard values.isSymbolicLink != true, values.isRegularFile == true else { return }
-                    let relativePath = url.pathComponents.dropFirst(rootDepth).joined(separator: "/")
-                    guard seen.insert(relativePath).inserted else {
+                    let resolvedURL = url.standardizedFileURL.resolvingSymlinksInPath()
+                    let relativePath: String
+                    if resolvedURL.path.hasPrefix(rootPathPrefix) {
+                        relativePath = String(resolvedURL.path.dropFirst(rootPathPrefix.count))
+                    } else {
+                        relativePath = resolvedURL.pathComponents.dropFirst(rootDepth).joined(separator: "/")
+                    }
+                    guard !relativePath.isEmpty, seen.insert(relativePath).inserted else {
                         skippedCount += 1
                         return
                     }
-                    let item = Item(fileURL: url, relativePath: relativePath, size: Int64(values.fileSize ?? 0), kind: kind)
+                    let item = Item(fileURL: resolvedURL, relativePath: relativePath, size: Int64(values.fileSize ?? 0), kind: kind)
                     files.append((url, item))
                     if files.count % 200 == 0 { Diagnostics.record("枚举文件 \(files.count) 项") }
                     if kind == .image {
@@ -352,8 +360,7 @@ enum FolderDuplicateScanner {
         let access = folder.startAccessingSecurityScopedResource()
         defer { if access { folder.stopAccessingSecurityScopedResource() } }
 
-        let root = folder.standardizedFileURL
-        let canonicalRoot = root.resolvingSymlinksInPath()
+        let canonicalRoot = folder.standardizedFileURL.resolvingSymlinksInPath()
         var result = Cleanup()
         for group in groups {
             let targets = group.items.filter { selected.contains($0.id) }
@@ -365,27 +372,41 @@ enum FolderDuplicateScanner {
                 continue
             }
 
+            let keeperURL = canonicalRoot.appendingPathComponent(keeper.relativePath)
+            let keeperVerified: Bool = (try? coordinateRead(at: keeperURL) { readURL in
+                guard isExpectedLocation(readURL, item: keeper, root: canonicalRoot) else { return false }
+                return (try? digest(at: readURL, size: keeper.size)) == keeperDigest
+            }) ?? false
+
+            guard keeperVerified else {
+                Diagnostics.record("保留原件校验失败，跳过整组：\(keeper.relativePath)")
+                result.skippedCount += targets.count
+                continue
+            }
+
+            let keeperCanonicalPath = normalizedCanonicalPath(keeperURL)
+
             for target in targets {
                 guard !group.isFrameMatch || target.kind == .image,
                       let targetDigest = group.digests[target.id] else {
                     result.skippedCount += 1
                     continue
                 }
-                let keeperURL = root.appendingPathComponent(keeper.relativePath)
-                let targetURL = root.appendingPathComponent(target.relativePath)
+                let targetURL = canonicalRoot.appendingPathComponent(target.relativePath)
+                guard normalizedCanonicalPath(targetURL) != keeperCanonicalPath else {
+                    result.skippedCount += 1
+                    continue
+                }
+
                 var coordinatorError: NSError?
                 var removed = false
                 NSFileCoordinator().coordinate(
-                    readingItemAt: keeperURL,
-                    options: [],
                     writingItemAt: targetURL,
                     options: .forDeleting,
                     error: &coordinatorError
-                ) { readURL, writeURL in
-                    guard isExpectedLocation(readURL, item: keeper, root: canonicalRoot),
-                          isExpectedLocation(writeURL, item: target, root: canonicalRoot),
-                          readURL.standardizedFileURL != writeURL.standardizedFileURL,
-                          (try? digest(at: readURL, size: keeper.size)) == keeperDigest,
+                ) { writeURL in
+                    guard isExpectedLocation(writeURL, item: target, root: canonicalRoot),
+                          normalizedCanonicalPath(writeURL) != keeperCanonicalPath,
                           (try? digest(at: writeURL, size: target.size)) == targetDigest,
                           (try? hasLivePhotoCompanion(at: writeURL, kind: target.kind)) == false else {
                         return
@@ -394,11 +415,15 @@ enum FolderDuplicateScanner {
                         try FileManager.default.removeItem(at: writeURL)
                         removed = true
                     } catch {
-                        // Treat provider refusal or errors as a skipped file.
+                        Diagnostics.record("删除失败 \(target.relativePath): \((error as NSError).domain) \((error as NSError).code)")
                     }
+                }
+                if let coordinatorError {
+                    Diagnostics.record("协调删除失败 \(target.relativePath): \(coordinatorError.domain) \(coordinatorError.code)")
                 }
                 if removed {
                     result.removedCount += 1
+                    result.removedIDs.insert(target.id)
                 } else {
                     result.skippedCount += 1
                 }
@@ -408,9 +433,13 @@ enum FolderDuplicateScanner {
         return result
     }
 
+    private static func normalizedCanonicalPath(_ url: URL) -> String {
+        url.standardizedFileURL.resolvingSymlinksInPath().path.precomposedStringWithCanonicalMapping
+    }
+
     private static func isExpectedLocation(_ url: URL, item: Item, root: URL) -> Bool {
-        let expected = root.appendingPathComponent(item.relativePath).standardizedFileURL
-        return url.resolvingSymlinksInPath().path == expected.path
+        let expected = root.appendingPathComponent(item.relativePath)
+        return normalizedCanonicalPath(url) == normalizedCanonicalPath(expected)
     }
 
     private static func hasLivePhotoCompanion(at url: URL, kind: DetectedMediaKind) throws -> Bool {

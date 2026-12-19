@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var requestedShortcut: Shortcut?
     @State private var showFolderPicker = false
     @State private var showRecentlySavedPicker = false
+    @State private var previewAlbum: AlbumItem?
     @State private var showAssetPicker = false
     @State private var showOptionsSheet = false
 
@@ -80,9 +81,26 @@ struct ContentView: View {
                 initialFilter: viewModel.options.mediaFilter,
                 loadItems: viewModel.fetchRecentlySavedAssets,
                 loadThumbnail: viewModel.fetchThumbnail,
-                loadExportedAssetIds: viewModel.findExportedAssetIds
+                loadExportedAssetIds: { ids in
+                    await viewModel.findExportedAssetIds(for: ids, folderName: "最近保存")
+                }
             ) { assetIds in
                 viewModel.startPickedAssetsExport(assetIds: assetIds, folderName: "最近保存")
+            }
+        }
+        .sheet(item: $previewAlbum) { album in
+            RecentlySavedPickerView(
+                title: album.title,
+                initialFilter: viewModel.options.mediaFilter,
+                loadItems: { filter, limit in
+                    await viewModel.fetchAlbumAssets(albumId: album.id, mediaFilter: filter, limit: limit)
+                },
+                loadThumbnail: viewModel.fetchThumbnail,
+                loadExportedAssetIds: { ids in
+                    await viewModel.findExportedAssetIds(for: ids, folderName: album.title)
+                }
+            ) { assetIds in
+                viewModel.startPickedAssetsExport(assetIds: assetIds, folderName: album.title)
             }
         }
         .sheet(isPresented: $showAssetPicker) {
@@ -137,7 +155,8 @@ struct ContentView: View {
                                     album: album,
                                     isSelected: viewModel.selectedAlbumIds.contains(album.id),
                                     loadThumbnail: viewModel.fetchThumbnail,
-                                    onToggle: { viewModel.toggleAlbum(album) }
+                                    onToggle: { viewModel.toggleAlbum(album) },
+                                    onPreview: { previewAlbum = album }
                                 )
                             }
                         } header: {
@@ -162,7 +181,8 @@ struct ContentView: View {
                                     album: album,
                                     isSelected: viewModel.selectedAlbumIds.contains(album.id),
                                     loadThumbnail: viewModel.fetchThumbnail,
-                                    onToggle: { viewModel.toggleAlbum(album) }
+                                    onToggle: { viewModel.toggleAlbum(album) },
+                                    onPreview: { previewAlbum = album }
                                 )
                             }
                         } header: {

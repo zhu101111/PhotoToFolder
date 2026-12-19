@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct RecentlySavedPickerView: View {
+    let title: String
     let initialFilter: MediaFilterMode
     let loadItems: (MediaFilterMode, Int) async -> (items: [RecentAssetItem], totalCount: Int)
     let loadThumbnail: (String, CGSize) async -> UIImage?
@@ -25,12 +26,14 @@ struct RecentlySavedPickerView: View {
     ]
 
     init(
+        title: String = "最近保存",
         initialFilter: MediaFilterMode,
         loadItems: @escaping (MediaFilterMode, Int) async -> (items: [RecentAssetItem], totalCount: Int),
         loadThumbnail: @escaping (String, CGSize) async -> UIImage?,
         loadExportedAssetIds: @escaping ([String]) async -> Set<String> = { _ in [] },
         onConfirm: @escaping ([String]) -> Void
     ) {
+        self.title = title
         self.initialFilter = initialFilter
         self.loadItems = loadItems
         self.loadThumbnail = loadThumbnail
@@ -158,7 +161,7 @@ struct RecentlySavedPickerView: View {
 
                 bottomBar
             }
-            .navigationTitle("最近保存")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -214,7 +217,7 @@ struct RecentlySavedPickerView: View {
                             .foregroundStyle(MediaTheme.success)
                             .monospacedDigit()
                     } else {
-                        Text("最近保存共 \(totalCount) 项")
+                        Text("\(title)共 \(totalCount) 项")
                             .font(.caption)
                             .foregroundStyle(MediaTheme.muted)
                             .monospacedDigit()

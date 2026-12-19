@@ -247,7 +247,7 @@ private struct AlbumDuplicateCleanerView: View {
                                 .foregroundStyle(.white)
                                 .background(MediaTheme.action, in: Capsule())
                         }
-                        .buttonStyle(SubtlePressButtonStyle())
+                        .buttonStyle(.borderless)
 
                         Button {
                             AppHaptics.selection()
@@ -260,7 +260,7 @@ private struct AlbumDuplicateCleanerView: View {
                                 .foregroundStyle(.secondary)
                                 .background(Color.secondary.opacity(0.14), in: Capsule())
                         }
-                        .buttonStyle(SubtlePressButtonStyle())
+                        .buttonStyle(.borderless)
                     }
 
                     if result.skippedICloudCount > 0 {
@@ -409,6 +409,11 @@ private struct AlbumDuplicateCleanerView: View {
                             skippedICloudCount: current.skippedICloudCount
                         )
                     }
+                    if deletedCount == 0 {
+                        noticeMood = .failure
+                        alertMessage = "未找到可删除的相册项目（可能已被移除或仅允许部分照片访问），请重新扫描。"
+                        return
+                    }
                     AppHaptics.success()
                     noticeMood = .success
                     alertMessage = "已成功清理 \(deletedCount) 项重复文件，它们已移入苹果相册「最近删除」，30 天内可随时恢复。"
@@ -482,7 +487,7 @@ private struct DuplicatePhotoCard: View {
                 .overlay(RoundedRectangle(cornerRadius: 10)
                     .strokeBorder(isMarkedForDeletion ? Color.red : Color.clear, lineWidth: 2))
             }
-            .buttonStyle(SubtlePressButtonStyle())
+            .buttonStyle(.borderless)
             .accessibilityLabel(descriptor.fileName)
             .accessibilityValue(isMarkedForDeletion ? "已选清理" : "保留")
             .accessibilityAddTraits(isMarkedForDeletion ? .isSelected : [])
@@ -500,13 +505,16 @@ private struct DuplicatePhotoCard: View {
                 .lineLimit(1)
                 .frame(width: 118, alignment: .leading)
             Button(action: onPreview) {
-                Label("预览", systemImage: descriptor.isVideo ? "play.circle.fill" : "eye")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(MediaTheme.teal)
-                    .frame(width: 118, height: 44)
-                    .contentShape(Rectangle())
+                HStack(spacing: 4) {
+                    Image(systemName: descriptor.isVideo ? "play.circle.fill" : "eye")
+                    Text("预览")
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(MediaTheme.teal)
+                .frame(width: 118, height: 44)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(SubtlePressButtonStyle())
+            .buttonStyle(.borderless)
             .accessibilityLabel("预览 \(descriptor.fileName)")
         }
         .task(id: descriptor.id) {

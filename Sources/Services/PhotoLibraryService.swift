@@ -74,7 +74,29 @@ final class PhotoLibraryService {
         guard let library = collections.firstObject else {
             return ([], 0)
         }
+        return fetchRecentAssetItems(in: library, mediaFilter: mediaFilter, limit: limit)
+    }
 
+    func fetchAssets(
+        inAlbumId albumId: String,
+        mediaFilter: MediaFilterMode,
+        limit: Int
+    ) -> (items: [RecentAssetItem], totalCount: Int) {
+        let collections = PHAssetCollection.fetchAssetCollections(
+            withLocalIdentifiers: [albumId],
+            options: nil
+        )
+        guard let collection = collections.firstObject else {
+            return ([], 0)
+        }
+        return fetchRecentAssetItems(in: collection, mediaFilter: mediaFilter, limit: limit)
+    }
+
+    private func fetchRecentAssetItems(
+        in collection: PHAssetCollection,
+        mediaFilter: MediaFilterMode,
+        limit: Int
+    ) -> (items: [RecentAssetItem], totalCount: Int) {
         let fetchOptions = PHFetchOptions()
         // Intentionally leave sortDescriptors nil so PhotoKit preserves native insertion/saved order.
         switch mediaFilter {
@@ -90,7 +112,7 @@ final class PhotoLibraryService {
             fetchOptions.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.video.rawValue)
         }
 
-        let fetched = PHAsset.fetchAssets(in: library, options: fetchOptions)
+        let fetched = PHAsset.fetchAssets(in: collection, options: fetchOptions)
         let total = fetched.count
         guard total > 0 else { return ([], 0) }
 
@@ -117,7 +139,7 @@ final class PhotoLibraryService {
         guard let asset = fetchResult.firstObject else { return nil }
 
         let options = PHImageRequestOptions()
-        options.deliveryMode = .opportunistic
+        options.deliveryMode = .highQualityFormat
         options.resizeMode = .fast
         options.isNetworkAccessAllowed = true
         options.isSynchronous = false
@@ -134,7 +156,7 @@ final class PhotoLibraryService {
                 let isCancelled = (info?[PHImageCancelledKey] as? Bool) ?? false
                 let hasError = info?[PHImageErrorKey] != nil
 
-                if !hasResumed && (!isDegraded || isCancelled || hasError || image == nil) {
+                if !hasResumed && (!isDegraded || isCancelled || hasError) {
                     hasResumed = true
                     continuation.resume(returning: image)
                 }

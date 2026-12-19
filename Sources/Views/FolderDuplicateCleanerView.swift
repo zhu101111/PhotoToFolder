@@ -179,22 +179,30 @@ struct FolderDuplicateCleanerView: View {
                 Text(mode == .exact
                     ? "发现 \(scan.groups.count) 组重复文件。点文件名勾选，点右侧预览。"
                     : "发现 \(scan.groups.count) 组疑似匹配，请对照预览")
-                if mode == .exact || !selected.isEmpty {
-                    HStack {
-                        if mode == .exact {
-                            Button("选中多余副本") {
-                                selected = Set(scan.groups.flatMap { $0.items.dropFirst().map(\.id) })
-                            }
-                            .buttonStyle(.borderedProminent)
+                HStack(spacing: 10) {
+                    if mode == .exact {
+                        Button("选中多余副本") {
+                            AppHaptics.selection()
+                            selected = Set(scan.groups.flatMap { $0.items.dropFirst().map(\.id) })
                         }
-                        if !selected.isEmpty {
-                            Button("取消勾选") { selected.removeAll() }
-                                .buttonStyle(.bordered)
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        Button(mode == .firstFrame ? "选中全部缩略图" : "选中全部小图") {
+                            AppHaptics.selection()
+                            selected = Set(scan.groups.flatMap { $0.items.dropFirst().map(\.id) })
                         }
+                        .buttonStyle(.borderedProminent)
                     }
-                    .font(.subheadline.weight(.medium))
-                    .disabled(isDeleting)
+                    if !selected.isEmpty {
+                        Button("取消勾选") {
+                            AppHaptics.selection()
+                            selected.removeAll()
+                        }
+                        .buttonStyle(.bordered)
+                    }
                 }
+                .font(.subheadline.weight(.medium))
+                .disabled(isDeleting)
             }
 
             if scan.skippedCount > 0 {
@@ -224,7 +232,7 @@ struct FolderDuplicateCleanerView: View {
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(SubtleRowButtonStyle())
+                    .buttonStyle(.borderless)
                     .accessibilityAddTraits(marked ? .isSelected : [])
                     .accessibilityValue(marked ? "已选清理" : "保留")
 
@@ -232,16 +240,20 @@ struct FolderDuplicateCleanerView: View {
                         AppHaptics.lightTap()
                         preview = item
                     } label: {
-                        Label("预览", systemImage: item.kind == .video ? "play.circle.fill" : "eye")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(MediaTheme.teal)
-                            .padding(.horizontal, 10).padding(.vertical, 7)
-                            .background(MediaTheme.teal.opacity(0.10), in: Capsule())
-                            .fixedSize()
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                        HStack(spacing: 4) {
+                            Image(systemName: item.kind == .video ? "play.circle.fill" : "eye")
+                            Text("预览")
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(MediaTheme.teal)
+                        .padding(.horizontal, 10).padding(.vertical, 7)
+                        .background(MediaTheme.teal.opacity(0.10), in: Capsule())
+                        .overlay(Capsule().strokeBorder(MediaTheme.teal.opacity(0.22), lineWidth: 0.65))
+                        .fixedSize()
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(SubtlePressButtonStyle())
+                    .buttonStyle(.borderless)
                     .accessibilityLabel("预览 \(item.relativePath)")
                     .accessibilityIdentifier("duplicates.preview")
                 }
@@ -345,6 +357,9 @@ struct FolderDuplicateCleanerView: View {
                 }
                 try Task.checkCancellation()
                 scan = result
+                if scanMode == .exact {
+                    selected = Set(result.groups.flatMap { $0.items.dropFirst().map(\.id) })
+                }
             } catch is CancellationError {
                 // Leave the existing folder selected so the scan can be restarted.
             } catch {
@@ -368,8 +383,23 @@ struct FolderDuplicateCleanerView: View {
             let result = await Task.detached(priority: .userInitiated) {
                 FolderDuplicateScanner.clean(folder: folder, groups: scan.groups, selected: selection)
             }.value
-            self.scan = nil
-            selected.removeAll()
+            if !result.removedIDs.isEmpty {
+                let remainingGroups: [FolderDuplicateScanner.Group] = scan.groups.compactMap { group in
+                    let kept = group.items.filter { !result.removedIDs.contains($0.id) }
+                    guard kept.count >= 2 else { return nil }
+                    var updated = group
+                    updated.items = kept
+                    return updated
+                }
+                self.scan = remainingGroups.isEmpty
+                    ? nil
+                    : FolderDuplicateScanner.Scan(
+                        groups: remainingGroups,
+                        checkedCount: scan.checkedCount,
+                        skippedCount: scan.skippedCount
+                    )
+                selected.subtract(result.removedIDs)
+            }
             isDeleting = false
             noticeMood = .outcome(succeeded: result.removedCount, failed: result.skippedCount)
             message = result.skippedCount == 0
