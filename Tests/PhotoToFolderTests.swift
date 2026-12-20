@@ -208,13 +208,13 @@ final class PhotoToFolderTests: XCTestCase {
     func testToolboxPinPreservesRemainingOrder() {
         let items = ToolboxItem.ordered("converter,live,dates,player,cleanup")
         let result = ToolboxItem.ordered(ToolboxItem.dates.pinned(in: items))
-        XCTAssertEqual(result, [.dates, .converter, .live, .player, .cleanup, .organize])
+        XCTAssertEqual(result, [.dates, .converter, .live, .player, .cleanup, .brokenMedia, .organize])
         XCTAssertEqual(ToolboxItem.ordered(result[0].pinned(in: result)), result)
     }
 
     func testToolboxLegacyOrderRestoresMissingTools() {
         let items = ToolboxItem.ordered("cleanup,invalid,cleanup,player")
-        XCTAssertEqual(items, [.cleanup, .player, .organize, .dates, .converter, .live])
+        XCTAssertEqual(items, [.cleanup, .player, .brokenMedia, .organize, .dates, .converter, .live])
         XCTAssertEqual(ToolboxItem.ordered(""), ToolboxItem.allCases)
     }
 
@@ -1006,6 +1006,77 @@ final class PhotoToFolderTests: XCTestCase {
         // Source files must stay untouched in copy mode
         XCTAssertTrue(FileManager.default.fileExists(atPath: src.appendingPathComponent("IMG_20251105_100000.jpg").path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: src.appendingPathComponent("IMG_20251106_100000.jpg").path))
+    }
+
+    func testBrokenMediaCleanerDetectsEmptyFakeTruncatedAndKeepsHealthyImagesAndAVI() async throws {
+        let root = tempRoot.appendingPathComponent("broken-scan", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        // 1. Healthy PNG image
+        let validPNG = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).pngData { ctx in
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        }
+        let validPNGURL = root.appendingPathComponent("valid.png")
+        try validPNG.write(to: validPNGURL)
+
+        // 2. Healthy non-Apple AVI video (must NOT be false-positive flagged)
+        let bundle = Bundle(for: type(of: self))
+        let aviSource = try XCTUnwrap(bundle.url(forResource: "LegacyMPEG4", withExtension: "avi"))
+        let validAVIURL = root.appendingPathComponent("valid.avi")
+        try FileManager.default.copyItem(at: aviSource, to: validAVIURL)
+
+        // 3. Non-media text file (must be ignored completely)
+        let notesURL = root.appendingPathComponent("notes.txt")
+        try Data("keep me".utf8).write(to: notesURL)
+
+        // 4. Broken files across all 4 categories
+        let emptyMP4URL = root.appendingPathComponent("empty.mp4")
+        try Data().write(to: emptyMP4URL)
+
+        let fakeHTMLMP4URL = root.appendingPathComponent("fake_web.mp4")
+        try Data("<!DOCTYPE html><html><body>404 Not Found</body></html>".utf8).write(to: fakeHTMLMP4URL)
+
+        let fakeJSONJPGURL = root.appendingPathComponent("api_err.jpg")
+        try Data(#"{"code": 403, "error": "expired link"}"#.utf8).write(to: fakeJSONJPGURL)
+
+        let corruptJPGURL = root.appendingPathComponent("corrupt.jpg")
+        try Data((0..<256).map { UInt8(($0 * 13) & 0xFF) }).write(to: corruptJPGURL)
+
+        let corruptMP4URL = root.appendingPathComponent("corrupt.mp4")
+        try Data((0..<512).map { UInt8(($0 * 29) & 0xFF) }).write(to: corruptMP4URL)
+
+        // Truncated PNG (remove trailing IEND chunk)
+        let truncatedPNGURL = root.appendingPathComponent("truncated.png")
+        let truncatedData = validPNG.prefix(max(32, validPNG.count - 16))
+        try Data(truncatedData).write(to: truncatedPNGURL)
+
+        let scan = try await BrokenMediaCleanerService.scan(folder: root, includeSubfolders: true)
+        XCTAssertEqual(scan.checkedCount, 8)
+        XCTAssertEqual(scan.healthyCount, 2)
+        XCTAssertEqual(scan.brokenItems.count, 6)
+
+        let reasonByPath = Dictionary(uniqueKeysWithValues: scan.brokenItems.map { ($0.relativePath, $0.reason) })
+        XCTAssertNil(reasonByPath["valid.png"])
+        XCTAssertNil(reasonByPath["valid.avi"])
+        XCTAssertEqual(reasonByPath["empty.mp4"], .emptyFile)
+        XCTAssertEqual(reasonByPath["fake_web.mp4"], .fakeTextOrWebPage)
+        XCTAssertEqual(reasonByPath["api_err.jpg"], .fakeTextOrWebPage)
+        XCTAssertEqual(reasonByPath["corrupt.jpg"], .corruptedImage)
+        XCTAssertEqual(reasonByPath["corrupt.mp4"], .corruptedVideo)
+        XCTAssertEqual(reasonByPath["truncated.png"], .corruptedImage)
+
+        // Delete all detected broken files; healthy files & non-media files must remain untouched
+        let deletion = BrokenMediaCleanerService.delete(folder: root, items: scan.brokenItems)
+        XCTAssertEqual(deletion.removedCount, 6)
+        XCTAssertEqual(deletion.failedCount, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: validPNGURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: validAVIURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: notesURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: emptyMP4URL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fakeHTMLMP4URL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: corruptMP4URL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: truncatedPNGURL.path))
     }
 
     func testMediaFileClassifierRecognizesMediaAndIgnoresHiddenFiles() {

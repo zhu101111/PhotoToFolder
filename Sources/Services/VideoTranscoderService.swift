@@ -144,6 +144,26 @@ enum VideoTranscoderService {
         return result
     }
 
+    /// Verifies that FFmpeg can actually decode at least one video frame from `url`.
+    /// Used by broken-media scanning to distinguish healthy non-Apple containers (MKV/AVI/FLV/WebM)
+    /// from corrupted or truncated video files with zero false positives.
+    static func canDecodeFirstVideoFrame(at url: URL) async -> Bool {
+        let result = await runFFmpegArguments(
+            [
+                "-v", "error",
+                "-i", url.path,
+                "-map", "0:v:0",
+                "-frames:v", "1",
+                "-f", "null",
+                "-"
+            ],
+            phase: nil,
+            totalDuration: nil,
+            onProgress: nil
+        )
+        return result.succeeded
+    }
+
     /// Inspects video/audio codecs, pixel format, resolution, and duration.
     /// Uses FFprobeKit first (including `-o` pure JSON file output to avoid stdout/av_log mixing),
     /// and falls back to parsing `ffmpeg -hide_banner -i` stream dump logs via `av_log`.

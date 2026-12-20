@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ToolboxItem: String, CaseIterable, Identifiable {
-    case player, cleanup, organize, dates, converter, live
+    case player, cleanup, brokenMedia, organize, dates, converter, live
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         switch self {
         case .player: return "本地播放器"
         case .cleanup: return "重复清理"
+        case .brokenMedia: return "损坏媒体清理"
         case .organize: return "按时间整理"
         case .dates: return "修正相册时间"
         case .converter: return "视频转格式"
@@ -28,6 +29,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         switch self {
         case .player: return "浏览文件夹，接着上次的进度播放"
         case .cleanup: return "对比重复照片和视频"
+        case .brokenMedia: return "清理打不开或残缺的图/视频"
         case .organize: return "按各自年份与月份归档"
         case .dates: return "从文件名还原日期"
         case .converter: return "将视频转为 MP4"
@@ -39,6 +41,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         switch self {
         case .player: return "play.rectangle.fill"
         case .cleanup: return "square.on.square"
+        case .brokenMedia: return "exclamationmark.triangle"
         case .organize: return "folder.badge.gearshape"
         case .dates: return "calendar.badge.clock"
         case .converter: return "film"
@@ -50,6 +53,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         switch self {
         case .player: return .player
         case .cleanup: return .duplicates
+        case .brokenMedia: return .diagnostics
         case .organize: return .copy
         case .dates: return .dates
         case .converter: return .converter
@@ -65,6 +69,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         switch self {
         case .player: FolderVideoPlayerView()
         case .cleanup: DuplicatePhotosCleanerView()
+        case .brokenMedia: BrokenMediaCleanerView()
         case .organize: FolderTimeOrganizerView()
         case .dates: AlbumDateRepairView()
         case .converter: VideoConverterView()
