@@ -5,11 +5,18 @@ private struct BrowserSheetTarget: Identifiable {
     let title: String
     let files: [ScannedMediaFile]
     let initialShowOnlyIncompatible: Bool
+    let initialShowOnlyLivePhotos: Bool
 
-    init(title: String, files: [ScannedMediaFile], initialShowOnlyIncompatible: Bool = false) {
+    init(
+        title: String,
+        files: [ScannedMediaFile],
+        initialShowOnlyIncompatible: Bool = false,
+        initialShowOnlyLivePhotos: Bool = false
+    ) {
         self.title = title
         self.files = files
         self.initialShowOnlyIncompatible = initialShowOnlyIncompatible
+        self.initialShowOnlyLivePhotos = initialShowOnlyLivePhotos
     }
 }
 
@@ -25,6 +32,7 @@ struct FolderImportView: View {
     @FocusState private var isAlbumNameFocused: Bool
     @State private var activePicker: ActiveFolderPicker?
     @State private var browserTarget: BrowserSheetTarget?
+    @State private var pendingLivePhotoReminder: LivePhotoSelectionReminder?
 
     var body: some View {
         NavigationStack {
@@ -114,8 +122,10 @@ struct FolderImportView: View {
                     relocateFileIds: viewModel.relocateFileIds,
                     relocateSourcesByFileId: viewModel.relocateSourcesByFileId,
                     conflictFileIds: viewModel.conflictFileIds,
+                    livePhotoCompanionsByFileId: viewModel.livePhotoCompanionsByFileId,
                     destinationMode: viewModel.options.destinationMode,
-                    initialShowOnlyIncompatible: target.initialShowOnlyIncompatible
+                    initialShowOnlyIncompatible: target.initialShowOnlyIncompatible,
+                    initialShowOnlyLivePhotos: target.initialShowOnlyLivePhotos
                 ) { chosenFiles in
                     viewModel.startImportSpecificFiles(chosenFiles)
                 }
@@ -133,6 +143,28 @@ struct FolderImportView: View {
                 onRetryFailures: viewModel.retryFailedItems,
                 onDismiss: viewModel.dismissProgressSheet
             )
+        }
+        .alert(
+            pendingLivePhotoReminder?.title ?? "",
+            isPresented: Binding(
+                get: { pendingLivePhotoReminder != nil },
+                set: { if !$0 { pendingLivePhotoReminder = nil } }
+            ),
+            presenting: pendingLivePhotoReminder
+        ) { reminder in
+            Button(reminder.primaryButtonTitle) {
+                pendingLivePhotoReminder = nil
+                viewModel.startImportResolvingLivePhotoReminder(reminder, includeCompanionsAndPair: true)
+            }
+            Button(reminder.secondaryButtonTitle) {
+                pendingLivePhotoReminder = nil
+                viewModel.startImportResolvingLivePhotoReminder(reminder, includeCompanionsAndPair: false)
+            }
+            Button("取消", role: .cancel) {
+                pendingLivePhotoReminder = nil
+            }
+        } message: { reminder in
+            Text(reminder.message)
         }
         .petNotice($viewModel.errorMessage)
     }
@@ -233,6 +265,85 @@ struct FolderImportView: View {
                     }
                     .buttonStyle(SubtleRowButtonStyle())
                     .accessibilityIdentifier("import.browse")
+
+                    if scan.livePhotoCount > 0 {
+                        Button {
+                            AppHaptics.lightTap()
+                            browserTarget = BrowserSheetTarget(
+                                title: "已识别的实况照片",
+                                files: scan.files,
+                                initialShowOnlyLivePhotos: true
+                            )
+                        } label: {
+                            HStack(spacing: 12) {
+                                AppIconBadge(systemName: "livephoto", tint: .orange)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("可合成实况的照片")
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                    Text("已自动识别 \(scan.livePhotoCount) 组同名照片和短片，导入相册将保留实况效果")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text("\(scan.livePhotoCount) 组")
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(.orange)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color(.tertiaryLabel))
+                            }
+                            .padding(.vertical, 3)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(SubtleRowButtonStyle())
+                    } else if scan.unpairedLivePhotoPairCount > 0 {
+                        Button {
+                            AppHaptics.lightTap()
+                            browserTarget = BrowserSheetTarget(
+                                title: "可合成实况的文件",
+                                files: scan.files,
+                                initialShowOnlyLivePhotos: true
+                            )
+                        } label: {
+                            HStack(spacing: 12) {
+                                AppIconBadge(systemName: "livephoto", tint: .orange)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("发现可合成实况的文件")
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                    Text(
+                                        viewModel.isFolderSyncMode
+                                            ? "已自动识别 \(scan.unpairedLivePhotoPairCount) 组同名照片+短片，只选单个复制时会自动提醒"
+                                            : "已自动识别 \(scan.unpairedLivePhotoPairCount) 组同名照片+短片，只选单个导入时会自动提醒补齐"
+                                    )
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text("\(scan.unpairedLivePhotoPairCount) 组")
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(.orange)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color(.tertiaryLabel))
+                            }
+                            .padding(.vertical, 3)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(SubtleRowButtonStyle())
+
+                        if !viewModel.isFolderSyncMode {
+                            Button {
+                                AppHaptics.selection()
+                                viewModel.enableLivePhotoAutoPairing()
+                            } label: {
+                                Label("一键开启自动合成实况（切换为全部类型）", systemImage: "livephoto")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                    }
 
                     if scan.incompatibleVideoCount > 0 {
                         Button {
@@ -550,8 +661,13 @@ struct FolderImportView: View {
 
                 Button {
                     AppHaptics.mediumAction()
-                    if viewModel.isFolderSyncMode && viewModel.destinationFolderURL == nil { activePicker = .destination }
-                    else { viewModel.startImport() }
+                    if viewModel.isFolderSyncMode && viewModel.destinationFolderURL == nil {
+                        activePicker = .destination
+                    } else if let reminder = viewModel.livePhotoReminderForSelectedGroups() {
+                        pendingLivePhotoReminder = reminder
+                    } else {
+                        viewModel.startImport()
+                    }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: viewModel.isFolderSyncMode ? (viewModel.selectedRelocateCount > 0 ? "arrow.triangle.2.circlepath" : "doc.on.doc") : "square.and.arrow.down")

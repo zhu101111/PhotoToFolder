@@ -156,6 +156,44 @@ final class FolderImportViewModel: ObservableObject {
         return Set(scan.itemStatuses.compactMap { $0.value == .conflictDifferentSize ? $0.key : nil })
     }
 
+    var livePhotoCompanionsByFileId: [String: ScannedMediaFile] {
+        scanResult?.livePhotoCompanionsByFileId ?? [:]
+    }
+
+    func enableLivePhotoAutoPairing() {
+        var updated = options
+        updated.mediaFilter = .all
+        updated.pairLivePhotos = true
+        options = updated
+    }
+
+    func livePhotoReminderForSelectedGroups() -> LivePhotoSelectionReminder? {
+        let files = selectedFilesForImport
+        guard !files.isEmpty else { return nil }
+        return PhotoImportService.makeLivePhotoSelectionReminder(
+            for: files,
+            companionMap: livePhotoCompanionsByFileId,
+            isFolderSyncMode: isFolderSyncMode
+        )
+    }
+
+    func startImportResolvingLivePhotoReminder(
+        _ reminder: LivePhotoSelectionReminder,
+        includeCompanionsAndPair: Bool
+    ) {
+        let filesToRun: [ScannedMediaFile]
+        if includeCompanionsAndPair {
+            filesToRun = PhotoImportService.mergeWithLivePhotoCompanions(
+                selectedFiles: reminder.selectedFiles,
+                companionMap: livePhotoCompanionsByFileId,
+                mergeIntoLivePhotos: !isFolderSyncMode
+            )
+        } else {
+            filesToRun = reminder.selectedFiles
+        }
+        startImportSpecificFiles(filesToRun)
+    }
+
     var folderGroups: [ImportFolderGroup] {
         guard let scan = scanResult, !scan.files.isEmpty else { return [] }
 

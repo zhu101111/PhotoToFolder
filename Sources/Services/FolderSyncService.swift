@@ -402,6 +402,7 @@ final class FolderSyncService {
             .contentModificationDateKey
         ]
 
+        var allMediaForLivePhotoCheck: [ScannedMediaFile] = []
         var files: [ScannedMediaFile] = []
         var subfolderSet = Set<String>()
 
@@ -420,6 +421,13 @@ final class FolderSyncService {
                     guard let values = try? url.resourceValues(forKeys: resourceKeys),
                           values.isRegularFile == true else {
                         continue
+                    }
+                    if let mediaOnly = buildMediaOnlyFileForCompanionCheck(
+                        url: url,
+                        standardizedRootPath: standardizedRootPath,
+                        values: values
+                    ) {
+                        allMediaForLivePhotoCheck.append(mediaOnly)
                     }
                     if let scanned = buildScannedFile(
                         url: url,
@@ -449,6 +457,13 @@ final class FolderSyncService {
                       values.isRegularFile == true else {
                     continue
                 }
+                if let mediaOnly = buildMediaOnlyFileForCompanionCheck(
+                    url: url,
+                    standardizedRootPath: standardizedRootPath,
+                    values: values
+                ) {
+                    allMediaForLivePhotoCheck.append(mediaOnly)
+                }
                 if let scanned = buildScannedFile(
                     url: url,
                     standardizedRootPath: standardizedRootPath,
@@ -460,7 +475,7 @@ final class FolderSyncService {
             }
         }
 
-        files.sort { lhs, rhs in
+        let naturalSort: (ScannedMediaFile, ScannedMediaFile) -> Bool = { lhs, rhs in
             let lSub = lhs.subfolderName ?? ""
             let rSub = rhs.subfolderName ?? ""
             if lSub != rSub {
@@ -468,6 +483,13 @@ final class FolderSyncService {
             }
             return lhs.fileURL.lastPathComponent.localizedStandardCompare(rhs.fileURL.lastPathComponent) == .orderedAscending
         }
+        allMediaForLivePhotoCheck.sort(by: naturalSort)
+        files.sort(by: naturalSort)
+
+        let livePhotoCompanions = PhotoImportService.buildLivePhotoCompanionMap(
+            from: allMediaForLivePhotoCheck,
+            visibleFiles: files
+        )
 
         var destinationIndex: DestinationFolderIndex = destinationURL.map {
             DestinationFolderIndex.build(at: $0, fileManager: fileManager)
@@ -539,7 +561,8 @@ final class FolderSyncService {
             conflictCount: conflictCount,
             pendingBytes: pendingBytes,
             itemStatuses: statuses,
-            relocateSourcesByFileId: relocateSourcesByFileId
+            relocateSourcesByFileId: relocateSourcesByFileId,
+            livePhotoCompanionsByFileId: livePhotoCompanions
         )
     }
 
@@ -783,6 +806,37 @@ final class FolderSyncService {
     }
 
     // MARK: - Private Helpers
+
+    private func buildMediaOnlyFileForCompanionCheck(
+        url: URL,
+        standardizedRootPath: String,
+        values: URLResourceValues
+    ) -> ScannedMediaFile? {
+        let name = url.lastPathComponent
+        if MediaFileClassifier.shouldIgnoreFileName(name) {
+            return nil
+        }
+        guard let mediaKind = MediaFileClassifier.classifyForFolderSync(fileURL: url) else {
+            return nil
+        }
+        let standardizedPath = url.standardizedFileURL.path
+        let relativePath: String
+        if standardizedPath.hasPrefix(standardizedRootPath + "/") {
+            relativePath = String(standardizedPath.dropFirst(standardizedRootPath.count + 1))
+        } else {
+            relativePath = name
+        }
+        let components = relativePath.split(separator: "/").map(String.init)
+        let subfolderName: String? = components.count >= 2 ? components[components.count - 2] : nil
+        return ScannedMediaFile(
+            fileURL: url,
+            relativePath: relativePath,
+            subfolderName: subfolderName,
+            isVideo: mediaKind == .video,
+            fileSize: Int64(values.fileSize ?? 0),
+            modificationDate: values.contentModificationDate
+        )
+    }
 
     private func buildScannedFile(
         url: URL,

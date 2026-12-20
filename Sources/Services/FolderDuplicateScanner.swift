@@ -84,8 +84,9 @@ enum FolderDuplicateScanner {
             let stem: String
 
             init(_ url: URL) {
-                parent = url.deletingLastPathComponent().path
-                stem = url.deletingPathExtension().lastPathComponent.lowercased()
+                let resolved = url.standardizedFileURL.resolvingSymlinksInPath()
+                parent = resolved.deletingLastPathComponent().path.precomposedStringWithCanonicalMapping
+                stem = resolved.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping.lowercased()
             }
         }
 
@@ -117,9 +118,9 @@ enum FolderDuplicateScanner {
                     files.append((url, item))
                     if files.count % 200 == 0 { Diagnostics.record("枚举文件 \(files.count) 项") }
                     if kind == .image {
-                        imageStems.insert(PairKey(url))
-                    } else if url.pathExtension.lowercased() == "mov" {
-                        movieStems.insert(PairKey(url))
+                        imageStems.insert(PairKey(resolvedURL))
+                    } else if isLivePhotoVideoCandidate(url: resolvedURL, fileSize: item.size) {
+                        movieStems.insert(PairKey(resolvedURL))
                     }
                 } catch {
                     skippedCount += 1
@@ -135,7 +136,7 @@ enum FolderDuplicateScanner {
         if mode == .resized {
             let resizedCandidates: [(url: URL, item: Item, isProtected: Bool)] = files.compactMap { file in
                 guard file.item.size > 0, file.item.kind == .image else { return nil }
-                return (file.url, file.item, protectedPairs.contains(PairKey(file.url)))
+                return (file.url, file.item, protectedPairs.contains(PairKey(file.item.fileURL)))
             }
             let nonImageOrEmptyCount = files.count - resizedCandidates.count
             let photos = try scanResizedPhotos(resizedCandidates)
@@ -147,7 +148,7 @@ enum FolderDuplicateScanner {
         }
 
         let candidates = files.filter { file in
-            file.item.size > 0 && !protectedPairs.contains(PairKey(file.url))
+            file.item.size > 0 && !protectedPairs.contains(PairKey(file.item.fileURL))
         }
         skippedCount += files.count - candidates.count
 
@@ -230,7 +231,12 @@ enum FolderDuplicateScanner {
             checkedImages += 1
             if checkedImages % 200 == 0 { Diagnostics.record("首帧比对 \(checkedImages) 张") }
             try Task.checkCancellation()
-            guard let photo = try? coordinateRead(at: url, { FolderPhotoAppearance.read(at: $0) }) else {
+            guard let photo = try? coordinateRead(at: url, { source -> FolderPhotoAppearance? in
+                guard LivePhotoAssembler.extractAppleMakerNoteAssetId(from: source) == nil else {
+                    return nil
+                }
+                return FolderPhotoAppearance.read(at: source)
+            }) else {
                 skippedCount += 1
                 continue
             }
@@ -442,18 +448,34 @@ enum FolderDuplicateScanner {
         return normalizedCanonicalPath(url) == normalizedCanonicalPath(expected)
     }
 
+    private static func isLivePhotoVideoCandidate(url: URL, fileSize: Int64) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        if ext == "mov" {
+            return true
+        }
+        if ext == "mp4" {
+            return fileSize > 0 && fileSize <= PhotoImportService.maxLivePhotoVideoBytes
+        }
+        return false
+    }
+
     private static func hasLivePhotoCompanion(at url: URL, kind: DetectedMediaKind) throws -> Bool {
-        guard kind == .image || url.pathExtension.lowercased() == "mov" else { return false }
-        let baseName = url.deletingPathExtension().lastPathComponent.lowercased()
+        let resolved = url.standardizedFileURL.resolvingSymlinksInPath()
+        let selfSize = Int64((try? resolved.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        guard kind == .image || isLivePhotoVideoCandidate(url: resolved, fileSize: selfSize) else { return false }
+        let baseName = resolved.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping.lowercased()
         let siblings = try FileManager.default.contentsOfDirectory(
-            at: url.deletingLastPathComponent(),
-            includingPropertiesForKeys: nil,
+            at: resolved.deletingLastPathComponent(),
+            includingPropertiesForKeys: [.fileSizeKey],
             options: [.skipsHiddenFiles]
         )
         return siblings.contains { sibling in
-            guard sibling.deletingPathExtension().lastPathComponent.lowercased() == baseName else { return false }
+            guard sibling.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping.lowercased() == baseName else {
+                return false
+            }
             if kind == .image {
-                return sibling.pathExtension.lowercased() == "mov"
+                let siblingSize = Int64((try? sibling.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                return isLivePhotoVideoCandidate(url: sibling, fileSize: siblingSize)
             }
             return MediaFileClassifier.classifyForFolderSync(fileURL: sibling) == .image
         }

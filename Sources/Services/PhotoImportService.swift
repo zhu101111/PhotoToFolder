@@ -261,6 +261,7 @@ final class PhotoImportService {
             .contentModificationDateKey
         ]
 
+        var allRawMediaFiles: [ScannedMediaFile] = []
         var files: [ScannedMediaFile] = []
         var subfolderSet = Set<String>()
 
@@ -281,15 +282,25 @@ final class PhotoImportService {
                           values.isRegularFile == true else {
                         continue
                     }
-                    if let scanned = buildScannedFile(
+                    if let fullScanned = buildScannedFile(
                         url: url,
                         standardizedRootPath: standardizedRootPath,
                         values: values,
-                        mediaFilter: options.mediaFilter
+                        mediaFilter: .all
                     ) {
-                        files.append(scanned)
-                        if let sub = scanned.subfolderName {
-                            subfolderSet.insert(sub)
+                        allRawMediaFiles.append(fullScanned)
+                        let matchesFilter: Bool = {
+                            switch options.mediaFilter {
+                            case .all: return true
+                            case .photosOnly: return fullScanned.isPhoto
+                            case .videosOnly: return fullScanned.isVideo
+                            }
+                        }()
+                        if matchesFilter {
+                            files.append(fullScanned)
+                            if let sub = fullScanned.subfolderName {
+                                subfolderSet.insert(sub)
+                            }
                         }
                     }
                 }
@@ -305,24 +316,30 @@ final class PhotoImportService {
                       values.isRegularFile == true else {
                     continue
                 }
-                if let scanned = buildScannedFile(
+                if let fullScanned = buildScannedFile(
                     url: url,
                     standardizedRootPath: standardizedRootPath,
                     values: values,
-                    mediaFilter: options.mediaFilter
+                    mediaFilter: .all
                 ) {
-                    files.append(scanned)
+                    allRawMediaFiles.append(fullScanned)
+                    let matchesFilter: Bool = {
+                        switch options.mediaFilter {
+                        case .all: return true
+                        case .photosOnly: return fullScanned.isPhoto
+                        case .videosOnly: return fullScanned.isVideo
+                        }
+                    }()
+                    if matchesFilter {
+                        files.append(fullScanned)
+                    }
                 }
             }
         }
 
-        // Pair companion Live Photo files (same folder + same filename stem: still image + short .mov/.mp4)
-        if options.pairLivePhotos && options.mediaFilter == .all {
-            files = Self.pairLivePhotoFiles(files)
-        }
-
-        // Natural sort so numbered files (0001_, 0002_ or 1.jpg, 2.jpg, 10.jpg) import in exact order.
-        files.sort { lhs, rhs in
+        // Natural sort so numbered files (0001_, 0002_ or 1.jpg, 2.jpg, 10.jpg) import in exact order
+        // and Live Photo companion tie-breaking is deterministic.
+        let naturalSort: (ScannedMediaFile, ScannedMediaFile) -> Bool = { lhs, rhs in
             let lSub = lhs.subfolderName ?? ""
             let rSub = rhs.subfolderName ?? ""
             if lSub != rSub {
@@ -330,6 +347,19 @@ final class PhotoImportService {
             }
             return lhs.fileURL.lastPathComponent.localizedStandardCompare(rhs.fileURL.lastPathComponent) == .orderedAscending
         }
+        allRawMediaFiles.sort(by: naturalSort)
+
+        // Pair companion Live Photo files (same folder + same filename stem: still image + short .mov/.mp4)
+        if options.pairLivePhotos && options.mediaFilter == .all {
+            files = Self.pairLivePhotoFiles(files)
+        }
+
+        files.sort(by: naturalSort)
+
+        let livePhotoCompanions = Self.buildLivePhotoCompanionMap(
+            from: allRawMediaFiles,
+            visibleFiles: files
+        )
 
         // Detect which videos iOS cannot play natively (MKV/WebM/AVI/FLV/TS/RMVB or VP9/AV1/10-bit MP4).
         files = await VideoTranscoderService.annotateIncompatibleVideos(files)
@@ -357,7 +387,8 @@ final class PhotoImportService {
             matchedByDestinationCount: diffSummary.matchedByPhotoLibraryCount,
             conflictCount: 0,
             pendingBytes: diffSummary.pendingBytes,
-            itemStatuses: diffSummary.statuses
+            itemStatuses: diffSummary.statuses,
+            livePhotoCompanionsByFileId: livePhotoCompanions
         )
     }
 
@@ -391,8 +422,11 @@ final class PhotoImportService {
         let earlier = manifest.records.values.filter { $0.batchID == batchID }.count
         let existingAssetIds = batchVerifyExistingAssets(in: manifest)
         let activeManifestNameSizes = manifest.activeNameSizeKeys(existingAssetIds: existingAssetIds)
+        let effectiveIndexFilter: MediaFilterMode = files.contains(where: \.isLivePhoto)
+            ? .all
+            : options.mediaFilter
         let photoLibraryIndex: PhotoLibraryDuplicateIndex = (options.incrementalSkip && options.smartMatchExistingDestination)
-            ? PhotoLibraryDuplicateIndex.buildFromPhotoLibrary(mediaFilter: options.mediaFilter)
+            ? PhotoLibraryDuplicateIndex.buildFromPhotoLibrary(mediaFilter: effectiveIndexFilter)
             : PhotoLibraryDuplicateIndex()
 
         var progress = ImportProgress()
@@ -584,7 +618,7 @@ final class PhotoImportService {
 
     // MARK: - Live Photo Pairing Helper (Pure Static for Unit Testing)
 
-    private static let maxLivePhotoVideoBytes: Int64 = 40 * 1024 * 1024
+    static let maxLivePhotoVideoBytes: Int64 = 40 * 1024 * 1024
 
     /// Pairs still images with companion `.mov`/`.mp4` files sharing the exact same directory and stem
     /// (e.g. `IMG_001.HEIC` + `IMG_001.MOV` or `xhs_01.jpg` + `xhs_01.mov`) so they import as native Live Photos.
@@ -639,6 +673,142 @@ final class PhotoImportService {
 
     private static func livePhotoStemKey(for relativePath: String) -> String {
         (relativePath as NSString).deletingPathExtension.lowercased()
+    }
+
+    /// Maps every unpaired visible file (`isLivePhoto == false`) that has a same-directory same-stem
+    /// Live Photo companion (`still image <-> .mov/.mp4 <= 40 MB`) in `allMediaFiles` to its partner.
+    static func buildLivePhotoCompanionMap(
+        from allMediaFiles: [ScannedMediaFile],
+        visibleFiles: [ScannedMediaFile]
+    ) -> [String: ScannedMediaFile] {
+        guard !allMediaFiles.isEmpty, !visibleFiles.isEmpty else { return [:] }
+
+        var videoCandidatesByStem: [String: ScannedMediaFile] = [:]
+        for file in allMediaFiles where file.isVideo && !file.isOtherFile {
+            let ext = file.fileURL.pathExtension.lowercased()
+            guard (ext == "mov" || ext == "mp4"), file.fileSize <= maxLivePhotoVideoBytes else { continue }
+            let key = livePhotoStemKey(for: file.relativePath)
+            if let existing = videoCandidatesByStem[key] {
+                if existing.fileURL.pathExtension.lowercased() != "mov" && ext == "mov" {
+                    videoCandidatesByStem[key] = file
+                }
+            } else {
+                videoCandidatesByStem[key] = file
+            }
+        }
+
+        let visibleById = Dictionary(uniqueKeysWithValues: visibleFiles.map { ($0.id, $0) })
+        var consumedVideoPaths = Set<String>()
+        var companions: [String: ScannedMediaFile] = [:]
+
+        for file in allMediaFiles where file.isPhoto {
+            let key = livePhotoStemKey(for: file.relativePath)
+            guard let video = videoCandidatesByStem[key],
+                  !consumedVideoPaths.contains(video.relativePath) else {
+                continue
+            }
+            consumedVideoPaths.insert(video.relativePath)
+
+            if let visibleStill = visibleById[file.id], !visibleStill.isLivePhoto {
+                companions[file.id] = video
+            }
+            if visibleById[video.id] != nil {
+                companions[video.id] = file
+            }
+        }
+
+        return companions
+    }
+
+    /// Finds every selected file whose Live Photo partner exists in `companionMap` but was NOT included in `selectedFiles`.
+    static func findMissingLivePhotoCompanions(
+        in selectedFiles: [ScannedMediaFile],
+        companionMap: [String: ScannedMediaFile]
+    ) -> [LivePhotoCompanionHint] {
+        guard !selectedFiles.isEmpty, !companionMap.isEmpty else { return [] }
+        let selectedIds = Set(selectedFiles.map(\.id))
+        var hints: [LivePhotoCompanionHint] = []
+        var seenPairs = Set<String>()
+
+        for file in selectedFiles where !file.isLivePhoto {
+            guard let companion = companionMap[file.id],
+                  !selectedIds.contains(companion.id) else {
+                continue
+            }
+            let pairKey = livePhotoStemKey(for: file.relativePath)
+            if seenPairs.insert(pairKey).inserted {
+                hints.append(LivePhotoCompanionHint(selectedFile: file, companionFile: companion))
+            }
+        }
+        return hints
+    }
+
+    /// Counts how many complete still+video pairs are both present in `selectedFiles` as separate unpaired entries.
+    static func countUnpairedCompleteLivePhotoPairs(
+        in selectedFiles: [ScannedMediaFile],
+        companionMap: [String: ScannedMediaFile]
+    ) -> Int {
+        guard !selectedFiles.isEmpty, !companionMap.isEmpty else { return 0 }
+        let selectedIds = Set(selectedFiles.map(\.id))
+        var seenPairs = Set<String>()
+        for file in selectedFiles where !file.isLivePhoto {
+            guard let companion = companionMap[file.id],
+                  selectedIds.contains(companion.id) else {
+                continue
+            }
+            seenPairs.insert(livePhotoStemKey(for: file.relativePath))
+        }
+        return seenPairs.count
+    }
+
+    /// Builds a user reminder if the user selected only one half of any Live Photo pair, OR (in Apple Photos mode)
+    /// selected both unpaired halves while Live Photo auto-pairing was turned off.
+    static func makeLivePhotoSelectionReminder(
+        for selectedFiles: [ScannedMediaFile],
+        companionMap: [String: ScannedMediaFile],
+        isFolderSyncMode: Bool
+    ) -> LivePhotoSelectionReminder? {
+        let missing = findMissingLivePhotoCompanions(in: selectedFiles, companionMap: companionMap)
+        let unpairedComplete = isFolderSyncMode
+            ? 0
+            : countUnpairedCompleteLivePhotoPairs(in: selectedFiles, companionMap: companionMap)
+        guard !missing.isEmpty || unpairedComplete > 0 else { return nil }
+        return LivePhotoSelectionReminder(
+            selectedFiles: selectedFiles,
+            missingCompanions: missing,
+            unpairedCompletePairCount: unpairedComplete,
+            isFolderSyncMode: isFolderSyncMode
+        )
+    }
+
+    /// Expands `selectedFiles` with any missing Live Photo companions from `companionMap`.
+    /// When `mergeIntoLivePhotos` is true (Apple Photos import), pairs matching still + video into Live Photos.
+    static func mergeWithLivePhotoCompanions(
+        selectedFiles: [ScannedMediaFile],
+        companionMap: [String: ScannedMediaFile],
+        mergeIntoLivePhotos: Bool
+    ) -> [ScannedMediaFile] {
+        var seenIds = Set<String>()
+        var expanded: [ScannedMediaFile] = []
+        expanded.reserveCapacity(selectedFiles.count * 2)
+
+        for file in selectedFiles {
+            if seenIds.insert(file.id).inserted {
+                expanded.append(file)
+            }
+            if !file.isLivePhoto, let companion = companionMap[file.id], seenIds.insert(companion.id).inserted {
+                expanded.append(companion)
+            }
+        }
+
+        guard mergeIntoLivePhotos else {
+            return expanded
+        }
+
+        let alreadyPaired = expanded.filter(\.isLivePhoto)
+        let unpaired = expanded.filter { !$0.isLivePhoto }
+        let newlyPaired = pairLivePhotoFiles(unpaired)
+        return alreadyPaired + newlyPaired
     }
 
     // MARK: - PhotoKit Helpers

@@ -100,9 +100,13 @@ final class PhotoDuplicateScannerService {
         mediaTypeRawValue: Int,
         pixelWidth: Int,
         pixelHeight: Int,
-        fileSize: Int64
+        fileSize: Int64,
+        pairedVideoSize: Int64 = 0
     ) -> String {
-        "\(mediaTypeRawValue)|\(pixelWidth)x\(pixelHeight)|\(fileSize)"
+        if pairedVideoSize > 0 {
+            return "\(mediaTypeRawValue)|\(pixelWidth)x\(pixelHeight)|\(fileSize)|lp:\(pairedVideoSize)"
+        }
+        return "\(mediaTypeRawValue)|\(pixelWidth)x\(pixelHeight)|\(fileSize)"
     }
 
     /// Pure grouping and keep-ranking logic (unit-tested independently of PHPhotoLibrary).
@@ -198,7 +202,8 @@ final class PhotoDuplicateScannerService {
                         mediaTypeRawValue: asset.mediaType.rawValue,
                         pixelWidth: asset.pixelWidth,
                         pixelHeight: asset.pixelHeight,
-                        fileSize: fileSize
+                        fileSize: fileSize,
+                        pairedVideoSize: primary.pairedVideoSize
                     )
                     buckets[key, default: []].append(CandidateRecord(
                         asset: asset,
@@ -333,20 +338,21 @@ final class PhotoDuplicateScannerService {
         }
     }
 
-    private func primaryResource(for asset: PHAsset) -> (resource: PHAssetResource, isLivePhoto: Bool)? {
+    private func primaryResource(for asset: PHAsset) -> (resource: PHAssetResource, isLivePhoto: Bool, pairedVideoSize: Int64)? {
         let resources = PHAssetResource.assetResources(for: asset)
         guard !resources.isEmpty else { return nil }
-        let hasPairedVideo = resources.contains {
-            $0.type == .pairedVideo || $0.type == .fullSizePairedVideo
-        }
+        let pairedVideoResource = resources.first(where: { $0.type == .pairedVideo })
+            ?? resources.first(where: { $0.type == .fullSizePairedVideo })
+        let hasPairedVideo = pairedVideoResource != nil
+        let pairedVideoSize = pairedVideoResource.map(resourceFileSize) ?? 0
 
         if asset.mediaType == .video {
             if let r = resources.first(where: { $0.type == .video }) ?? resources.first(where: { $0.type == .fullSizeVideo }) {
-                return (r, false)
+                return (r, false, 0)
             }
         } else {
             if let r = resources.first(where: { $0.type == .photo }) ?? resources.first(where: { $0.type == .fullSizePhoto }) {
-                return (r, hasPairedVideo)
+                return (r, hasPairedVideo, pairedVideoSize)
             }
         }
         return nil

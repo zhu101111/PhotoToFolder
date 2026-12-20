@@ -10,6 +10,7 @@ struct FolderMediaBrowserView: View {
     let relocateFileIds: Set<String>
     let relocateSourcesByFileId: [String: String]
     let conflictFileIds: Set<String>
+    let livePhotoCompanionsByFileId: [String: ScannedMediaFile]
     let destinationMode: ImportDestinationMode
     let onImportFiles: ([ScannedMediaFile]) -> Void
 
@@ -21,8 +22,10 @@ struct FolderMediaBrowserView: View {
         relocateFileIds: Set<String> = [],
         relocateSourcesByFileId: [String: String] = [:],
         conflictFileIds: Set<String> = [],
+        livePhotoCompanionsByFileId: [String: ScannedMediaFile] = [:],
         destinationMode: ImportDestinationMode = .photoLibrary,
         initialShowOnlyIncompatible: Bool = false,
+        initialShowOnlyLivePhotos: Bool = false,
         onImportFiles: @escaping ([ScannedMediaFile]) -> Void
     ) {
         self.title = title
@@ -32,9 +35,11 @@ struct FolderMediaBrowserView: View {
         self.relocateFileIds = relocateFileIds
         self.relocateSourcesByFileId = relocateSourcesByFileId
         self.conflictFileIds = conflictFileIds
+        self.livePhotoCompanionsByFileId = livePhotoCompanionsByFileId
         self.destinationMode = destinationMode
         self.onImportFiles = onImportFiles
         self._showOnlyIncompatible = State(initialValue: initialShowOnlyIncompatible)
+        self._showOnlyLivePhotos = State(initialValue: initialShowOnlyLivePhotos)
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -42,9 +47,11 @@ struct FolderMediaBrowserView: View {
     @State private var filter: MediaFilterMode = .all
     @State private var showOnlyPending: Bool = false
     @State private var showOnlyIncompatible: Bool = false
+    @State private var showOnlyLivePhotos: Bool = false
     @State private var isSelecting: Bool = false
     @State private var selectedIds: Set<String> = []
     @State private var previewingIndex: Int?
+    @State private var pendingLivePhotoReminder: LivePhotoSelectionReminder?
 
     private let columns = [
         GridItem(.adaptive(minimum: 100, maximum: 174), spacing: 5)
@@ -64,6 +71,22 @@ struct FolderMediaBrowserView: View {
 
     private var hasAnyIncompatibleVideoInList: Bool {
         files.contains { $0.isVideo && ($0.needsAppleTranscode || MediaFileClassifier.isExtendedVideoExtension($0.fileURL)) }
+    }
+
+    private func isLivePhotoOrCandidate(_ file: ScannedMediaFile) -> Bool {
+        file.isLivePhoto || livePhotoCompanionsByFileId[file.id] != nil
+    }
+
+    private var hasAnyLivePhotoInList: Bool {
+        files.contains(where: isLivePhotoOrCandidate)
+    }
+
+    private var hasPairedLivePhotoInList: Bool {
+        files.contains(where: \.isLivePhoto)
+    }
+
+    private var livePhotoCountInCurrentFilter: Int {
+        filesByMediaKind.filter(isLivePhotoOrCandidate).count
     }
 
     private var incompatibleCountInCurrentFilter: Int {
@@ -93,7 +116,30 @@ struct FolderMediaBrowserView: View {
                 $0.isVideo && ($0.needsAppleTranscode || MediaFileClassifier.isExtendedVideoExtension($0.fileURL))
             }
         }
+        if showOnlyLivePhotos {
+            list = list.filter(isLivePhotoOrCandidate)
+        }
         return list
+    }
+
+    private var selectedFilesInCurrentView: [ScannedMediaFile] {
+        guard isSelecting, !selectedIds.isEmpty else { return [] }
+        return filteredFiles.filter { selectedIds.contains($0.id) }
+    }
+
+    private var missingLivePhotoHintsForSelection: [LivePhotoCompanionHint] {
+        guard isSelecting else { return [] }
+        return PhotoImportService.findMissingLivePhotoCompanions(
+            in: selectedFilesInCurrentView,
+            companionMap: livePhotoCompanionsByFileId
+        )
+    }
+
+    private var visibleMissingCompanionIds: [String] {
+        let visibleSet = Set(filteredFiles.map(\.id))
+        return missingLivePhotoHintsForSelection
+            .map(\.companionFile.id)
+            .filter { visibleSet.contains($0) }
     }
 
     private var pendingCountInCurrentFilter: Int {
@@ -120,54 +166,6 @@ struct FolderMediaBrowserView: View {
 
                         Spacer()
 
-                        if hasAnyIncompatibleVideoInList {
-                            Button {
-                                AppHaptics.selection()
-                                withAnimation(.easeInOut(duration: 0.16)) {
-                                    showOnlyIncompatible.toggle()
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "film.stack")
-                                        .font(.caption)
-                                    Text("需转码(\(incompatibleCountInCurrentFilter))")
-                                        .font(.caption.weight(.medium).monospacedDigit())
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .foregroundStyle(showOnlyIncompatible ? Color.white : Color.indigo)
-                                .background(
-                                    showOnlyIncompatible ? Color.indigo : Color.indigo.opacity(0.13),
-                                    in: Capsule()
-                                )
-                            }
-                            .buttonStyle(SubtlePressButtonStyle())
-                        }
-
-                        if hasAnyAlreadyImportedInList {
-                            Button {
-                                AppHaptics.selection()
-                                withAnimation(.easeInOut(duration: 0.16)) {
-                                    showOnlyPending.toggle()
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: showOnlyPending ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                                        .font(.caption)
-                                    Text("仅看新增(\(pendingCountInCurrentFilter))")
-                                        .font(.caption.weight(.medium).monospacedDigit())
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .foregroundStyle(showOnlyPending ? Color.white : Color.accentColor)
-                                .background(
-                                    showOnlyPending ? Color.accentColor : Color.accentColor.opacity(0.12),
-                                    in: Capsule()
-                                )
-                            }
-                            .buttonStyle(SubtlePressButtonStyle())
-                        }
-
                         if isSelecting {
                             Button(selectedIds.count == filteredFiles.count && !filteredFiles.isEmpty ? "取消全选" : "全选") {
                                 if selectedIds.count == filteredFiles.count {
@@ -177,6 +175,84 @@ struct FolderMediaBrowserView: View {
                                 }
                             }
                             .font(.caption.weight(.medium))
+                        }
+                    }
+
+                    if hasAnyLivePhotoInList || hasAnyIncompatibleVideoInList || hasAnyAlreadyImportedInList {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                if hasAnyLivePhotoInList {
+                                    Button {
+                                        AppHaptics.selection()
+                                        withAnimation(.easeInOut(duration: 0.16)) {
+                                            showOnlyLivePhotos.toggle()
+                                        }
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "livephoto")
+                                                .font(.caption)
+                                            Text("\(hasPairedLivePhotoInList ? "实况" : "可配实况")(\(livePhotoCountInCurrentFilter))")
+                                                .font(.caption.weight(.medium).monospacedDigit())
+                                        }
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .foregroundStyle(showOnlyLivePhotos ? Color.white : Color.orange)
+                                        .background(
+                                            showOnlyLivePhotos ? Color.orange : Color.orange.opacity(0.14),
+                                            in: Capsule()
+                                        )
+                                    }
+                                    .buttonStyle(SubtlePressButtonStyle())
+                                }
+
+                                if hasAnyIncompatibleVideoInList {
+                                    Button {
+                                        AppHaptics.selection()
+                                        withAnimation(.easeInOut(duration: 0.16)) {
+                                            showOnlyIncompatible.toggle()
+                                        }
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "film.stack")
+                                                .font(.caption)
+                                            Text("需转码(\(incompatibleCountInCurrentFilter))")
+                                                .font(.caption.weight(.medium).monospacedDigit())
+                                        }
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .foregroundStyle(showOnlyIncompatible ? Color.white : Color.indigo)
+                                        .background(
+                                            showOnlyIncompatible ? Color.indigo : Color.indigo.opacity(0.13),
+                                            in: Capsule()
+                                        )
+                                    }
+                                    .buttonStyle(SubtlePressButtonStyle())
+                                }
+
+                                if hasAnyAlreadyImportedInList {
+                                    Button {
+                                        AppHaptics.selection()
+                                        withAnimation(.easeInOut(duration: 0.16)) {
+                                            showOnlyPending.toggle()
+                                        }
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: showOnlyPending ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                                                .font(.caption)
+                                            Text("仅看新增(\(pendingCountInCurrentFilter))")
+                                                .font(.caption.weight(.medium).monospacedDigit())
+                                        }
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .foregroundStyle(showOnlyPending ? Color.white : Color.accentColor)
+                                        .background(
+                                            showOnlyPending ? Color.accentColor : Color.accentColor.opacity(0.12),
+                                            in: Capsule()
+                                        )
+                                    }
+                                    .buttonStyle(SubtlePressButtonStyle())
+                                }
+                            }
                         }
                     }
                 }
@@ -209,6 +285,7 @@ struct FolderMediaBrowserView: View {
                                     isAlreadyImported: importedFileIds.contains(file.id),
                                     isRelocate: relocateFileIds.contains(file.id),
                                     isConflict: conflictFileIds.contains(file.id),
+                                    livePhotoCompanion: livePhotoCompanionsByFileId[file.id],
                                     onTap: {
                                         if isSelecting {
                                             AppHaptics.selection()
@@ -276,14 +353,52 @@ struct FolderMediaBrowserView: View {
                     relocateFileIds: relocateFileIds,
                     relocateSourcesByFileId: relocateSourcesByFileId,
                     conflictFileIds: conflictFileIds,
+                    livePhotoCompanionsByFileId: livePhotoCompanionsByFileId,
+                    isFolderSyncMode: isFolderSyncMode,
                     actionVerb: actionVerb,
-                    onImportSingle: { file in
+                    onImportResolved: { resolvedFiles in
                         previewingIndex = nil
                         dismiss()
-                        onImportFiles([file])
+                        if !resolvedFiles.isEmpty {
+                            onImportFiles(resolvedFiles)
+                        }
                     }
                 )
             }
+        }
+        .alert(
+            pendingLivePhotoReminder?.title ?? "",
+            isPresented: Binding(
+                get: { pendingLivePhotoReminder != nil },
+                set: { if !$0 { pendingLivePhotoReminder = nil } }
+            ),
+            presenting: pendingLivePhotoReminder
+        ) { reminder in
+            Button(reminder.primaryButtonTitle) {
+                let merged = PhotoImportService.mergeWithLivePhotoCompanions(
+                    selectedFiles: reminder.selectedFiles,
+                    companionMap: livePhotoCompanionsByFileId,
+                    mergeIntoLivePhotos: !isFolderSyncMode
+                )
+                pendingLivePhotoReminder = nil
+                dismiss()
+                if !merged.isEmpty {
+                    onImportFiles(merged)
+                }
+            }
+            Button(reminder.secondaryButtonTitle) {
+                let raw = reminder.selectedFiles
+                pendingLivePhotoReminder = nil
+                dismiss()
+                if !raw.isEmpty {
+                    onImportFiles(raw)
+                }
+            }
+            Button("取消", role: .cancel) {
+                pendingLivePhotoReminder = nil
+            }
+        } message: { reminder in
+            Text(reminder.message)
         }
         .onChange(of: filter) { _ in
             selectedIds.removeAll()
@@ -294,10 +409,45 @@ struct FolderMediaBrowserView: View {
         .onChange(of: showOnlyIncompatible) { _ in
             selectedIds.removeAll()
         }
+        .onChange(of: showOnlyLivePhotos) { _ in
+            selectedIds.removeAll()
+        }
     }
 
     private var bottomBar: some View {
         VStack(spacing: 0) {
+            if isSelecting && !missingLivePhotoHintsForSelection.isEmpty {
+                Divider()
+                HStack(spacing: 8) {
+                    Image(systemName: "livephoto")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
+                    Text("有 \(missingLivePhotoHintsForSelection.count) 项存在同名实况配对文件")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer()
+                    if !visibleMissingCompanionIds.isEmpty {
+                        Button("补选配对") {
+                            AppHaptics.selection()
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                for companionId in visibleMissingCompanionIds {
+                                    selectedIds.insert(companionId)
+                                }
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.orange, in: Capsule())
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .background(Color.orange.opacity(0.10))
+            }
+
             Divider()
             HStack(spacing: 12) {
                 if isSelecting {
@@ -315,10 +465,7 @@ struct FolderMediaBrowserView: View {
                     Button {
                         AppHaptics.mediumAction()
                         let chosen = filteredFiles.filter { selectedIds.contains($0.id) }
-                        dismiss()
-                        if !chosen.isEmpty {
-                            onImportFiles(chosen)
-                        }
+                        requestImport(for: chosen)
                     } label: {
                         Text("\(actionVerb)所选")
                             .font(.headline)
@@ -343,11 +490,7 @@ struct FolderMediaBrowserView: View {
 
                     Button {
                         AppHaptics.mediumAction()
-                        let all = filteredFiles
-                        dismiss()
-                        if !all.isEmpty {
-                            onImportFiles(all)
-                        }
+                        requestImport(for: filteredFiles)
                     } label: {
                         Text(showOnlyPending ? "\(actionVerb)新增" : "\(actionVerb)本组")
                             .font(.headline)
@@ -362,6 +505,20 @@ struct FolderMediaBrowserView: View {
             .padding(.vertical, 10)
         }
         .actionBarSurface()
+    }
+
+    private func requestImport(for chosen: [ScannedMediaFile]) {
+        guard !chosen.isEmpty else { return }
+        if let reminder = PhotoImportService.makeLivePhotoSelectionReminder(
+            for: chosen,
+            companionMap: livePhotoCompanionsByFileId,
+            isFolderSyncMode: isFolderSyncMode
+        ) {
+            pendingLivePhotoReminder = reminder
+            return
+        }
+        dismiss()
+        onImportFiles(chosen)
     }
 
     private func toggleSelection(_ id: String) {
@@ -387,6 +544,7 @@ private struct LocalMediaGridCell: View {
     let isAlreadyImported: Bool
     let isRelocate: Bool
     let isConflict: Bool
+    let livePhotoCompanion: ScannedMediaFile?
     let onTap: () -> Void
 
     @State private var thumbnail: UIImage?
@@ -457,10 +615,15 @@ private struct LocalMediaGridCell: View {
                 .overlay(alignment: .bottomLeading) {
                     if file.isVideo {
                         let needsTranscode = file.needsAppleTranscode || MediaFileClassifier.isExtendedVideoExtension(file.fileURL)
+                        let hasLiveCompanion = livePhotoCompanion != nil
                         HStack(spacing: 3) {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 8))
-                            if needsTranscode {
+                            Image(systemName: hasLiveCompanion ? "livephoto" : "play.fill")
+                                .font(.system(size: hasLiveCompanion ? 9 : 8))
+                            if hasLiveCompanion {
+                                Text("实况短片")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .lineLimit(1)
+                            } else if needsTranscode {
                                 Text("需转码·\(file.fileURL.pathExtension.uppercased())")
                                     .font(.system(size: 9, weight: .bold))
                                     .lineLimit(1)
@@ -474,17 +637,17 @@ private struct LocalMediaGridCell: View {
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(
-                            needsTranscode
-                                ? Color.indigo.opacity(0.88)
-                                : Color.black.opacity(0.6),
+                            hasLiveCompanion
+                                ? Color.orange.opacity(0.90)
+                                : (needsTranscode ? Color.indigo.opacity(0.88) : Color.black.opacity(0.6)),
                             in: Capsule()
                         )
                         .padding(5)
-                    } else if file.isLivePhoto {
+                    } else if file.isLivePhoto || livePhotoCompanion != nil {
                         HStack(spacing: 3) {
                             Image(systemName: "livephoto")
                                 .font(.system(size: 9))
-                            Text("实况")
+                            Text(file.isLivePhoto ? "实况" : "可配实况")
                         }
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white)
@@ -543,12 +706,15 @@ private struct LocalMediaFullScreenViewer: View {
     let relocateFileIds: Set<String>
     let relocateSourcesByFileId: [String: String]
     let conflictFileIds: Set<String>
+    let livePhotoCompanionsByFileId: [String: ScannedMediaFile]
+    let isFolderSyncMode: Bool
     let actionVerb: String
-    let onImportSingle: (ScannedMediaFile) -> Void
+    let onImportResolved: ([ScannedMediaFile]) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var currentIndex: Int
     @State private var hasSecurityAccess = false
+    @State private var pendingLivePhotoReminder: LivePhotoSelectionReminder?
 
     init(
         files: [ScannedMediaFile],
@@ -558,8 +724,10 @@ private struct LocalMediaFullScreenViewer: View {
         relocateFileIds: Set<String>,
         relocateSourcesByFileId: [String: String],
         conflictFileIds: Set<String>,
+        livePhotoCompanionsByFileId: [String: ScannedMediaFile],
+        isFolderSyncMode: Bool,
         actionVerb: String,
-        onImportSingle: @escaping (ScannedMediaFile) -> Void
+        onImportResolved: @escaping ([ScannedMediaFile]) -> Void
     ) {
         self.files = files
         self.rootFolderURL = rootFolderURL
@@ -567,8 +735,10 @@ private struct LocalMediaFullScreenViewer: View {
         self.relocateFileIds = relocateFileIds
         self.relocateSourcesByFileId = relocateSourcesByFileId
         self.conflictFileIds = conflictFileIds
+        self.livePhotoCompanionsByFileId = livePhotoCompanionsByFileId
+        self.isFolderSyncMode = isFolderSyncMode
         self.actionVerb = actionVerb
-        self.onImportSingle = onImportSingle
+        self.onImportResolved = onImportResolved
         self._currentIndex = State(initialValue: initialIndex)
     }
 
@@ -635,7 +805,15 @@ private struct LocalMediaFullScreenViewer: View {
 
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("\(actionVerb)此项") {
-                        onImportSingle(currentFile)
+                        if let reminder = PhotoImportService.makeLivePhotoSelectionReminder(
+                            for: [currentFile],
+                            companionMap: livePhotoCompanionsByFileId,
+                            isFolderSyncMode: isFolderSyncMode
+                        ) {
+                            pendingLivePhotoReminder = reminder
+                        } else {
+                            onImportResolved([currentFile])
+                        }
                     }
                 }
             }
@@ -678,6 +856,13 @@ private struct LocalMediaFullScreenViewer: View {
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Color.orange.opacity(0.85), in: Capsule())
+                        } else if livePhotoCompanionsByFileId[currentFile.id] != nil {
+                            Label("可配实况", systemImage: "livephoto")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.orange.opacity(0.85), in: Capsule())
                         } else if currentFile.isVideo && (currentFile.needsAppleTranscode || MediaFileClassifier.isExtendedVideoExtension(currentFile.fileURL)) {
                             Text("原格式不兼容 · \(currentFile.fileURL.pathExtension.uppercased())")
                                 .font(.caption2.weight(.semibold))
@@ -689,6 +874,21 @@ private struct LocalMediaFullScreenViewer: View {
                         Text(currentFile.fileURL.lastPathComponent)
                             .font(.caption.monospaced())
                             .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+
+                    if let pairedVideoURL = currentFile.pairedVideoURL {
+                        Text("已配对短片：\(pairedVideoURL.lastPathComponent)（导入相册后合成为实况）")
+                            .font(.caption2)
+                            .foregroundStyle(Color.orange.opacity(0.95))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    } else if let companion = livePhotoCompanionsByFileId[currentFile.id] {
+                        let companionKind = companion.isVideo ? "配对短片" : "配对照片"
+                        Text("同目录有\(companionKind)：\(companion.fileURL.lastPathComponent)（合并\(actionVerb)可保留实况）")
+                            .font(.caption2)
+                            .foregroundStyle(Color.orange.opacity(0.95))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -730,6 +930,34 @@ private struct LocalMediaFullScreenViewer: View {
                 .background(.ultraThinMaterial)
                 .environment(\.colorScheme, .dark)
             }
+        }
+        .alert(
+            pendingLivePhotoReminder?.title ?? "",
+            isPresented: Binding(
+                get: { pendingLivePhotoReminder != nil },
+                set: { if !$0 { pendingLivePhotoReminder = nil } }
+            ),
+            presenting: pendingLivePhotoReminder
+        ) { reminder in
+            Button(reminder.primaryButtonTitle) {
+                let merged = PhotoImportService.mergeWithLivePhotoCompanions(
+                    selectedFiles: reminder.selectedFiles,
+                    companionMap: livePhotoCompanionsByFileId,
+                    mergeIntoLivePhotos: !isFolderSyncMode
+                )
+                pendingLivePhotoReminder = nil
+                onImportResolved(merged)
+            }
+            Button(reminder.secondaryButtonTitle) {
+                let raw = reminder.selectedFiles
+                pendingLivePhotoReminder = nil
+                onImportResolved(raw)
+            }
+            Button("取消", role: .cancel) {
+                pendingLivePhotoReminder = nil
+            }
+        } message: { reminder in
+            Text(reminder.message)
         }
         .onAppear {
             hasSecurityAccess = rootFolderURL.startAccessingSecurityScopedResource()

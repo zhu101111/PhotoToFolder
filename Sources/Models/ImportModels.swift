@@ -293,6 +293,77 @@ struct ScannedMediaFile: Identifiable, Equatable {
     }
 }
 
+struct LivePhotoCompanionHint: Equatable {
+    let selectedFile: ScannedMediaFile
+    let companionFile: ScannedMediaFile
+
+    var stillFile: ScannedMediaFile {
+        selectedFile.isVideo ? companionFile : selectedFile
+    }
+
+    var videoFile: ScannedMediaFile {
+        selectedFile.isVideo ? selectedFile : companionFile
+    }
+}
+
+struct LivePhotoSelectionReminder: Identifiable, Equatable {
+    let id = UUID()
+    let selectedFiles: [ScannedMediaFile]
+    let missingCompanions: [LivePhotoCompanionHint]
+    let unpairedCompletePairCount: Int
+    let isFolderSyncMode: Bool
+
+    var affectedPairCount: Int {
+        missingCompanions.count + unpairedCompletePairCount
+    }
+
+    var title: String {
+        if !missingCompanions.isEmpty {
+            return "检测到 \(affectedPairCount) 组可合成实况的文件"
+        }
+        return "所选文件中有 \(unpairedCompletePairCount) 组可合成实况"
+    }
+
+    var primaryButtonTitle: String {
+        if isFolderSyncMode {
+            return "连同配对文件一起复制"
+        }
+        if !missingCompanions.isEmpty {
+            return "补齐配对并合成为实况"
+        }
+        return "合成为实况照片导入"
+    }
+
+    var secondaryButtonTitle: String {
+        let verb = isFolderSyncMode ? "复制" : "导入"
+        return selectedFiles.count == 1 ? "仅\(verb)这 1 个文件" : "仅\(verb)当前所选"
+    }
+
+    var message: String {
+        var lines: [String] = []
+        if !missingCompanions.isEmpty {
+            let previewItems = missingCompanions.prefix(3).map { hint -> String in
+                let selectedName = hint.selectedFile.fileURL.lastPathComponent
+                let companionName = hint.companionFile.fileURL.lastPathComponent
+                let companionKind = hint.companionFile.isVideo ? "配对短片" : "配对照片"
+                return "·「\(selectedName)」同目录有\(companionKind)「\(companionName)」"
+            }
+            lines.append(contentsOf: previewItems)
+            if missingCompanions.count > 3 {
+                lines.append("· 以及另外 \(missingCompanions.count - 3) 组同名配对文件")
+            }
+            if isFolderSyncMode {
+                lines.append("只复制其中一个会拆散实况配对，建议将同名照片与短片一起复制。")
+            } else {
+                lines.append("只导入其中一个会变成普通照片或视频；补齐配对后将合成为实况照片导入相册。")
+            }
+        } else if unpairedCompletePairCount > 0 {
+            lines.append("已同时选中同名照片与短片，但当前未开启自动合成实况。合并导入后可在苹果相册中保留实况效果。")
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
 struct FolderImportScanResult: Equatable {
     let rootFolderName: String
     let files: [ScannedMediaFile]
@@ -308,6 +379,7 @@ struct FolderImportScanResult: Equatable {
     let pendingBytes: Int64
     let itemStatuses: [String: ImportItemSyncStatus]
     let relocateSourcesByFileId: [String: String]
+    let livePhotoCompanionsByFileId: [String: ScannedMediaFile]
 
     init(
         rootFolderName: String,
@@ -323,7 +395,8 @@ struct FolderImportScanResult: Equatable {
         conflictCount: Int = 0,
         pendingBytes: Int64? = nil,
         itemStatuses: [String: ImportItemSyncStatus] = [:],
-        relocateSourcesByFileId: [String: String] = [:]
+        relocateSourcesByFileId: [String: String] = [:],
+        livePhotoCompanionsByFileId: [String: ScannedMediaFile] = [:]
     ) {
         self.rootFolderName = rootFolderName
         self.files = files
@@ -338,6 +411,7 @@ struct FolderImportScanResult: Equatable {
         self.conflictCount = conflictCount
         self.itemStatuses = itemStatuses
         self.relocateSourcesByFileId = relocateSourcesByFileId
+        self.livePhotoCompanionsByFileId = livePhotoCompanionsByFileId
         if let pendingBytes {
             self.pendingBytes = pendingBytes
         } else {
@@ -350,6 +424,11 @@ struct FolderImportScanResult: Equatable {
 
     var totalCount: Int { files.count }
     var livePhotoCount: Int { files.filter(\.isLivePhoto).count }
+    var unpairedLivePhotoPairCount: Int {
+        guard !livePhotoCompanionsByFileId.isEmpty else { return 0 }
+        let stems = Set(livePhotoCompanionsByFileId.keys.map { ($0 as NSString).deletingPathExtension.lowercased() })
+        return stems.count
+    }
     var incompatibleVideoCount: Int { files.filter { $0.isVideo && $0.needsAppleTranscode }.count }
     var pendingCount: Int { max(0, files.count - alreadyImportedCount - relocateCount) }
     var actionableCount: Int { pendingCount + relocateCount }
@@ -369,7 +448,8 @@ struct FolderImportScanResult: Equatable {
             conflictCount: conflictCount,
             pendingBytes: pendingBytes,
             itemStatuses: itemStatuses,
-            relocateSourcesByFileId: relocateSourcesByFileId
+            relocateSourcesByFileId: relocateSourcesByFileId,
+            livePhotoCompanionsByFileId: livePhotoCompanionsByFileId
         )
     }
 

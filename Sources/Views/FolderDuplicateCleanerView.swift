@@ -62,9 +62,9 @@ struct FolderDuplicateCleanerView: View {
         } header: {
             Text("扫描位置")
         } footer: {
-            Text(mode == .firstFrame ? "将视频第一帧与图片并排比较。核对后勾选缩略图，视频始终保留。" : mode == .exact
-                ? "扫描文件夹及子文件夹内内容完全相同的照片和视频。"
-                : "匹配同一照片的缩略图和高清图。查看预览后手动勾选小图，保留高清版本。")
+            Text(mode == .firstFrame ? "将视频第一帧与图片并排比较，自动跳过可合成实况的同名照片与短片。核对后勾选缩略图，视频始终保留。" : mode == .exact
+                ? "扫描文件夹及子文件夹内内容完全相同的照片和视频，自动保护实况配对文件。"
+                : "匹配同一照片的缩略图和高清图，自动保护实况原图。查看预览后手动勾选小图，保留高清版本。")
         }
     }
 
@@ -206,7 +206,7 @@ struct FolderDuplicateCleanerView: View {
             }
 
             if scan.skippedCount > 0 {
-                Text("跳过 \(scan.skippedCount) 项，包括无法读取、空文件或可能属于实况照片配对的文件。")
+                Text("已跳过 \(scan.skippedCount) 项（含可合成实况的同名照片与短片、空文件或无法读取的文件）。")
                     .foregroundStyle(.secondary)
             }
         }

@@ -4540,4 +4540,179 @@ final class PhotoToFolderTests: XCTestCase {
         VideoTranscoderService.clearPreviewCache()
         XCTAssertEqual(VideoTranscoderService.previewCacheSizeBytes(), 0)
     }
+
+    func testLivePhotoCompanionMapAndSingleSelectionReminderDetectsMissingHalfAndMerges() {
+        let still = ScannedMediaFile(
+            fileURL: tempRoot.appendingPathComponent("trip/IMG_001.HEIC"),
+            relativePath: "trip/IMG_001.HEIC",
+            subfolderName: "trip",
+            isVideo: false,
+            fileSize: 2_400_000,
+            modificationDate: nil
+        )
+        let mov = ScannedMediaFile(
+            fileURL: tempRoot.appendingPathComponent("trip/IMG_001.MOV"),
+            relativePath: "trip/IMG_001.MOV",
+            subfolderName: "trip",
+            isVideo: true,
+            fileSize: 3_600_000,
+            modificationDate: nil
+        )
+        let otherFolderMov = ScannedMediaFile(
+            fileURL: tempRoot.appendingPathComponent("other/IMG_001.MOV"),
+            relativePath: "other/IMG_001.MOV",
+            subfolderName: "other",
+            isVideo: true,
+            fileSize: 3_600_000,
+            modificationDate: nil
+        )
+        let bigVideoPhoto = ScannedMediaFile(
+            fileURL: tempRoot.appendingPathComponent("trip/BIG_002.JPG"),
+            relativePath: "trip/BIG_002.JPG",
+            subfolderName: "trip",
+            isVideo: false,
+            fileSize: 1_500_000,
+            modificationDate: nil
+        )
+        let bigVideo = ScannedMediaFile(
+            fileURL: tempRoot.appendingPathComponent("trip/BIG_002.MP4"),
+            relativePath: "trip/BIG_002.MP4",
+            subfolderName: "trip",
+            isVideo: true,
+            fileSize: 55 * 1024 * 1024,
+            modificationDate: nil
+        )
+
+        let all = [still, mov, otherFolderMov, bigVideoPhoto, bigVideo]
+        let map = PhotoImportService.buildLivePhotoCompanionMap(from: all, visibleFiles: all)
+        XCTAssertEqual(map[still.id]?.id, mov.id)
+        XCTAssertEqual(map[mov.id]?.id, still.id)
+        XCTAssertNil(map[otherFolderMov.id])
+        XCTAssertNil(map[bigVideoPhoto.id])
+        XCTAssertNil(map[bigVideo.id])
+
+        // Selecting only the photo triggers reminder and merges into 1 Live Photo for Apple Photos
+        let stillOnlyReminder = PhotoImportService.makeLivePhotoSelectionReminder(
+            for: [still],
+            companionMap: map,
+            isFolderSyncMode: false
+        )
+        XCTAssertEqual(stillOnlyReminder?.missingCompanions.count, 1)
+        XCTAssertEqual(stillOnlyReminder?.missingCompanions.first?.companionFile.id, mov.id)
+
+        let mergedForPhotos = PhotoImportService.mergeWithLivePhotoCompanions(
+            selectedFiles: [still],
+            companionMap: map,
+            mergeIntoLivePhotos: true
+        )
+        XCTAssertEqual(mergedForPhotos.count, 1)
+        XCTAssertTrue(mergedForPhotos[0].isLivePhoto)
+        XCTAssertEqual(mergedForPhotos[0].pairedVideoURL, mov.fileURL)
+
+        // Selecting only the video triggers reminder and merges into 1 Live Photo for Apple Photos
+        let videoOnlyReminder = PhotoImportService.makeLivePhotoSelectionReminder(
+            for: [mov],
+            companionMap: map,
+            isFolderSyncMode: false
+        )
+        XCTAssertEqual(videoOnlyReminder?.missingCompanions.count, 1)
+        XCTAssertEqual(videoOnlyReminder?.missingCompanions.first?.companionFile.id, still.id)
+
+        let mergedFromVideo = PhotoImportService.mergeWithLivePhotoCompanions(
+            selectedFiles: [mov],
+            companionMap: map,
+            mergeIntoLivePhotos: true
+        )
+        XCTAssertEqual(mergedFromVideo.count, 1)
+        XCTAssertTrue(mergedFromVideo[0].isLivePhoto)
+        XCTAssertEqual(mergedFromVideo[0].fileURL, still.fileURL)
+
+        // Folder sync mode expands both physical files without merging into one
+        let expandedForFolderSync = PhotoImportService.mergeWithLivePhotoCompanions(
+            selectedFiles: [mov],
+            companionMap: map,
+            mergeIntoLivePhotos: false
+        )
+        XCTAssertEqual(Set(expandedForFolderSync.map(\.id)), Set([still.id, mov.id]))
+
+        // Selecting both halves: no reminder in folder sync mode, merge prompt in Apple Photos mode
+        XCTAssertNil(PhotoImportService.makeLivePhotoSelectionReminder(
+            for: [still, mov],
+            companionMap: map,
+            isFolderSyncMode: true
+        ))
+        let bothUnpairedInPhotos = PhotoImportService.makeLivePhotoSelectionReminder(
+            for: [still, mov],
+            companionMap: map,
+            isFolderSyncMode: false
+        )
+        XCTAssertEqual(bothUnpairedInPhotos?.missingCompanions.count, 0)
+        XCTAssertEqual(bothUnpairedInPhotos?.unpairedCompletePairCount, 1)
+    }
+
+    func testFolderDuplicateScannerIgnoresMP4LivePhotoPairsAcrossExactAndFirstFrameModes() async throws {
+        let videoA = try await makeSyntheticH264MP4(named: "live_pair.mp4")
+        let frame = try FolderDuplicateScanner.firstFrame(at: videoA)
+        let photoA = tempRoot.appendingPathComponent("live_pair.png")
+        let destA = try XCTUnwrap(CGImageDestinationCreateWithURL(photoA as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destA, frame, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destA))
+
+        let sub = tempRoot.appendingPathComponent("copy", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: videoA, to: sub.appendingPathComponent("live_pair.mp4"))
+        try FileManager.default.copyItem(at: photoA, to: sub.appendingPathComponent("live_pair.png"))
+
+        let firstFrameScan = try FolderDuplicateScanner.scan(folder: tempRoot, mode: .firstFrame)
+        XCTAssertTrue(firstFrameScan.groups.isEmpty)
+
+        let exactScan = try FolderDuplicateScanner.scan(folder: tempRoot, mode: .exact)
+        XCTAssertTrue(exactScan.groups.isEmpty)
+    }
+
+    func testFolderDuplicateScannerFirstFrameIgnoresRenamedAppleLivePhotoStill() async throws {
+        let video = try await makeSyntheticH264MP4(named: "clip_orig.mp4")
+        let frame = try FolderDuplicateScanner.firstFrame(at: video)
+        let rawPNG = tempRoot.appendingPathComponent("temp_raw.png")
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(rawPNG as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, frame, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+
+        let taggedLiveStill = tempRoot.appendingPathComponent("renamed_live_still.jpg")
+        try LivePhotoAssembler.writeTaggedJPEG(
+            from: rawPNG,
+            to: taggedLiveStill,
+            assetIdentifier: UUID().uuidString,
+            creationDate: nil
+        )
+        try FileManager.default.removeItem(at: rawPNG)
+
+        let scan = try FolderDuplicateScanner.scan(folder: tempRoot, mode: .firstFrame)
+        XCTAssertTrue(scan.groups.isEmpty)
+    }
+
+    func testPhotoDuplicatePreFilterKeyDistinguishesLivePhotosWithDifferentPairedVideos() {
+        let plainKey = PhotoDuplicateScannerService.makePreFilterKey(
+            mediaTypeRawValue: 1,
+            pixelWidth: 4032,
+            pixelHeight: 3024,
+            fileSize: 2_500_000
+        )
+        let liveKeyA = PhotoDuplicateScannerService.makePreFilterKey(
+            mediaTypeRawValue: 1,
+            pixelWidth: 4032,
+            pixelHeight: 3024,
+            fileSize: 2_500_000,
+            pairedVideoSize: 3_100_000
+        )
+        let liveKeyB = PhotoDuplicateScannerService.makePreFilterKey(
+            mediaTypeRawValue: 1,
+            pixelWidth: 4032,
+            pixelHeight: 3024,
+            fileSize: 2_500_000,
+            pairedVideoSize: 4_800_000
+        )
+        XCTAssertNotEqual(plainKey, liveKeyA)
+        XCTAssertNotEqual(liveKeyA, liveKeyB)
+    }
 }
