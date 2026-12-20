@@ -235,9 +235,9 @@ struct FolderTimeOrganizerView: View {
 
             Toggle("包含子文件夹", isOn: $options.includeSubfolders)
                 .disabled(isBusy)
-            Toggle("优先识别文件名中的日期", isOn: $options.recognizeFilenameDate)
+            Toggle("无内嵌时间时识别文件名日期", isOn: $options.recognizeFilenameDate)
                 .disabled(isBusy)
-            Toggle("无拍摄时间时使用文件日期", isOn: $options.useFileDateFallback)
+            Toggle("仍无日期时使用文件下标时间", isOn: $options.useFileDateFallback)
                 .disabled(isBusy)
             if options.operationMode == .moveInPlace {
                 Toggle("整理后清理空的旧子文件夹", isOn: $options.removeEmptySourceSubfolders)
@@ -268,7 +268,7 @@ struct FolderTimeOrganizerView: View {
         } header: {
             MediaSectionTitle("整理规则")
         } footer: {
-            Text("\(options.style.shortDescription)。优先读取 EXIF/视频拍摄时间，其次文件名日期；同名实况照片与配对短片会始终归入同一月份，不会拆散。")
+            Text("\(options.style.shortDescription)。按渐进顺序取时间：1. 文件本身拍摄时间（EXIF / QuickTime）→ 2. 文件名日期 → 3. 文件下标时间（修改/创建日期）；同名实况照片与配对短片会始终归入同一月份，不会拆散。")
         }
     }
 

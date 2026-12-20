@@ -60,7 +60,7 @@ struct FolderTimeOrganizerOptions: Equatable {
     var operationMode: FolderTimeOperationMode = .moveInPlace
     var includeSubfolders: Bool = true
     var recognizeFilenameDate: Bool = true
-    var useFileDateFallback: Bool = false
+    var useFileDateFallback: Bool = true
     var removeEmptySourceSubfolders: Bool = true
 }
 
@@ -270,12 +270,13 @@ enum FolderTimeOrganizerService {
                 ))
             }
 
-            let fallbackDate: Date? = {
-                if let created = creationDatesByPath[file.relativePath], let mod = file.modificationDate {
-                    return min(created, mod)
-                }
-                return creationDatesByPath[file.relativePath] ?? file.modificationDate
-            }()
+            let now = Date()
+            let minValidFileDate = Date(timeIntervalSince1970: 946_684_800) // 2000-01-01T00:00:00Z
+            let maxValidFileDate = now.addingTimeInterval(86_400)
+            let validCandidates = [creationDatesByPath[file.relativePath], file.modificationDate]
+                .compactMap { $0 }
+                .filter { $0 >= minValidFileDate && $0 <= maxValidFileDate }
+            let fallbackDate: Date? = validCandidates.min()
 
             let fileForResolve = ScannedMediaFile(
                 fileURL: file.fileURL,

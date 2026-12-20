@@ -207,15 +207,21 @@ enum MediaCreationDateResolver {
     private static func imageDate(_ url: URL, zone: TimeZone, now: Date) -> Date? {
         let options = [kCGImageSourceShouldCache as String: false] as CFDictionary
         guard let source = CGImageSourceCreateWithURL(url as CFURL, options),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [String: Any],
-              let exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] else { return nil }
-        let pairs = [(kCGImagePropertyExifDateTimeOriginal, kCGImagePropertyExifOffsetTimeOriginal),
-                     (kCGImagePropertyExifDateTimeDigitized, kCGImagePropertyExifOffsetTimeDigitized)]
-        for (key, offset) in pairs {
-            if let raw = exif[key as String] as? String,
-               let date = exifDate(raw, offset: exif[offset as String] as? String, zone: zone, now: now) {
-                return date
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [String: Any] else { return nil }
+        if let exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] {
+            let pairs = [(kCGImagePropertyExifDateTimeOriginal, kCGImagePropertyExifOffsetTimeOriginal),
+                         (kCGImagePropertyExifDateTimeDigitized, kCGImagePropertyExifOffsetTimeDigitized)]
+            for (key, offset) in pairs {
+                if let raw = exif[key as String] as? String,
+                   let date = exifDate(raw, offset: exif[offset as String] as? String, zone: zone, now: now) {
+                    return date
+                }
             }
+        }
+        if let tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any],
+           let raw = tiff[kCGImagePropertyTIFFDateTime as String] as? String,
+           let date = exifDate(raw, offset: nil, zone: zone, now: now) {
+            return date
         }
         return nil
     }

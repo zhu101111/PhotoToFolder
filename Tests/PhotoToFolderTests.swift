@@ -4716,17 +4716,42 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertNotEqual(liveKeyA, liveKeyB)
     }
 
-    func testFolderTimeOrganizerDefaultDisablesFileDateFallbackAndRoutesUndatedToUnknown() async throws {
+    func testFolderTimeOrganizerProgressiveCascadeUsesEmbeddedThenFilenameThenFileDate() async throws {
         let defaultOpts = FolderTimeOrganizerOptions()
-        XCTAssertFalse(defaultOpts.useFileDateFallback)
+        XCTAssertTrue(defaultOpts.useFileDateFallback)
 
-        let root = tempRoot.appendingPathComponent("default-fallback-root", isDirectory: true)
+        let root = tempRoot.appendingPathComponent("progressive-cascade-root", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 
-        try Data("no-date-bytes".utf8).write(to: root.appendingPathComponent("random_hash_no_exif.jpg"))
-        try Data("epoch-photo".utf8).write(to: root.appendingPathComponent("img-1818505061_1753250754805.jpg"))
-
         let tz = TimeZone(secondsFromGMT: 8 * 3600)!
+        let nov25Date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-25T15:30:00+08:00"))
+        let dec19Date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-19T12:00:00+08:00"))
+
+        // Step 1: Real embedded EXIF (2022-05) beats newer file subtitle date (2026-12-19).
+        let exifPhoto = root.appendingPathComponent("IMG_0001.JPG")
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8,
+            bytesPerRow: 32, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(exifPhoto as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+        let exifProps: [String: Any] = [
+            kCGImagePropertyExifDictionary as String: [
+                kCGImagePropertyExifDateTimeOriginal as String: "2022:05:11 10:20:30",
+                kCGImagePropertyExifOffsetTimeOriginal as String: "+08:00"
+            ]
+        ]
+        CGImageDestinationAddImage(dest, try XCTUnwrap(ctx.makeImage()), exifProps as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        try FileManager.default.setAttributes([.creationDate: dec19Date, .modificationDate: dec19Date], ofItemAtPath: exifPhoto.path)
+
+        // Step 2: No EXIF -> filename epoch (2025-07) beats newer file subtitle date (2026-12-19).
+        let filenamePhoto = root.appendingPathComponent("img-1818505061_1753250754805.jpg")
+        try Data("epoch-photo".utf8).write(to: filenamePhoto)
+        try FileManager.default.setAttributes([.creationDate: dec19Date, .modificationDate: dec19Date], ofItemAtPath: filenamePhoto.path)
+
+        // Step 3: No EXIF & no date in filename -> falls back to file subtitle date (2026-11-25).
+        let subtitlePhoto = root.appendingPathComponent("IMG_4681.JPG")
+        try Data("no-exif-has-file-date".utf8).write(to: subtitlePhoto)
+        try FileManager.default.setAttributes([.creationDate: nov25Date, .modificationDate: nov25Date], ofItemAtPath: subtitlePhoto.path)
+
         let plan = try await FolderTimeOrganizerService.scanPlan(
             sourceURL: root,
             destinationURL: nil,
@@ -4734,11 +4759,25 @@ final class PhotoToFolderTests: XCTestCase {
             timeZone: tz
         )
 
-        XCTAssertEqual(plan.totalItems, 2)
-        XCTAssertEqual(plan.unknownDateItems, 1)
+        XCTAssertEqual(plan.totalItems, 3)
+        XCTAssertEqual(plan.unknownDateItems, 0)
         let foldersByName = Dictionary(uniqueKeysWithValues: plan.groups.flatMap(\.items).map { ($0.displayName, $0.targetFolder) })
-        XCTAssertEqual(foldersByName["random_hash_no_exif.jpg"], "未知日期")
+        XCTAssertEqual(foldersByName["IMG_0001.JPG"], "2022/5月")
         XCTAssertEqual(foldersByName["img-1818505061_1753250754805.jpg"], "2025/7月")
+        XCTAssertEqual(foldersByName["IMG_4681.JPG"], "2026/11月")
+
+        // When user explicitly disables file date fallback, IMG_4681.JPG routes to 未知日期.
+        var noFallbackOpts = defaultOpts
+        noFallbackOpts.useFileDateFallback = false
+        let noFallbackPlan = try await FolderTimeOrganizerService.scanPlan(
+            sourceURL: root,
+            destinationURL: nil,
+            options: noFallbackOpts,
+            timeZone: tz
+        )
+        let noFallbackFolders = Dictionary(uniqueKeysWithValues: noFallbackPlan.groups.flatMap(\.items).map { ($0.displayName, $0.targetFolder) })
+        XCTAssertEqual(noFallbackPlan.unknownDateItems, 1)
+        XCTAssertEqual(noFallbackFolders["IMG_4681.JPG"], "未知日期")
     }
 
     func testByYearMonthExportVerifiesOriginalEXIFQuickTimeAndPollutedVideoDates() async throws {
