@@ -11,9 +11,10 @@ struct AlbumDateChange: Identifiable, Equatable {
     static func suggestion(id: String, name: String, previous: Date?, isVideo: Bool,
                            weChatOnly: Bool, now: Date = Date(), zone: TimeZone = .current) -> Self? {
         let lower = name.lowercased()
-        let weChat = ["wx_camera_", "mmexport", "micromsg.", "微信图片", "微信视频"].contains {
+        let weChat = ["wx_camera_", "mmexport", "micromsg.", "微信图片", "微信视频",
+                      "img-", "media_", "share_", "sd", "tg-"].contains {
             lower.hasPrefix($0)
-        }
+        } || (lower.hasPrefix("img") && lower.dropFirst(3).first?.isNumber == true)
         guard !weChatOnly || weChat, let previous,
               let proposed = MediaCreationDateResolver.filenameDate(name, now: now, zone: zone),
               proposed <= now, previous.timeIntervalSince(proposed) >= 86_400 else { return nil }

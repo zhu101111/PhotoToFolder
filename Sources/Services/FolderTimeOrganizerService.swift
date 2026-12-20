@@ -60,7 +60,7 @@ struct FolderTimeOrganizerOptions: Equatable {
     var operationMode: FolderTimeOperationMode = .moveInPlace
     var includeSubfolders: Bool = true
     var recognizeFilenameDate: Bool = true
-    var useFileDateFallback: Bool = true
+    var useFileDateFallback: Bool = false
     var removeEmptySourceSubfolders: Bool = true
 }
 

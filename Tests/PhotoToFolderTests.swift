@@ -4715,4 +4715,105 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertNotEqual(plainKey, liveKeyA)
         XCTAssertNotEqual(liveKeyA, liveKeyB)
     }
+
+    func testFolderTimeOrganizerDefaultDisablesFileDateFallbackAndRoutesUndatedToUnknown() async throws {
+        let defaultOpts = FolderTimeOrganizerOptions()
+        XCTAssertFalse(defaultOpts.useFileDateFallback)
+
+        let root = tempRoot.appendingPathComponent("default-fallback-root", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        try Data("no-date-bytes".utf8).write(to: root.appendingPathComponent("random_hash_no_exif.jpg"))
+        try Data("epoch-photo".utf8).write(to: root.appendingPathComponent("img-1818505061_1753250754805.jpg"))
+
+        let tz = TimeZone(secondsFromGMT: 8 * 3600)!
+        let plan = try await FolderTimeOrganizerService.scanPlan(
+            sourceURL: root,
+            destinationURL: nil,
+            options: defaultOpts,
+            timeZone: tz
+        )
+
+        XCTAssertEqual(plan.totalItems, 2)
+        XCTAssertEqual(plan.unknownDateItems, 1)
+        let foldersByName = Dictionary(uniqueKeysWithValues: plan.groups.flatMap(\.items).map { ($0.displayName, $0.targetFolder) })
+        XCTAssertEqual(foldersByName["random_hash_no_exif.jpg"], "未知日期")
+        XCTAssertEqual(foldersByName["img-1818505061_1753250754805.jpg"], "2025/7月")
+    }
+
+    func testByYearMonthExportVerifiesOriginalEXIFQuickTimeAndPollutedVideoDates() async throws {
+        let tz = TimeZone(secondsFromGMT: 8 * 3600)!
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-20T00:00:00Z"))
+        let pollutedAssetDate = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-11T14:00:00Z"))
+
+        // 1. Hash-named JPEG carrying real EXIF DateTimeOriginal (2022-05-11) beats polluted PHAsset.creationDate.
+        let exifJPEG = tempRoot.appendingPathComponent("284cdba9e0e39775.jpg")
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8,
+            bytesPerRow: 32, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let jpegDest = try XCTUnwrap(CGImageDestinationCreateWithURL(exifJPEG as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+        let exifProps: [String: Any] = [
+            kCGImagePropertyExifDictionary as String: [
+                kCGImagePropertyExifDateTimeOriginal as String: "2022:05:11 10:20:30",
+                kCGImagePropertyExifOffsetTimeOriginal as String: "+08:00"
+            ]
+        ]
+        CGImageDestinationAddImage(jpegDest, try XCTUnwrap(ctx.makeImage()), exifProps as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(jpegDest))
+
+        let jpegResolved = await PhotoExportService.resolveYearMonthExportDestination(
+            tempFileURL: exifJPEG,
+            originalFilename: "284cdba9e0e39775.jpg",
+            isVideo: false,
+            fallbackAssetDate: pollutedAssetDate,
+            now: now,
+            zone: tz
+        )
+        XCTAssertEqual(jpegResolved.folderName, "2022-05")
+
+        // 2. FullSizeRender.mov carrying Apple com.apple.quicktime.creationdate (2025-11-29) beats later PHAsset.creationDate.
+        let baseMP4 = try await makeSyntheticH264MP4(named: "qt_base.mp4")
+        let qtMOV = tempRoot.appendingPathComponent("FullSizeRender.mov")
+        let qtDate = try XCTUnwrap(ISO8601DateFormatter().date(from: "2025-11-29T08:55:53+08:00"))
+        try await LivePhotoAssembler.writeTaggedMOV(
+            from: baseMP4,
+            to: qtMOV,
+            assetIdentifier: UUID().uuidString,
+            creationDate: qtDate
+        )
+        let movResolved = await PhotoExportService.resolveYearMonthExportDestination(
+            tempFileURL: qtMOV,
+            originalFilename: "FullSizeRender.mov",
+            isVideo: true,
+            fallbackAssetDate: try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-06-20T10:00:00Z")),
+            now: now,
+            zone: tz
+        )
+        XCTAssertEqual(movResolved.folderName, "2025-11")
+
+        // 3. Polluted MP4 container creation_time overridden by earlier wx_camera filename timestamp (2024-04).
+        let pollutedMP4 = try await makeSyntheticH264MP4(named: "wx_camera_1712345678901.mp4")
+        let mp4Resolved = await PhotoExportService.resolveYearMonthExportDestination(
+            tempFileURL: pollutedMP4,
+            originalFilename: "wx_camera_1712345678901.mp4",
+            isVideo: true,
+            fallbackAssetDate: pollutedAssetDate,
+            now: now,
+            zone: tz
+        )
+        XCTAssertEqual(mp4Resolved.folderName, "2024-04")
+
+        // 4. Undated image cleanly falls back to PHAsset.creationDate.
+        let plainPNG = tempRoot.appendingPathComponent("plain.png")
+        try Data("not-exif".utf8).write(to: plainPNG)
+        let fallbackDate = try XCTUnwrap(ISO8601DateFormatter().date(from: "2025-09-10T10:00:00+08:00"))
+        let fallbackResolved = await PhotoExportService.resolveYearMonthExportDestination(
+            tempFileURL: plainPNG,
+            originalFilename: "plain.png",
+            isVideo: false,
+            fallbackAssetDate: fallbackDate,
+            now: now,
+            zone: tz
+        )
+        XCTAssertEqual(fallbackResolved.folderName, "2025-09")
+    }
 }

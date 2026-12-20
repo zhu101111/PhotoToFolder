@@ -12,10 +12,10 @@ enum FilenameSanitizer {
         return cleaned
     }
 
-    static func yearMonthFolderName(for date: Date?) -> String {
+    static func yearMonthFolderName(for date: Date?, timeZone: TimeZone = .current) -> String {
         guard let date else { return "未知日期" }
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
+        calendar.timeZone = timeZone
         let comps = calendar.dateComponents([.year, .month], from: date)
         guard let year = comps.year, let month = comps.month else { return "未知日期" }
         return String(format: "%04d-%02d", year, month)

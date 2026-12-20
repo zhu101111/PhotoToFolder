@@ -11,16 +11,40 @@ enum MediaCreationDateResolver {
     }
 
     // Compile once. Match complete stems to avoid extracting numbers from arbitrary IDs.
-    private static let epoch = try! NSRegularExpression(
-        pattern: #"^(?:mmexport|wx_camera_|microMsg\.)?([0-9]{13}|[0-9]{10})(?: *\([0-9]+\)|_[0-9]+)*$"#,
-        options: .caseInsensitive)
+    private static let epochPatterns: [NSRegularExpression] = [
+        // Classic WeChat / media / sd / bare timestamps:
+        // mmexport1712345678901, wx_camera_1712345678901, microMsg.1712345678901,
+        // media_1759831870, sd1787825720_2, 1712345678901_1, 1712345678901 (1)
+        try! NSRegularExpression(
+            pattern: #"^(?:mmexport|wx_camera_|microMsg\.|media_|sd)?([0-9]{13}|[0-9]{10})(?: *\([0-9]+\)|_[0-9]+)*$"#,
+            options: .caseInsensitive),
+        // img-1818505061_1753250754805, img156047755_1754489863866, img209331187_1753251394698
+        try! NSRegularExpression(
+            pattern: #"^img-?[0-9]+_([0-9]{13}|[0-9]{10})(?: *\([0-9]+\)|_[0-9]+)*$"#,
+            options: .caseInsensitive),
+        // share_<hex><13-digit ms>, e.g. share_38ecda8b80ae9b6014d2f4b9f06ca3991772532449206
+        try! NSRegularExpression(
+            pattern: #"^share_[0-9a-f]{16,40}([0-9]{13})(?: *\([0-9]+\)|_[0-9]+)*$"#,
+            options: .caseInsensitive),
+        // <13-digit ms>_<hex>, e.g. 1778907636644_6b2c571f
+        try! NSRegularExpression(
+            pattern: #"^([0-9]{13})_[0-9a-f]{4,16}(?: *\([0-9]+\)|_[0-9]+)*$"#,
+            options: .caseInsensitive)
+    ]
     private static let calendarName = try! NSRegularExpression(
-        pattern: #"^(?:(?:微信图片|微信视频|IMG|VID|Screenshot|MP4|PXL|DSC)[ _-]?)?([0-9]{4})([-_]?)([0-9]{2})\2([0-9]{2})(?:[ T_-]?([0-9]{2})([-.:]?)([0-9]{2})\6([0-9]{2}))?(.*)$"#,
+        pattern: #"^(?:(?:微信图片|微信视频|IMG|VID|Screenshot|MP4|PXL|DSC|TG)[ _-]?)?([0-9]{4})([-_]?)([0-9]{2})\2([0-9]{2})(?:[ T_-]?([0-9]{2})([-.:]?)([0-9]{2})\6([0-9]{2}))?(.*)$"#,
         options: .caseInsensitive)
     private static let dateSuffix = try! NSRegularExpression(
         pattern: #"^(?: *\([0-9]+\)|_[0-9]{1,2}|[_ -][^\d\s].*)*$"#)
+    private static let timeSuffix = try! NSRegularExpression(
+        pattern: #"^(?:[0-9]{2,3})?(?:$|[ _.\-\(].*)$"#)
     private static let exifPattern = try! NSRegularExpression(
         pattern: #"^([0-9]{4}):([0-9]{2}):([0-9]{2}) ([0-9]{2}):([0-9]{2}):([0-9]{2})$"#)
+    private static let knownMediaExtensions: Set<String> = [
+        "jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "bmp", "tif", "tiff",
+        "mov", "mp4", "m4v", "mkv", "avi", "webm", "flv", "3gp", "ts", "mts"
+    ]
+    private static let videoContainerPollutionThresholdSeconds: TimeInterval = 86_400
 
     static func resolve(_ file: ScannedMediaFile, options: ImportOptions) async -> Resolution {
         // Only read source metadata after the duplicate check and before any conversion.
@@ -28,29 +52,91 @@ enum MediaCreationDateResolver {
         let now = Date()
         return await Task.detached(priority: .utility) {
             var embedded: Date?
+            var embeddedFromVideo = file.isVideo
             if file.isVideo {
                 embedded = await videoDate(file.fileURL, now: now)
             } else {
                 embedded = imageDate(file.fileURL, zone: zone, now: now)
                 if embedded == nil, let video = file.pairedVideoURL {
                     embedded = await videoDate(video, now: now)
+                    embeddedFromVideo = embedded != nil
                 }
             }
             return choose(embedded: embedded, filename: file.fileURL.lastPathComponent,
-                          modification: file.modificationDate, options: options, now: now, zone: zone)
+                          modification: file.modificationDate, options: options,
+                          isVideo: embeddedFromVideo, now: now, zone: zone)
+        }.value
+    }
+
+    static func resolveExportedMediaDate(
+        fileURL: URL,
+        originalFilename: String,
+        isVideo: Bool,
+        fallbackAssetDate: Date?,
+        now: Date = Date(),
+        zone: TimeZone = .current
+    ) async -> Date? {
+        return await Task.detached(priority: .utility) {
+            let embedded: Date? = isVideo
+                ? await videoDate(fileURL, now: now)
+                : imageDate(fileURL, zone: zone, now: now)
+            let parsedFilename = filenameDate(originalFilename, now: now, zone: zone)
+
+            if let embedded {
+                if isVideo,
+                   let fname = parsedFilename,
+                   fname <= now,
+                   embedded.timeIntervalSince(fname) >= videoContainerPollutionThresholdSeconds {
+                    return fname
+                }
+                return embedded
+            }
+
+            if let fname = parsedFilename, fname <= now {
+                if let fallback = fallbackAssetDate {
+                    if fallback.timeIntervalSince(fname) >= videoContainerPollutionThresholdSeconds {
+                        return fname
+                    }
+                    return fallback
+                }
+                return fname
+            }
+
+            return fallbackAssetDate
         }.value
     }
 
     static func choose(embedded: Date?, filename: String, modification: Date?, options: ImportOptions,
-                       now: Date = Date(), zone: TimeZone = .current) -> Resolution {
-        if let embedded { return Resolution(date: embedded, source: .embedded) }
-        if options.recognizeFilenameDate, let date = filenameDate(filename, now: now, zone: zone) {
-            return Resolution(date: date, source: .filename)
+                       isVideo: Bool = false, now: Date = Date(), zone: TimeZone = .current) -> Resolution {
+        let parsedFilename = options.recognizeFilenameDate ? filenameDate(filename, now: now, zone: zone) : nil
+        if let embedded {
+            if isVideo,
+               let fname = parsedFilename,
+               fname <= now,
+               embedded.timeIntervalSince(fname) >= videoContainerPollutionThresholdSeconds {
+                return Resolution(date: fname, source: .filename)
+            }
+            return Resolution(date: embedded, source: .embedded)
+        }
+        if let parsedFilename {
+            return Resolution(date: parsedFilename, source: .filename)
         }
         if options.useModificationDateFallback, let modification {
             return Resolution(date: modification, source: .modification)
         }
         return Resolution(date: nil, source: .system)
+    }
+
+    private static func normalizedStem(for filename: String) -> String {
+        var stem = (filename as NSString).deletingPathExtension
+        let innerExt = (stem as NSString).pathExtension.lowercased()
+        if !innerExt.isEmpty && knownMediaExtensions.contains(innerExt) {
+            let stripped = (stem as NSString).deletingPathExtension
+            if !stripped.isEmpty {
+                stem = stripped
+            }
+        }
+        return stem
     }
 
     private static func fields(_ regex: NSRegularExpression, _ input: String) -> [String]? {
@@ -64,11 +150,13 @@ enum MediaCreationDateResolver {
     }
 
     static func filenameDate(_ filename: String, now: Date = Date(), zone: TimeZone = .current) -> Date? {
-        let stem = (filename as NSString).deletingPathExtension
-        if let f = fields(epoch, stem), let raw = Double(f[1]) {
-            let seconds = raw / (f[1].count == 13 ? 1000 : 1)
-            guard seconds >= 1_104_537_600, seconds <= now.timeIntervalSince1970 + 86_400 else { return nil }
-            return Date(timeIntervalSince1970: seconds)
+        let stem = normalizedStem(for: filename)
+        for pattern in epochPatterns {
+            if let f = fields(pattern, stem), let raw = Double(f[1]) {
+                let seconds = raw / (f[1].count == 13 ? 1000 : 1)
+                guard seconds >= 1_104_537_600, seconds <= now.timeIntervalSince1970 + 86_400 else { return nil }
+                return Date(timeIntervalSince1970: seconds)
+            }
         }
         guard let f = fields(calendarName, stem) else { return nil }
         let dateOnly = f[5].isEmpty
@@ -76,8 +164,8 @@ enum MediaCreationDateResolver {
         if dateOnly {
             // Never downgrade a malformed time to noon.
             guard fields(dateSuffix, suffix) != nil else { return nil }
-        } else if let first = suffix.first, !"_-. (".contains(first) {
-            return nil
+        } else {
+            guard fields(timeSuffix, suffix) != nil else { return nil }
         }
         let values = [f[1], f[3], f[4]] + (dateOnly ? ["12", "00", "00"] : [f[5], f[7], f[8]])
         return strictDate(values, zone: zone, now: now, minimumYear: 2000)
@@ -134,25 +222,61 @@ enum MediaCreationDateResolver {
 
     private static func videoDate(_ url: URL, now: Date) async -> Date? {
         let asset = AVURLAsset(url: url)
-        let metadata = (try? await asset.load(.commonMetadata)) ?? []
-        var candidates = metadata.filter {
+        let allMetadata = (try? await asset.load(.metadata)) ?? []
+        let commonMetadata = (try? await asset.load(.commonMetadata)) ?? []
+
+        // Prefer Apple QuickTime creationdate (preserves original capture time & timezone)
+        // over generic container creation_time (often overwritten on re-export).
+        var candidates: [AVMetadataItem] = []
+        candidates.append(contentsOf: allMetadata.filter {
+            $0.identifier == .quickTimeMetadataCreationDate
+                || ($0.keySpace == .quickTimeMetadata && ($0.key as? String) == "com.apple.quicktime.creationdate")
+        })
+        candidates.append(contentsOf: allMetadata.filter {
+            $0.identifier == .quickTimeUserDataCreationDate
+        })
+        candidates.append(contentsOf: commonMetadata.filter {
             $0.identifier == .commonIdentifierCreationDate || $0.commonKey == .commonKeyCreationDate
+        })
+        if let item = try? await asset.load(.creationDate) {
+            candidates.append(item)
         }
-        if let item = try? await asset.load(.creationDate) { candidates.append(item) }
+
         for item in candidates {
             var date = try? await item.load(.dateValue)
             if date == nil, let text = try? await item.load(.stringValue) {
-                let parser = ISO8601DateFormatter()
-                date = parser.date(from: text)
-                if date == nil {
-                    parser.formatOptions.insert(.withFractionalSeconds)
-                    date = parser.date(from: text)
-                }
+                date = parseVideoDateString(text)
             }
             // Ignore unset QuickTime and Unix epoch placeholders.
             if let date, date.timeIntervalSince1970 > 0, date <= now.addingTimeInterval(366 * 86_400) {
                 return date
             }
+        }
+        return nil
+    }
+
+    static func parseVideoDateString(_ raw: String) -> Date? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let iso = ISO8601DateFormatter()
+        if let d = iso.date(from: trimmed) { return d }
+        iso.formatOptions.insert(.withFractionalSeconds)
+        if let d = iso.date(from: trimmed) { return d }
+
+        // Handle colon-free QuickTime timezone offsets like "2025-11-29T08:55:53+0800".
+        let formats = [
+            "yyyy-MM-dd'T'HH:mm:ssZ",
+            "yyyy-MM-dd'T'HH:mm:ss.SSSZ",
+            "yyyy-MM-dd HH:mm:ssZ",
+            "yyyy-MM-dd HH:mm:ss"
+        ]
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        for format in formats {
+            formatter.dateFormat = format
+            if let d = formatter.date(from: trimmed) { return d }
         }
         return nil
     }

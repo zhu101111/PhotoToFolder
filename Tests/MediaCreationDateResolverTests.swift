@@ -141,4 +141,96 @@ final class MediaCreationDateResolverTests: XCTestCase {
         XCTAssertNotNil(suggest("VID_20240512_183045.mp4", now, weChat: false))
         XCTAssertNil(suggest("8e700cdaea56c827e154186edd4388a8.jpg", now, weChat: false))
     }
+
+    func testExtendedRealWorldFilenameEpochAndCalendarFormats() throws {
+        let futureNow = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-20T00:00:00Z"))
+        func parseReal(_ name: String) -> Date? {
+            Resolver.filenameDate(name, now: futureNow, zone: zone)
+        }
+
+        let epochSamples: [(String, TimeInterval)] = [
+            ("img-1818505061_1753250754805.jpg", 1_753_250_754.805),
+            ("img156047755_1754489863866.jpg", 1_754_489_863.866),
+            ("img209331187_1753251394698.jpeg", 1_753_251_394.698),
+            ("media_1759831870.png", 1_759_831_870),
+            ("media_1759831934.png", 1_759_831_934),
+            ("share_38ecda8b80ae9b6014d2f4b9f06ca3991772532449206.mp4", 1_772_532_449.206),
+            ("share_a68f1e24a064eb85804a39f49297c5201770773998911.mp4", 1_770_773_998.911),
+            ("1778907636644_6b2c571f.jpg", 1_778_907_636.644),
+            ("sd1787825720_2.mp4", 1_787_825_720)
+        ]
+        for (name, expectedEpoch) in epochSamples {
+            XCTAssertEqual(try XCTUnwrap(parseReal(name), name).timeIntervalSince1970, expectedEpoch, accuracy: 0.001, name)
+        }
+
+        let tgExpected = try XCTUnwrap(ISO8601DateFormatter().date(from: "2023-07-04T09:21:07+08:00"))
+        XCTAssertEqual(parseReal("TG-2023-07-04-092107549.mp4"), tgExpected)
+
+        let doubleExtExpected = try XCTUnwrap(ISO8601DateFormatter().date(from: "2024-02-02T01:10:30+08:00"))
+        XCTAssertEqual(parseReal("20240202_01103045.png.jpg"), doubleExtExpected)
+
+        // Platform IDs like 17_1519603184_.png must remain rejected.
+        XCTAssertNil(parseReal("17_1519603184_.png"))
+
+        // AlbumDateChange weChatOnly scope should include these social/export prefixes without catching standard IMG_/VID_.
+        for socialName in ["img-1818505061_1753250754805.jpg", "img156047755_1754489863866.jpg",
+                           "media_1759831870.png", "share_38ecda8b80ae9b6014d2f4b9f06ca3991772532449206.mp4",
+                           "sd1787825720_2.mp4", "TG-2023-07-04-092107549.mp4"] {
+            XCTAssertNotNil(AlbumDateChange.suggestion(id: socialName, name: socialName, previous: futureNow,
+                                                       isVideo: socialName.hasSuffix(".mp4"),
+                                                       weChatOnly: true, now: futureNow, zone: zone), socialName)
+        }
+        XCTAssertNil(AlbumDateChange.suggestion(id: "cam", name: "IMG_20240512_183045.jpg", previous: futureNow,
+                                                isVideo: false, weChatOnly: true, now: futureNow, zone: zone))
+    }
+
+    func testPollutedVideoContainerDateFallsBackToEarlierFilenameWhileImageExifWins() throws {
+        let futureNow = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-20T00:00:00Z"))
+        let pollutedExportDate = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-11T14:22:00Z"))
+        let options = ImportOptions()
+
+        // Polluted video container date (>= 24h later than real filename timestamp) -> trust earlier filename date.
+        let videoRes = Resolver.choose(
+            embedded: pollutedExportDate,
+            filename: "wx_camera_1712345678901.mp4",
+            modification: pollutedExportDate,
+            options: options,
+            isVideo: true,
+            now: futureNow,
+            zone: zone
+        )
+        XCTAssertEqual(videoRes.source, .filename)
+        XCTAssertEqual(try XCTUnwrap(videoRes.date).timeIntervalSince1970, 1_712_345_678.901, accuracy: 0.001)
+
+        // Video container date within 24h of filename -> keep embedded.
+        let nearDate = Date(timeIntervalSince1970: 1_712_345_678.901 + 3600)
+        let nearRes = Resolver.choose(
+            embedded: nearDate,
+            filename: "wx_camera_1712345678901.mp4",
+            modification: pollutedExportDate,
+            options: options,
+            isVideo: true,
+            now: futureNow,
+            zone: zone
+        )
+        XCTAssertEqual(nearRes.source, .embedded)
+        XCTAssertEqual(nearRes.date, nearDate)
+
+        // Still image with real embedded EXIF -> embedded still wins.
+        let imageRes = Resolver.choose(
+            embedded: pollutedExportDate,
+            filename: "wx_camera_1712345678901.jpg",
+            modification: pollutedExportDate,
+            options: options,
+            isVideo: false,
+            now: futureNow,
+            zone: zone
+        )
+        XCTAssertEqual(imageRes.source, .embedded)
+        XCTAssertEqual(imageRes.date, pollutedExportDate)
+
+        // Apple QuickTime colon-free timezone offset format parses cleanly.
+        let qtDate = Resolver.parseVideoDateString("2025-11-29T08:55:53+0800")
+        XCTAssertEqual(qtDate, ISO8601DateFormatter().date(from: "2025-11-29T08:55:53+08:00"))
+    }
 }

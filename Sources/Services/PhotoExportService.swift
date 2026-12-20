@@ -625,7 +625,7 @@ final class PhotoExportService {
             }
 
             let targetDirURL: URL
-            if item.relativeFolder.isEmpty {
+            if options.organizationMode == .byYearMonth || item.relativeFolder.isEmpty {
                 targetDirURL = destinationRootURL
             } else {
                 targetDirURL = destinationRootURL.appendingPathComponent(item.relativeFolder, isDirectory: true)
@@ -642,6 +642,7 @@ final class PhotoExportService {
 
             progress.currentAlbumName = item.displayGroupName
             let resources = Self.selectResources(for: item.asset, options: options)
+            var assetResolvedYearMonth: (folderName: String, effectiveDate: Date?)?
 
             if resources.isEmpty {
                 progress.failedFiles += 1
@@ -727,10 +728,6 @@ final class PhotoExportService {
                     let baseTotalBytes = progress.totalBytesWritten
                     let snapshotProgress = progress
 
-                    let fileDateToApply: Date? = (options.fileDateStrategy == .originalCreationDate)
-                        ? item.asset.creationDate
-                        : nil
-
                     let streamed = try await streamResourceToTempFile(
                         resource,
                         in: targetDirURL,
@@ -755,18 +752,76 @@ final class PhotoExportService {
                         emitProgress(live, false)
                     }
 
+                    let effectiveRelativeFolder: String
+                    let effectiveScopeId: String
+                    let effectiveTargetDirURL: URL
+                    let fileDateToApply: Date?
+
+                    if options.organizationMode == .byYearMonth {
+                        let resolvedYM: (folderName: String, effectiveDate: Date?)
+                        if let cached = assetResolvedYearMonth {
+                            resolvedYM = cached
+                        } else {
+                            let resourceIsVideo = (resource.type == .video
+                                || resource.type == .fullSizeVideo
+                                || resource.type == .pairedVideo
+                                || resource.type == .fullSizePairedVideo)
+                            let computed = await Self.resolveYearMonthExportDestination(
+                                tempFileURL: streamed.tempURL,
+                                originalFilename: resource.originalFilename,
+                                isVideo: resourceIsVideo,
+                                fallbackAssetDate: item.asset.creationDate
+                            )
+                            assetResolvedYearMonth = computed
+                            resolvedYM = computed
+                        }
+                        effectiveRelativeFolder = resolvedYM.folderName
+                        effectiveScopeId = "ym::\(resolvedYM.folderName)"
+                        effectiveTargetDirURL = effectiveRelativeFolder.isEmpty
+                            ? destinationRootURL
+                            : destinationRootURL.appendingPathComponent(effectiveRelativeFolder, isDirectory: true)
+                        fileDateToApply = (options.fileDateStrategy == .originalCreationDate)
+                            ? (resolvedYM.effectiveDate ?? item.asset.creationDate)
+                            : nil
+                    } else {
+                        effectiveRelativeFolder = item.relativeFolder
+                        effectiveScopeId = item.scopeId
+                        effectiveTargetDirURL = targetDirURL
+                        fileDateToApply = (options.fileDateStrategy == .originalCreationDate)
+                            ? item.asset.creationDate
+                            : nil
+                    }
+
+                    // If byYearMonth resolved to a real earlier month, verify manifest & disk dedup in that real folder.
+                    if options.incrementalSkip && options.organizationMode == .byYearMonth && effectiveScopeId != item.scopeId {
+                        let correctedKey = SyncManifest.recordKey(
+                            albumId: effectiveScopeId,
+                            assetId: item.asset.localIdentifier,
+                            resourceTag: resourceTag
+                        )
+                        if manifest.records[correctedKey] != nil,
+                           manifest.existingValidFileURL(forKey: correctedKey, in: destinationRootURL, fileManager: fileManager) != nil {
+                            try? fileManager.removeItem(at: streamed.tempURL)
+                            progress.skippedFiles += 1
+                            progress.totalBytesWritten = baseTotalBytes
+                            progress.currentFileFraction = 1.0
+                            emitProgress(progress, false)
+                            continue
+                        }
+                    }
+
                     // Zero-false-positive cryptographic content check before committing to disk:
                     // catches renamed existing files and assets whose PhotoKit fileSize was 0.
                     if options.incrementalSkip,
                        let contentMatch = destinationIndex.findContentMatch(
                             forTempFile: streamed.tempURL,
                             fileSize: streamed.bytesWritten,
-                            inRelativeFolder: item.relativeFolder,
+                            inRelativeFolder: effectiveRelativeFolder,
                             matchAcrossFolders: options.smartMatchExistingDestination
                        ) {
                         try? fileManager.removeItem(at: streamed.tempURL)
                         let backfilled = SyncRecord(
-                            albumId: item.scopeId,
+                            albumId: effectiveScopeId,
                             assetId: item.asset.localIdentifier,
                             resourceTag: resourceTag,
                             relativePath: contentMatch.relativePath,
@@ -787,8 +842,21 @@ final class PhotoExportService {
                         continue
                     }
 
+                    if !effectiveRelativeFolder.isEmpty {
+                        do {
+                            try fileManager.createDirectory(at: effectiveTargetDirURL, withIntermediateDirectories: true)
+                        } catch {
+                            try? fileManager.removeItem(at: streamed.tempURL)
+                            if Self.isOutOfDiskSpaceError(error) {
+                                stopReason = .outOfDiskSpace
+                                break outerLoop
+                            }
+                            throw error
+                        }
+                    }
+
                     let destinationURL = FilenameSanitizer.uniqueDestinationURL(
-                        in: targetDirURL,
+                        in: effectiveTargetDirURL,
                         preferredFileName: preferredFileName,
                         fileManager: fileManager
                     )
@@ -808,12 +876,12 @@ final class PhotoExportService {
                     }
 
                     let bytesWritten = streamed.bytesWritten
-                    let relativePath = item.relativeFolder.isEmpty
+                    let relativePath = effectiveRelativeFolder.isEmpty
                         ? destinationURL.lastPathComponent
-                        : "\(item.relativeFolder)/\(destinationURL.lastPathComponent)"
+                        : "\(effectiveRelativeFolder)/\(destinationURL.lastPathComponent)"
 
                     let record = SyncRecord(
-                        albumId: item.scopeId,
+                        albumId: effectiveScopeId,
                         assetId: item.asset.localIdentifier,
                         resourceTag: resourceTag,
                         relativePath: relativePath,
@@ -824,7 +892,7 @@ final class PhotoExportService {
                     destinationIndex.recordExportedFile(
                         url: destinationURL,
                         relativePath: relativePath,
-                        relativeFolder: item.relativeFolder,
+                        relativeFolder: effectiveRelativeFolder,
                         fileSize: bytesWritten
                     )
                     // Per-file WAL write ensures zero duplicate re-exports after any crash or kill.
@@ -1128,6 +1196,29 @@ final class PhotoExportService {
         }
 
         return items
+    }
+
+    /// Verifies the actual EXIF / QuickTime capture date (and earlier filename timestamp) of a streamed
+    /// export temp file before committing it into its final `YYYY-MM` folder, falling back to `PHAsset.creationDate`
+    /// only when neither yields a real capture time.
+    static func resolveYearMonthExportDestination(
+        tempFileURL: URL,
+        originalFilename: String,
+        isVideo: Bool,
+        fallbackAssetDate: Date?,
+        now: Date = Date(),
+        zone: TimeZone = .current
+    ) async -> (folderName: String, effectiveDate: Date?) {
+        let effectiveDate = await MediaCreationDateResolver.resolveExportedMediaDate(
+            fileURL: tempFileURL,
+            originalFilename: originalFilename,
+            isVideo: isVideo,
+            fallbackAssetDate: fallbackAssetDate,
+            now: now,
+            zone: zone
+        )
+        let folderName = FilenameSanitizer.yearMonthFolderName(for: effectiveDate, timeZone: zone)
+        return (folderName, effectiveDate)
     }
 
     private func resolvedDestination(
