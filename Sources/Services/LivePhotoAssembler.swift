@@ -378,7 +378,7 @@ enum LivePhotoAssembler {
         return false
     }
 
-    private static func writeTaggedMOV(
+    static func writeTaggedMOV(
         from sourceVideoURL: URL,
         to destinationURL: URL,
         assetIdentifier: String,
