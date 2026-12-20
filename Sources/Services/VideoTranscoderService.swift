@@ -148,20 +148,15 @@ enum VideoTranscoderService {
     /// Used by broken-media scanning to distinguish healthy non-Apple containers (MKV/AVI/FLV/WebM)
     /// from corrupted or truncated video files with zero false positives.
     static func canDecodeFirstVideoFrame(at url: URL) async -> Bool {
-        let result = await runFFmpegArguments(
-            [
-                "-v", "error",
-                "-i", url.path,
-                "-map", "0:v:0",
-                "-frames:v", "1",
-                "-f", "null",
-                "-"
-            ],
-            phase: nil,
-            totalDuration: nil,
-            onProgress: nil
-        )
-        return result.succeeded
+        let result = await runFFmpeg(arguments: [
+            "-v", "error",
+            "-i", url.path,
+            "-map", "0:v:0",
+            "-frames:v", "1",
+            "-f", "null",
+            "-"
+        ])
+        return result.success
     }
 
     /// Inspects video/audio codecs, pixel format, resolution, and duration.
