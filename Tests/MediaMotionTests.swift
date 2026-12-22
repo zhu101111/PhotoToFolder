@@ -54,22 +54,24 @@ final class MediaMotionTests: XCTestCase {
         let names = ["相册导出", "文件夹导入", "文件夹复制", "链接下载",
                      "网页提取", "最近保存", "图库挑选", "本地播放器",
                      "重复清理", "修正时间", "视频转格式", "制作实况",
-                     "实况拆分", "制作 GIF", "导入记录", "运行诊断"]
+                     "实况拆分", "制作 GIF", "导入记录", "运行诊断", "图片混淆"]
         let kinds = MediaMotion.allCases
         XCTAssertEqual(names.count, kinds.count)
         for frame in 0..<32 {
             let page = VStack(spacing: 10) {
-                ForEach(0..<4) { row in
+                ForEach(0..<((kinds.count + 3) / 4), id: \.self) { row in
                     HStack(spacing: 10) {
                         ForEach(0..<4) { column in
                             let index = row * 4 + column
-                            VStack(spacing: 6) {
-                                MotionFrame(kind: kinds[index], phase: Double(frame) / 32, size: 86)
-                                Text(names[index]).font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(MediaTheme.ink)
+                            if index < kinds.count {
+                                VStack(spacing: 6) {
+                                    MotionFrame(kind: kinds[index], phase: Double(frame) / 32, size: 86)
+                                    Text(names[index]).font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(MediaTheme.ink)
+                                }
+                                .frame(width: 138, height: 138)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 18))
                             }
-                            .frame(width: 138, height: 138)
-                            .background(.white, in: RoundedRectangle(cornerRadius: 18))
                         }
                     }
                 }

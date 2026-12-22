@@ -10,9 +10,10 @@ enum SimulatorGallery {
     static func shows(_ name: String) -> Bool {
         tab != nil && ProcessInfo.processInfo.arguments.contains("--screen-\(name)")
     }
-    static let testingControls = (shows("cleanup-folder") || shows("import-ready"))
+    static let testingControls = (shows("cleanup-folder") || shows("import-ready") || shows("scramble-ready"))
         && ProcessInfo.processInfo.arguments.contains("--test-controls")
     static var tools: [ToolboxItem] {
+        if shows("scramble-ready") || shows("scramble-result") || shows("scramble-empty") { return [.scramble] }
         if shows("cleanup-folder") || shows("cleanup-album") { return [.cleanup] }
         if shows("convert-ready") { return [.converter] }
         if shows("dates-ready") { return [.dates] }

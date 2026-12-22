@@ -3,13 +3,13 @@ import SwiftUI
 /// A short reaction on entry. Only active jobs repeat, and only in the foreground.
 enum MediaMotion: CaseIterable {
     case export, library, copy, download, browser, recent, photos
-    case player, duplicates, dates, converter, live, split, gif, history, diagnostics
+    case player, duplicates, dates, converter, live, split, gif, history, diagnostics, scramble
 
     var color: Color {
         switch self {
         case .export, .copy, .browser, .history: return MediaTheme.teal
         case .library, .photos, .player, .split: return MediaTheme.blue
-        case .duplicates, .download, .converter, .diagnostics: return MediaTheme.violet
+        case .duplicates, .download, .converter, .diagnostics, .scramble: return MediaTheme.violet
         case .recent, .dates, .live, .gif: return MediaTheme.orange
         }
     }
@@ -70,11 +70,31 @@ struct MotionFrame: View {
             case .converter, .split, .gif: film
             case .live: live
             case .browser, .diagnostics: instrument
+            case .scramble: mosaic
             }
         }
         .frame(width: 120, height: 120)
         .scaleEffect(size / 120)
         .frame(width: size, height: size)
+    }
+
+    private var mosaic: some View {
+        let order = [5, 0, 7, 8, 3, 1, 4, 2, 6]
+        let colors: [UInt32] = [0x443DAB, 0x7562E2, 0xAC97FF, 0x2060AB, 0x18B9BC,
+                                0x77E6DA, 0x0B7772, 0x2BBD99, 0xFFAA56]
+        return ZStack {
+            ForEach(0..<9, id: \.self) { index in
+                let target = order[index]
+                let x = CGFloat(index % 3 - 1) + CGFloat(target % 3 - index % 3) * wave
+                let y = CGFloat(index / 3 - 1) + CGFloat(target / 3 - index / 3) * wave
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(Color(rgb: colors[index]).gradient)
+                    .frame(width: 29, height: 29)
+                    .rotationEffect(.degrees(90 * angularWave))
+                    .offset(x: x * 33, y: y * 33)
+            }
+        }
+        .rotationEffect(.degrees(-6 + 6 * angularWave))
     }
 
     private var folder: some View {
@@ -251,7 +271,7 @@ private struct CalendarBinding: View {
 }
 
 /// The mountain print echoes the photo on the app icon.
-private struct Postcard: View {
+struct Postcard: View {
     var warm = false
     var body: some View {
         ZStack {

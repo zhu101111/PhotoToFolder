@@ -76,6 +76,9 @@ jobs:
             xcrun simctl io "$SIM_ID" screenshot "build/Screens/$2.png"
           }
           capture welcome welcome
+          capture 3 scramble-empty
+          capture 3 scramble-ready
+          capture 3 scramble-result
           capture 3 cleanup-folder
           capture 3 cleanup-album
           capture 0 export-ready
@@ -110,11 +113,21 @@ jobs:
           root = pathlib.Path("build/attachments")
           for test in json.loads((root / "manifest.json").read_text()):
               for entry in test.get("attachments", []):
+                  if "GilbertRoundTrip" in entry.get("suggestedHumanReadableName", ""):
+                      shutil.copyfile(root / entry["exportedFileName"], "build/GilbertRoundTrip.png")
                   frame = re.search(r"(Dumpling|Media)Frame[0-9]{2}", entry.get("suggestedHumanReadableName", ""))
                   if frame:
                       folder = "build/Dumpling" if frame[1] == "Dumpling" else "build/Motion"
                       shutil.copyfile(root / entry["exportedFileName"], pathlib.Path(folder) / (frame[0] + ".png"))
           PY
+
+      - name: Upload scrambled PNG for browser interoperability checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gilbert-sample
+          path: build/GilbertRoundTrip.png
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Upload feature animation frames
         uses: actions/upload-artifact@v4

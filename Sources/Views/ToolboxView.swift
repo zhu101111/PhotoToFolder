@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ToolboxItem: String, CaseIterable, Identifiable {
-    case player, cleanup, brokenMedia, organize, dates, converter, live
+    case player, cleanup, brokenMedia, organize, dates, converter, live, scramble
 
     var id: String { rawValue }
 
@@ -22,6 +22,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         case .dates: return "修正相册时间"
         case .converter: return "视频转格式"
         case .live: return "实况工坊"
+        case .scramble: return "图片混淆"
         }
     }
 
@@ -34,6 +35,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         case .dates: return "从文件名还原日期"
         case .converter: return "将视频转为 MP4"
         case .live: return "合成、拆分与 GIF"
+        case .scramble: return "小番茄混淆与解混淆"
         }
     }
 
@@ -46,6 +48,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         case .dates: return "calendar.badge.clock"
         case .converter: return "film"
         case .live: return "livephoto"
+        case .scramble: return "square.grid.3x3"
         }
     }
 
@@ -58,6 +61,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         case .dates: return .dates
         case .converter: return .converter
         case .live: return .live
+        case .scramble: return .scramble
         }
     }
 
@@ -74,6 +78,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         case .dates: AlbumDateRepairView()
         case .converter: VideoConverterView()
         case .live: LivePhotoStudioView()
+        case .scramble: ImageScramblerView()
         }
     }
 }

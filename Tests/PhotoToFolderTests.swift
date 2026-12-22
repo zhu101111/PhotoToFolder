@@ -208,13 +208,13 @@ final class PhotoToFolderTests: XCTestCase {
     func testToolboxPinPreservesRemainingOrder() {
         let items = ToolboxItem.ordered("converter,live,dates,player,cleanup")
         let result = ToolboxItem.ordered(ToolboxItem.dates.pinned(in: items))
-        XCTAssertEqual(result, [.dates, .converter, .live, .player, .cleanup, .brokenMedia, .organize])
+        XCTAssertEqual(result, [.dates, .converter, .live, .player, .cleanup, .brokenMedia, .organize, .scramble])
         XCTAssertEqual(ToolboxItem.ordered(result[0].pinned(in: result)), result)
     }
 
     func testToolboxLegacyOrderRestoresMissingTools() {
         let items = ToolboxItem.ordered("cleanup,invalid,cleanup,player")
-        XCTAssertEqual(items, [.cleanup, .player, .brokenMedia, .organize, .dates, .converter, .live])
+        XCTAssertEqual(items, [.cleanup, .player, .brokenMedia, .organize, .dates, .converter, .live, .scramble])
         XCTAssertEqual(ToolboxItem.ordered(""), ToolboxItem.allCases)
     }
 

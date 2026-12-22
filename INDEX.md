@@ -17,6 +17,8 @@ PhotoToFolder 是面向 iPhone 和 iPad 的 SwiftUI 媒体管理工具。主干�
 
 ## 界面与动效
 
+- [图片混淆](Sources/Views/ImageScramblerView.swift)在本机载入、预览和保存静态 PNG。[像素处理](Sources/Services/GilbertImage.swift)适配 [Jakub Červený 的 Gilbert 曲线](https://github.com/jakubcerveny/gilbert)，随包保留 [BSD-2-Clause 许可](Sources/Resources/Gilbert-LICENSE.txt)。[兼容性测试](Tests/GilbertImageTests.swift)使用网页实测像素顺序，并输出可供网页解混淆的 Gilbert-sample。[界面测试](Tests/UI/ImageScramblerUITests.swift)检查双向操作、预览、重置与保存入口。
+
 - [MediaTheme.swift](Sources/Views/MediaTheme.swift) 管理亮/暗中性层级、发丝边框、微阴影、`MediaShimmerText`、任务入口与进度展示。[UIStyleComponents.swift](Sources/Views/UIStyleComponents.swift) 提供主/轮廓操作按钮、触感、选择标记和大图预览。
 - [MediaMotion.swift](Sources/Views/MediaMotion.swift) 定义各功能的图形与时间轴。[DumplingFeedback.swift](Sources/Views/DumplingFeedback.swift) 负责任务结果与提示。动效需支持减弱动态效果。
 - [MediaMotionTests.swift](Tests/MediaMotionTests.swift) 验证静态帧和动态帧，并输出功能动画的预览帧。模拟器的页面截图与动画帧仅供检查，发布到文档前需确认没有个人内容。
