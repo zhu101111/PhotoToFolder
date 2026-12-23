@@ -2,6 +2,33 @@ import XCTest
 
 final class DuplicateCleanupUITests: XCTestCase {
     #if targetEnvironment(simulator)
+    func testAlbumPreviewPreservesSelectionAndSmartSelectionKeepsFavorite() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--media-preview-3", "--screen-cleanup-album",
+                               "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        defer { app.terminate() }
+
+        let cleanup = app.buttons["duplicates.cleanup"]
+        XCTAssertTrue(cleanup.waitForExistence(timeout: 30))
+        XCTAssertTrue(cleanup.isEnabled)
+        XCTAssertFalse(app.buttons["IMG_1201.JPG"].isSelected)
+        XCTAssertTrue(app.buttons["IMG_1202.JPG"].isSelected)
+        app.buttons["预览 IMG_1202.JPG"].tap()
+        let close = app.buttons["关闭"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        close.tap()
+        XCTAssertTrue(cleanup.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["IMG_1202.JPG"].isSelected)
+        app.buttons["全部取消勾选"].tap()
+        XCTAssertFalse(cleanup.isEnabled)
+        app.buttons["智能选中副本"].tap()
+        XCTAssertTrue(cleanup.isEnabled)
+        XCTAssertFalse(app.buttons["IMG_1201.JPG"].isSelected)
+        XCTAssertTrue(app.buttons["IMG_1202.JPG"].isSelected)
+    }
+
     func testFolderImportCanPreviewWithoutLosingSelection() {
         continueAfterFailure = false
         let app = XCUIApplication()

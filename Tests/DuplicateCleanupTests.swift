@@ -42,7 +42,7 @@ final class DuplicateCleanupTests: XCTestCase {
         }
         let scan = DuplicateScanResult(totalAssetsScanned: 3, candidateAssetsChecked: 3,
                                        groups: PhotoDuplicateScannerService.buildExactDuplicateGroups(from: items),
-                                       skippedICloudCount: 0)
+                                       uncheckedCount: 0)
         let chosen = DuplicateCleanupSelection(scan, selected: Set(scan.groups.flatMap { $0.duplicateItems.map(\.id) }))
         XCTAssertTrue(chosen.canClean)
         XCTAssertEqual(chosen.bytes, 9_000_000)

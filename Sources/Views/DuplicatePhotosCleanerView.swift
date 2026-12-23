@@ -46,6 +46,8 @@ private struct AlbumDuplicateCleanerView: View {
     @State private var selectedAlbumId: String = "__all__"
     @State private var mediaScope: DuplicateMediaScope = .photosOnly
     @State private var includeICloudDownloads: Bool = false
+    @State private var comparePixels = true
+    @State private var scanID = UUID()
 
     @State private var isScanning: Bool = false
     @State private var scanProgress: DuplicateScanProgress?
@@ -69,7 +71,7 @@ private struct AlbumDuplicateCleanerView: View {
         if let album = albums.first(where: { $0.id == selectedAlbumId }) {
             return .album(id: album.id, title: album.title)
         }
-        return .allLibrary
+        return .album(id: selectedAlbumId, title: "所选相册")
     }
 
     var body: some View {
@@ -81,7 +83,7 @@ private struct AlbumDuplicateCleanerView: View {
                         .disabled(isDeleting)
                     if settingsExpanded { scanOptionsSection }
                 } else {
-                    ToolIntroduction(kind: .duplicates, title: "比对相册原件", detail: "先核对文件内容，再选择要移除的副本。", running: isScanning)
+                    ToolIntroduction(kind: .duplicates, title: "比对相册原件", detail: "逐项核对照片、编辑版本和实况视频。", running: isScanning)
                     scanOptionsSection
                 }
 
@@ -108,8 +110,14 @@ private struct AlbumDuplicateCleanerView: View {
             #if DEBUG && targetEnvironment(simulator)
             if SimulatorGallery.shows("cleanup-album") {
                 albums = SimulatorGallery.albums
-                scanResult = SimulatorGallery.albumScan
-                selectSmartDuplicates(in: SimulatorGallery.albumScan)
+                do {
+                    var sample = SimulatorGallery.albumScan
+                    if SimulatorAlbumFixture.runScan {
+                        sample = try await SimulatorAlbumFixture.scan()
+                    }
+                    scanResult = sample
+                    selectSmartDuplicates(in: sample)
+                } catch { alertMessage = error.localizedDescription }
                 return
             }
             #endif
@@ -123,6 +131,7 @@ private struct AlbumDuplicateCleanerView: View {
         .onChange(of: selectedAlbumId) { _ in resetResults() }
         .onChange(of: mediaScope) { _ in resetResults() }
         .onChange(of: includeICloudDownloads) { _ in resetResults() }
+        .onChange(of: comparePixels) { _ in resetResults() }
         .petNotice($alertMessage, mood: noticeMood)
         .onDisappear {
             scanTask?.cancel()
@@ -147,7 +156,16 @@ private struct AlbumDuplicateCleanerView: View {
             .pickerStyle(.segmented)
             .disabled(isScanning || isDeleting)
 
-            Toggle("包含仅存于 iCloud 的云端文件", isOn: $includeICloudDownloads)
+            Toggle(isOn: $comparePixels) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("检查重复保存的照片")
+                    Text("对同尺寸静态照片逐像素复核，扫描稍慢。文件不同的结果需手动勾选。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .disabled(isScanning || isDeleting)
+
+            Toggle("允许下载 iCloud 原件", isOn: $includeICloudDownloads)
                 .disabled(isScanning || isDeleting)
 
             Button {
@@ -174,7 +192,7 @@ private struct AlbumDuplicateCleanerView: View {
         } header: {
             Text("扫描设置")
         } footer: {
-            Text("按文件内容核对完全相同的副本。确认删除后，项目会移入系统相册的「最近删除」。")
+            Text("收藏、实况和连拍照片不会自动勾选。确认清理后，选中项会移入系统相册的「最近删除」。")
         }
     }
 
@@ -195,7 +213,7 @@ private struct AlbumDuplicateCleanerView: View {
                     .progressViewStyle(.linear)
 
                 if prog.candidateCount > 0 {
-                    Text("疑似重复候选 \(prog.candidateCount) 项 · 已确认 \(prog.foundGroupCount) 组完全一致")
+                    Text("候选 \(prog.candidateCount) 项 · 已匹配 \(prog.foundGroupCount) 组")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.orange)
                 }
@@ -208,14 +226,17 @@ private struct AlbumDuplicateCleanerView: View {
 
     private func resultSummarySection(_ result: DuplicateScanResult) -> some View {
         Section {
-            if result.groups.isEmpty {
+            if result.albumUnavailable {
+                Label("所选相册已移除或无法访问，请重新选择。", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            } else if result.groups.isEmpty {
                 VStack(spacing: 10) {
-                    Image(systemName: "checkmark.seal.fill")
+                    Image(systemName: result.uncheckedCount > 0 ? "exclamationmark.circle" : "checkmark.seal.fill")
                         .font(.system(size: 40))
-                        .foregroundStyle(.green)
-                    Text("没有发现完全一致的重复项")
+                        .foregroundStyle(result.uncheckedCount > 0 ? Color.orange : .green)
+                    Text("已核验的项目中未发现重复")
                         .font(.headline)
-                    Text("已扫描 \(result.totalAssetsScanned) 项，相册很干净！")
+                    Text("扫描范围内共 \(result.totalAssetsScanned) 项")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -228,7 +249,7 @@ private struct AlbumDuplicateCleanerView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("发现 \(result.groups.count) 组重复媒体")
                                 .font(.headline)
-                            Text("共 \(result.totalDuplicateItemCount) 份多余副本 · 最多可释放 \(ByteCountFormatter.string(fromByteCount: result.totalReclaimableBytes, countStyle: .file))")
+                            Text("\(result.suggestedIDs.count) 项可智能勾选 · \(result.groups.filter(\.requiresReview).count) 组需手动核对")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
@@ -248,6 +269,7 @@ private struct AlbumDuplicateCleanerView: View {
                                 .background(MediaTheme.action, in: Capsule())
                         }
                         .buttonStyle(.borderless)
+                        .disabled(result.suggestedIDs.isEmpty)
 
                         Button {
                             AppHaptics.selection()
@@ -263,14 +285,20 @@ private struct AlbumDuplicateCleanerView: View {
                         .buttonStyle(.borderless)
                     }
 
-                    if result.skippedICloudCount > 0 {
-                        Text("已跳过 \(result.skippedICloudCount) 项仅存于 iCloud 且未下载到本地的文件（可在上方开启下载扫描）。")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
                 }
                 .padding(.vertical, 4)
                 .disabled(isDeleting)
+            }
+            if result.limitedAccess {
+                Label("目前只能检查你允许访问的照片。可在系统设置中调整照片权限。", systemImage: "lock")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if result.uncheckedCount > 0 {
+                Label(includeICloudDownloads
+                      ? "有 \(result.uncheckedCount) 项原件无法完整读取，请检查网络和相册权限后重试。"
+                      : "有 \(result.uncheckedCount) 项未能完整核验。若原件在云端，可开启「允许下载 iCloud 原件」再扫描。",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange)
             }
         } header: {
             Text("扫描结果")
@@ -280,6 +308,10 @@ private struct AlbumDuplicateCleanerView: View {
     private func duplicateGroupSection(index: Int, group: DuplicateGroup) -> some View {
         let allSelectedInGroup = group.items.allSatisfy { selectedDeleteIds.contains($0.id) }
         return Section {
+            if group.requiresReview {
+                Label(group.differentFiles ? "画面像素相同，文件有差异。请核对信息后手动勾选。" : "含实况、连拍或多份资源，请预览后手动勾选。", systemImage: "eye")
+                    .font(.caption).foregroundStyle(MediaTheme.teal)
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 10) {
                     ForEach(Array(group.items.enumerated()), id: \.element.id) { itemIdx, item in
@@ -315,9 +347,9 @@ private struct AlbumDuplicateCleanerView: View {
             }
         } header: {
             HStack {
-                Text("第 \(index + 1) 组 · \(group.items.count) 份完全一致")
+                Text("第 \(index + 1) 组 · \(group.differentFiles ? "画面相同" : "原件一致")")
                 Spacer()
-                Text("单份 \(ByteCountFormatter.string(fromByteCount: group.keepItem.fileSize, countStyle: .file))")
+                Text("\(group.items.count) 份 · \(group.keepItem.resolutionText)")
                     .monospacedDigit()
             }
         }
@@ -347,15 +379,20 @@ private struct AlbumDuplicateCleanerView: View {
         let scope = activeScope
         let media = mediaScope
         let allowICloud = includeICloudDownloads
+        let checkPixels = comparePixels
+        let token = UUID()
+        scanID = token
         let service = scannerService
 
         scanTask = Task.detached(priority: .userInitiated) {
             let result = await service.scanExactDuplicates(
                 scope: scope,
                 mediaScope: media,
-                includeICloudDownloads: allowICloud
+                includeICloudDownloads: allowICloud,
+                comparePixels: checkPixels
             ) { prog in
                 Task { @MainActor in
+                    guard scanID == token, isScanning else { return }
                     if prog.processedCount % 600 == 0 {
                         Diagnostics.record("相册 \(prog.phaseTitle) \(prog.processedCount)/\(prog.totalCount)")
                     }
@@ -365,6 +402,7 @@ private struct AlbumDuplicateCleanerView: View {
             if Task.isCancelled { Diagnostics.record("相册扫描取消"); return }
             Diagnostics.record("相册扫描完成 \(result.totalAssetsScanned) 项，\(result.groups.count) 组")
             await MainActor.run {
+                guard scanID == token, isScanning, !Task.isCancelled else { return }
                 scanResult = result
                 selectSmartDuplicates(in: result)
                 isScanning = false
@@ -374,49 +412,32 @@ private struct AlbumDuplicateCleanerView: View {
     }
 
     private func selectSmartDuplicates(in result: DuplicateScanResult) {
-        var ids = Set<String>()
-        for group in result.groups {
-            for dup in group.duplicateItems {
-                ids.insert(dup.id)
-            }
-        }
-        selectedDeleteIds = ids
+        selectedDeleteIds = result.suggestedIDs
     }
 
     private func deleteSelectedDuplicates() {
         guard let result = scanResult, !isDeleting, !isScanning,
               DuplicateCleanupSelection(result, selected: selectedDeleteIds).canClean else { return }
-        let idsToDelete = Array(selectedDeleteIds)
+        let idsToDelete = selectedDeleteIds
 
         isDeleting = true
         Task {
             do {
-                let deletedCount = try await PhotoDuplicateScannerService.deleteAssets(localIdentifiers: idsToDelete)
-                let deletedSet = Set(idsToDelete)
+                let deletedCount = try await scannerService.deleteAssets(groups: result.groups, selected: idsToDelete,
+                                                                          network: includeICloudDownloads)
                 await MainActor.run {
                     isDeleting = false
-                    selectedDeleteIds.subtract(deletedSet)
-                    if let current = scanResult {
-                        let updatedGroups: [DuplicateGroup] = current.groups.compactMap { group in
-                            let remaining = group.items.filter { !deletedSet.contains($0.id) }
-                            guard remaining.count >= 2 else { return nil }
-                            return DuplicateGroup(contentHash: group.contentHash, items: remaining)
-                        }
-                        scanResult = DuplicateScanResult(
-                            totalAssetsScanned: current.totalAssetsScanned,
-                            candidateAssetsChecked: current.candidateAssetsChecked,
-                            groups: updatedGroups,
-                            skippedICloudCount: current.skippedICloudCount
-                        )
+                    selectedDeleteIds.removeAll()
+                    var updated = result
+                    updated.groups = result.groups.compactMap { group in
+                        let remaining = group.items.filter { !idsToDelete.contains($0.id) }
+                        guard remaining.count >= 2 else { return nil }
+                        return DuplicateGroup(contentHash: group.contentHash, items: remaining)
                     }
-                    if deletedCount == 0 {
-                        noticeMood = .failure
-                        alertMessage = "未找到可删除的相册项目（可能已被移除或仅允许部分照片访问），请重新扫描。"
-                        return
-                    }
+                    scanResult = updated
                     AppHaptics.success()
                     noticeMood = .success
-                    alertMessage = "已成功清理 \(deletedCount) 项重复文件，它们已移入苹果相册「最近删除」，30 天内可随时恢复。"
+                    alertMessage = "已将 \(deletedCount) 项移入系统相册的「最近删除」。"
                 }
             } catch {
                 await MainActor.run {
@@ -504,6 +525,8 @@ private struct DuplicatePhotoCard: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .frame(width: 118, alignment: .leading)
+            Text(ByteCountFormatter.string(fromByteCount: descriptor.fileSize, countStyle: .file))
+                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             Button(action: onPreview) {
                 HStack(spacing: 4) {
                     Image(systemName: descriptor.isVideo ? "play.circle.fill" : "eye")
@@ -519,9 +542,15 @@ private struct DuplicatePhotoCard: View {
         }
         .task(id: descriptor.id) {
             #if DEBUG && targetEnvironment(simulator)
-            if SimulatorGallery.tab != nil { return }
+            if SimulatorGallery.tab != nil && !SimulatorAlbumFixture.runScan {
+                thumbnail = SimulatorAlbumFixture.image()
+                return
+            }
             #endif
-            thumbnail = await Self.loadThumbnail(for: descriptor.id, targetSize: CGSize(width: 240, height: 240))
+            thumbnail = nil
+            let loaded = await Self.loadThumbnail(for: descriptor.id, targetSize: CGSize(width: 300, height: 300))
+            guard !Task.isCancelled else { return }
+            thumbnail = loaded
         }
     }
 
@@ -533,11 +562,12 @@ private struct DuplicatePhotoCard: View {
     }
 
     private static func loadThumbnail(for localId: String, targetSize: CGSize) async -> UIImage? {
-        let fetched = PHAsset.fetchAssets(withLocalIdentifiers: [localId], options: nil)
+        let fetched = HistoryLibrary.fetch([localId])
         guard let asset = fetched.firstObject else { return nil }
 
         return await withCheckedContinuation { continuation in
             let options = PHImageRequestOptions()
+            options.version = .current
             options.deliveryMode = .highQualityFormat
             options.resizeMode = .fast
             options.isNetworkAccessAllowed = false

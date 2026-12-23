@@ -17,6 +17,8 @@ PhotoToFolder 是面向 iPhone 和 iPad 的 SwiftUI 媒体管理工具。主干�
 
 ## 界面与动效
 
+- [相册查重服务](Sources/Services/PhotoDuplicateScannerService.swift)按资源类型、完整内容及当前画面分组。[静态照片像素比对](Sources/Services/DuplicateImageFingerprint.swift)只对候选普通单帧图启用，限 2500 万像素以内的 8 位 RGB JPEG、PNG、HEIC 和 HEIF。超过限制或含辅助数据时只做原件核验。小图只用于筛选候选。[单元测试](Tests/AlbumDuplicateTests.swift)覆盖眼睛局部差异、重复保存、实况、编辑和清理保护。[模拟器样本](Sources/Services/SimulatorAlbumFixture.swift)仅在 Debug 模拟器中按测试参数写入独立相簿，构建流程检查真实 PhotoKit 扫描结果。
+
 - [图片混淆](Sources/Views/ImageScramblerView.swift)在本机载入、预览和保存静态 PNG。[像素处理](Sources/Services/GilbertImage.swift)适配 [Jakub Červený 的 Gilbert 曲线](https://github.com/jakubcerveny/gilbert)，随包保留 [BSD-2-Clause 许可](Sources/Resources/Gilbert-LICENSE.txt)。[兼容性测试](Tests/GilbertImageTests.swift)使用网页实测像素顺序，并输出可供网页解混淆的 Gilbert-sample。[界面测试](Tests/UI/ImageScramblerUITests.swift)检查双向操作、预览、重置与保存入口。
 
 - [MediaTheme.swift](Sources/Views/MediaTheme.swift) 管理亮/暗中性层级、发丝边框、微阴影、`MediaShimmerText`、任务入口与进度展示。[UIStyleComponents.swift](Sources/Views/UIStyleComponents.swift) 提供主/轮廓操作按钮、触感、选择标记和大图预览。

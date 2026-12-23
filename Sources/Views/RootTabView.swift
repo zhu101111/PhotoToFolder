@@ -41,7 +41,7 @@ enum SimulatorGallery {
                 contentHash: "sample")
         }
         return DuplicateScanResult(totalAssetsScanned: 86, candidateAssetsChecked: 3,
-            groups: [DuplicateGroup(contentHash: "sample", items: items)], skippedICloudCount: 0)
+            groups: [DuplicateGroup(contentHash: "sample", items: items)], uncheckedCount: 0)
     }()
     static let folderScan: FolderDuplicateScanner.Scan = {
         let groups = (1...8).map { index -> FolderDuplicateScanner.Group in

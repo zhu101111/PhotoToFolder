@@ -413,6 +413,12 @@ struct PhotoLibraryPreview: View {
             .toolbar { Button("关闭") { dismiss() } }
             .task(id: target.id) {
                 let id = target.id
+                #if DEBUG && targetEnvironment(simulator)
+                if SimulatorGallery.shows("cleanup-album"), id.hasPrefix("sample-") {
+                    image = SimulatorAlbumFixture.image()
+                    return
+                }
+                #endif
                 guard let asset = await Task.detached(operation: { HistoryLibrary.fetch([id]).firstObject }).value else {
                     failed = true
                     return

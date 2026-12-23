@@ -58,6 +58,31 @@ jobs:
             exit 1
           fi
 
+      - name: Verify duplicate scanning with a synthetic Photos album
+        run: |
+          app=com.local.phototofolder.app
+          xcrun simctl bootstatus "$SIM_ID" -b
+          if ! xcrun simctl get_app_container "$SIM_ID" "$app" app; then
+            xcrun simctl install "$SIM_ID" build/DerivedData/Build/Products/Debug-iphonesimulator/PhotoToFolder.app
+          fi
+          xcrun simctl privacy "$SIM_ID" grant photos "$app"
+          report="$(xcrun simctl get_app_container "$SIM_ID" "$app" data)/Documents/album-check.txt"
+          xcrun simctl launch --terminate-running-process "$SIM_ID" "$app" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN --media-preview-3 --screen-cleanup-album --check-photos
+          for i in {1..60}; do
+            if [ -s "$report" ]; then break; fi
+            sleep 1
+          done
+          mkdir -p build/Screens
+          sleep 3
+          xcrun simctl io "$SIM_ID" screenshot build/Screens/cleanup-album.png
+          xcrun simctl privacy "$SIM_ID" reset photos "$app"
+          cat "$report"
+          echo
+          grep -Fxq 'scanned 5 selected 1 unchecked 0' "$report"
+          grep -Fxq 'IMG_1201.PNG+IMG_1202.PNG exact' "$report"
+          grep -Fxq 'IMG_1204.PNG+IMG_1205.PNG review' "$report"
+          ! grep -q 'IMG_1203' "$report"
+
       - name: Capture app screens on the test simulator
         if: ${{ !cancelled() && env.SIM_ID != '' }}
         continue-on-error: true
@@ -80,7 +105,6 @@ jobs:
           capture 3 scramble-ready
           capture 3 scramble-result
           capture 3 cleanup-folder
-          capture 3 cleanup-album
           capture 0 export-ready
           capture 1 import-ready
           capture 2 download-ready
