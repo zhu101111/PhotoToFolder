@@ -68,7 +68,6 @@ jobs:
           xcrun simctl terminate "$SIM_ID" "$app" || true
           xcrun simctl privacy "$SIM_ID" reset photos "$app" || true
           xcrun simctl privacy "$SIM_ID" grant photos "$app"
-          xcrun simctl privacy "$SIM_ID" grant photos-add "$app" || true
           sleep 1
           report="$(xcrun simctl get_app_container "$SIM_ID" "$app" data)/Documents/album-check.txt"
           rm -f "$report"
