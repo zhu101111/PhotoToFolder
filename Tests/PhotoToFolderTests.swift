@@ -3347,9 +3347,10 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertNil(passthrough)
 
         // 2. Wrap the H.264 stream into an .mkv container via FFmpeg.
+        // Keep Matroska muxer IDs deterministic across the synthetic MKV tests.
         let mkvURL = tempRoot.appendingPathComponent("remux_source.mkv")
         let createdMKV = await VideoTranscoderService.runCustomCommand(arguments: [
-            "-y", "-i", mp4URL.path, "-c", "copy", mkvURL.path
+            "-y", "-i", mp4URL.path, "-c", "copy", "-fflags", "+bitexact", mkvURL.path
         ])
         XCTAssertTrue(createdMKV)
         let isMKVNative = await VideoTranscoderService.isNativeApplePlayable(url: mkvURL)
@@ -3373,7 +3374,7 @@ final class PhotoToFolderTests: XCTestCase {
         let aviURL = tempRoot.appendingPathComponent("legacy_mpeg4.avi")
 
         let mkvOK = await VideoTranscoderService.runCustomCommand(arguments: [
-            "-y", "-i", mp4URL.path, "-c", "copy", mkvURL.path
+            "-y", "-i", mp4URL.path, "-c", "copy", "-fflags", "+bitexact", mkvURL.path
         ])
         XCTAssertTrue(mkvOK)
         let mp4Bytes = (try? Data(contentsOf: mp4URL).count) ?? -1
@@ -3461,7 +3462,7 @@ final class PhotoToFolderTests: XCTestCase {
         let mp4URL = try await makeSyntheticH264MP4(named: "good_native.mp4")
         let mkvURL = tempRoot.appendingPathComponent("needs_remux.mkv")
         let mkvOK = await VideoTranscoderService.runCustomCommand(arguments: [
-            "-y", "-i", mp4URL.path, "-c", "copy", mkvURL.path
+            "-y", "-i", mp4URL.path, "-c", "copy", "-fflags", "+bitexact", mkvURL.path
         ])
         XCTAssertTrue(mkvOK)
 
@@ -3522,7 +3523,7 @@ final class PhotoToFolderTests: XCTestCase {
         let tempMP4 = try await makeSyntheticH264MP4(named: "seed_for_sync.mp4")
         let srcMKV = srcDir.appendingPathComponent("movie.mkv")
         let mkvOK = await VideoTranscoderService.runCustomCommand(arguments: [
-            "-y", "-i", tempMP4.path, "-c", "copy", srcMKV.path
+            "-y", "-i", tempMP4.path, "-c", "copy", "-fflags", "+bitexact", srcMKV.path
         ])
         XCTAssertTrue(mkvOK)
 
