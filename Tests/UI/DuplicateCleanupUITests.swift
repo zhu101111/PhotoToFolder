@@ -17,7 +17,7 @@ final class DuplicateCleanupUITests: XCTestCase {
         XCTAssertTrue(app.buttons["IMG_1202.JPG"].isSelected)
         app.buttons["预览 IMG_1202.JPG"].tap()
         let close = app.buttons["关闭"]
-        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "Preview close button not found.\n\(app.debugDescription)")
         close.tap()
         XCTAssertTrue(cleanup.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["IMG_1202.JPG"].isSelected)

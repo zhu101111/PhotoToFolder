@@ -410,7 +410,12 @@ struct PhotoLibraryPreview: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar { Button("关闭") { dismiss() } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                        .accessibilityIdentifier("preview.close")
+                }
+            }
             .task(id: target.id) {
                 let id = target.id
                 #if DEBUG && targetEnvironment(simulator)

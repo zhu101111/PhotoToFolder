@@ -122,8 +122,9 @@ private struct AlbumDuplicateCleanerView: View {
             }
             #endif
             if albums.isEmpty {
+                let service = photoLibraryService
                 albums = await Task.detached(priority: .userInitiated) {
-                    photoLibraryService.fetchAlbums()
+                    service.fetchAlbums()
                 }.value
             }
         }
