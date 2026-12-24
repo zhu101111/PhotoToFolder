@@ -2,6 +2,33 @@ import XCTest
 
 final class DuplicateCleanupUITests: XCTestCase {
     #if targetEnvironment(simulator)
+    func testSyntheticPhotoAlbumScan() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["CI_ALBUM_CHECK"] == "1",
+                          "Requires a disposable CI simulator")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--media-preview-3", "--screen-cleanup-album", "--check-photos",
+                               "--test-controls", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        defer {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "SyntheticAlbum"
+            shot.lifetime = .keepAlways
+            add(shot)
+            app.terminate()
+        }
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = system.buttons.matching(NSPredicate(
+            format: "label IN %@", ["Allow Full Access", "允许完全访问", "允许完全访问权限"]
+        )).firstMatch
+        if allow.waitForExistence(timeout: 15) {
+            allow.tap()
+        }
+        let cleanup = app.buttons["duplicates.cleanup"]
+        XCTAssertTrue(cleanup.waitForExistence(timeout: 60), "Album scan failed: \(app.debugDescription)")
+        XCTAssertTrue(cleanup.isEnabled)
+    }
+
     func testAlbumPreviewPreservesSelectionAndSmartSelectionKeepsFavorite() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -45,7 +45,7 @@ jobs:
             echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
             mkdir -p build
             xcrun simctl boot "$SIM_ID" || true
-            xcodebuild test \
+            TEST_RUNNER_CI_ALBUM_CHECK=1 xcodebuild test \
               -parallel-testing-enabled NO \
               -derivedDataPath build/DerivedData \
               -resultBundlePath build/Tests.xcresult \
@@ -61,24 +61,7 @@ jobs:
       - name: Verify duplicate scanning with a synthetic Photos album
         run: |
           app=com.local.phototofolder.app
-          xcrun simctl bootstatus "$SIM_ID" -b
-          if ! xcrun simctl get_app_container "$SIM_ID" "$app" app; then
-            xcrun simctl install "$SIM_ID" build/DerivedData/Build/Products/Debug-iphonesimulator/PhotoToFolder.app
-          fi
-          xcrun simctl terminate "$SIM_ID" "$app" || true
-          xcrun simctl privacy "$SIM_ID" reset photos "$app" || true
-          xcrun simctl privacy "$SIM_ID" grant photos "$app"
-          sleep 1
           report="$(xcrun simctl get_app_container "$SIM_ID" "$app" data)/Documents/album-check.txt"
-          rm -f "$report"
-          xcrun simctl launch --terminate-running-process "$SIM_ID" "$app" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN --media-preview-3 --screen-cleanup-album --check-photos
-          for i in {1..60}; do
-            if [ -s "$report" ]; then break; fi
-            sleep 1
-          done
-          mkdir -p build/Screens
-          sleep 3
-          xcrun simctl io "$SIM_ID" screenshot build/Screens/cleanup-album.png
           xcrun simctl privacy "$SIM_ID" reset photos "$app"
           cat "$report"
           echo
@@ -104,6 +87,15 @@ jobs:
             sleep 6
             xcrun simctl io "$SIM_ID" screenshot "build/Screens/$2.png"
           }
+          xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/album-attachments
+          python3 - <<'PY'
+          import json, pathlib, shutil
+          root = pathlib.Path("build/album-attachments")
+          for test in json.loads((root / "manifest.json").read_text()):
+              for entry in test.get("attachments", []):
+                  if "SyntheticAlbum" in entry.get("suggestedHumanReadableName", ""):
+                      shutil.copyfile(root / entry["exportedFileName"], "build/Screens/cleanup-album.png")
+          PY
           capture welcome welcome
           capture 3 scramble-empty
           capture 3 scramble-ready
