@@ -3376,11 +3376,14 @@ final class PhotoToFolderTests: XCTestCase {
             "-y", "-i", mp4URL.path, "-c", "copy", mkvURL.path
         ])
         XCTAssertTrue(mkvOK)
+        let mkvData = try Data(contentsOf: mkvURL)
+        let mkvHead = mkvData.prefix(16).map { String(format: "%02x", $0) }.joined(separator: " ")
+        XCTAssertGreaterThan(mkvData.count, 0, "Expected non-empty probe_source.mkv")
 
         // Probe codec info & extract thumbnail frame from MKV via FFprobe/FFmpeg.
         let probedMKV = await VideoTranscoderService.probeVideoInfoAsync(at: mkvURL)
-        XCTAssertEqual(probedMKV?.videoCodec, "h264")
-        XCTAssertEqual(probedMKV?.canLosslessRemuxVideoToMP4, true)
+        XCTAssertEqual(probedMKV?.videoCodec, "h264", "mkvBytes=\(mkvData.count) head=\(mkvHead)")
+        XCTAssertEqual(probedMKV?.canLosslessRemuxVideoToMP4, true, "mkvBytes=\(mkvData.count) head=\(mkvHead)")
 
         let thumbResult = await VideoTranscoderService.generateThumbnailAndDuration(
             for: mkvURL,
