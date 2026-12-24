@@ -37,8 +37,13 @@ jobs:
                   for d in items:
                       if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
                           devices.append((runtime, d['udid'], d['name']))
-          devices.sort(key=lambda d: (d[0], d[2] in ('iPhone 16 Pro', 'iPhone 17 Pro'), d[2]), reverse=True)
-          print(devices[0][1] if devices else '')
+          # FFmpegKit 1.7.0 is built against the iOS 18 simulator CoreMedia ABI.
+          # Prefer the installed iOS 18 runtime instead of iOS 26, whose simulator
+          # removed a symbol that makes the app fail before SwiftUI can launch.
+          compatible = [d for d in devices if 'iOS-18-' in d[0]]
+          pool = compatible or devices
+          pool.sort(key=lambda d: (d[0], d[2] in ('iPhone 16 Pro', 'iPhone 17 Pro'), d[2]), reverse=True)
+          print(pool[0][1] if pool else '')
           ")
           if [ -n "$SIM_ID" ]; then
             echo "Running tests on simulator: $SIM_ID"
