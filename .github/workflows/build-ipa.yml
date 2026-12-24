@@ -65,8 +65,13 @@ jobs:
           if ! xcrun simctl get_app_container "$SIM_ID" "$app" app; then
             xcrun simctl install "$SIM_ID" build/DerivedData/Build/Products/Debug-iphonesimulator/PhotoToFolder.app
           fi
+          xcrun simctl terminate "$SIM_ID" "$app" || true
+          xcrun simctl privacy "$SIM_ID" reset photos "$app" || true
           xcrun simctl privacy "$SIM_ID" grant photos "$app"
+          xcrun simctl privacy "$SIM_ID" grant photos-add "$app" || true
+          sleep 1
           report="$(xcrun simctl get_app_container "$SIM_ID" "$app" data)/Documents/album-check.txt"
+          rm -f "$report"
           xcrun simctl launch --terminate-running-process "$SIM_ID" "$app" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN --media-preview-3 --screen-cleanup-album --check-photos
           for i in {1..60}; do
             if [ -s "$report" ]; then break; fi

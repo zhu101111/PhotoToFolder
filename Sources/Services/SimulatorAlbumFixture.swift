@@ -51,8 +51,18 @@ enum SimulatorAlbumFixture {
     }
 
     static func scan() async throws -> DuplicateScanResult {
-        guard runScan, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
+        guard runScan else {
             throw CocoaError(.fileReadNoPermission)
+        }
+        var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if status == .notDetermined {
+            status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        }
+        let reportURL = URL.documentsDirectory.appendingPathComponent("album-check.txt")
+        guard status == .authorized else {
+            try? "auth_status=\(status.rawValue)\n".write(to: reportURL, atomically: true, encoding: .utf8)
+            throw NSError(domain: "SimulatorAlbumFixture", code: status.rawValue,
+                          userInfo: [NSLocalizedDescriptionKey: "照片权限未就绪（status=\(status.rawValue)）"])
         }
         let original = try png(image(), comment: "original")
         let second = image(alternate: true)
@@ -81,7 +91,7 @@ enum SimulatorAlbumFixture {
             group.items.map(\.fileName).sorted().joined(separator: "+") + (group.requiresReview ? " review" : " exact")
         }.sorted()
         let report = ["scanned \(result.totalAssetsScanned) selected \(result.suggestedIDs.count) unchecked \(result.uncheckedCount)"] + summary
-        try report.joined(separator: "\n").write(to: URL.documentsDirectory.appendingPathComponent("album-check.txt"),
+        try report.joined(separator: "\n").write(to: reportURL,
                                                 atomically: true, encoding: .utf8)
         return result
     }
