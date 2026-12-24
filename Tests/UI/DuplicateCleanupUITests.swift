@@ -5,7 +5,7 @@ final class DuplicateCleanupUITests: XCTestCase {
     func testAlbumPreviewPreservesSelectionAndSmartSelectionKeepsFavorite() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--media-preview-3", "--screen-cleanup-album",
+        app.launchArguments = ["--media-preview-3", "--screen-cleanup-album", "--test-controls",
                                "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         defer { app.terminate() }

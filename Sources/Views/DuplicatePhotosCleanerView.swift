@@ -76,38 +76,30 @@ private struct AlbumDuplicateCleanerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    if let result = scanResult, !result.groups.isEmpty {
-                        DuplicateScanSettings(location: activeScope.displayName, mode: mediaScope.displayName,
-                                              expanded: $settingsExpanded, rescan: startScan)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .mediaSurface(cornerRadius: MediaRadius.lg)
-                            .disabled(isDeleting)
-                        if settingsExpanded { scanOptionsSection }
-                    } else {
-                        ToolIntroduction(kind: .duplicates, title: "比对相册原件", detail: "逐项核对照片、编辑版本和实况视频。", running: isScanning)
-                        scanOptionsSection
-                    }
+            List {
+                if let result = scanResult, !result.groups.isEmpty {
+                    DuplicateScanSettings(location: activeScope.displayName, mode: mediaScope.displayName,
+                                          expanded: $settingsExpanded, rescan: startScan)
+                        .disabled(isDeleting)
+                    if settingsExpanded { scanOptionsSection }
+                } else {
+                    ToolIntroduction(kind: .duplicates, title: "比对相册原件", detail: "逐项核对照片、编辑版本和实况视频。", running: isScanning)
+                    scanOptionsSection
+                }
 
-                    if isScanning, let prog = scanProgress {
-                        scanningProgressSection(prog)
-                    }
+                if isScanning, let prog = scanProgress {
+                    scanningProgressSection(prog)
+                }
 
-                    if let result = scanResult, !isScanning {
-                        resultSummarySection(result)
+                if let result = scanResult, !isScanning {
+                    resultSummarySection(result)
 
-                        ForEach(Array(result.groups.enumerated()), id: \.element.id) { idx, group in
-                            duplicateGroupSection(index: idx, group: group)
-                        }
+                    ForEach(Array(result.groups.enumerated()), id: \.element.id) { idx, group in
+                        duplicateGroupSection(index: idx, group: group)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
             }
-            .background(MediaTheme.canvas)
+            .listStyle(.insetGrouped).mediaListBackground()
 
             if let result = scanResult, !result.groups.isEmpty, !isScanning {
                 DuplicateCleanupBar(selection: DuplicateCleanupSelection(result, selected: selectedDeleteIds),
@@ -148,94 +140,65 @@ private struct AlbumDuplicateCleanerView: View {
     }
 
     private var scanOptionsSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            MediaSectionTitle("扫描设置")
-                .padding(.horizontal, 4)
-
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    Text("扫描范围")
-                    Spacer(minLength: 8)
-                    Picker("扫描范围", selection: $selectedAlbumId) {
-                        Text("全部相册").tag("__all__")
-                        ForEach(albums) { album in
-                            Text("\(album.title)（\(album.assetCount)）").tag(album.id)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
+        Section {
+            Picker("扫描范围", selection: $selectedAlbumId) {
+                Text("全部相册").tag("__all__")
+                ForEach(albums) { album in
+                    Text("\(album.title)（\(album.assetCount)）").tag(album.id)
                 }
-                .disabled(isScanning || isDeleting)
-
-                MediaHairlineDivider()
-
-                Picker("媒体类型", selection: $mediaScope) {
-                    ForEach(DuplicateMediaScope.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .disabled(isScanning || isDeleting)
-
-                MediaHairlineDivider()
-
-                Toggle(isOn: $comparePixels) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("检查重复保存的照片")
-                        Text("对同尺寸静态照片逐像素复核，扫描稍慢。文件不同的结果需手动勾选。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .disabled(isScanning || isDeleting)
-
-                MediaHairlineDivider()
-
-                Toggle("允许下载 iCloud 原件", isOn: $includeICloudDownloads)
-                    .disabled(isScanning || isDeleting)
-
-                MediaHairlineDivider()
-
-                Button {
-                    AppHaptics.mediumAction()
-                    if isScanning {
-                        scanTask?.cancel()
-                        isScanning = false
-                    } else {
-                        startScan()
-                    }
-                } label: {
-                    HStack {
-                        Spacer()
-                        Label(
-                            isScanning ? "停止扫描" : (scanResult == nil ? "开始扫描" : "重新扫描"),
-                            systemImage: isScanning ? "stop.circle.fill" : "magnifyingglass"
-                        )
-                        .font(.headline)
-                        Spacer()
-                    }
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(isScanning ? .red : .accentColor)
-                .disabled(isDeleting)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .mediaSurface(cornerRadius: MediaRadius.lg)
+            .disabled(isScanning || isDeleting)
 
+            Picker("媒体类型", selection: $mediaScope) {
+                ForEach(DuplicateMediaScope.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .disabled(isScanning || isDeleting)
+
+            Toggle(isOn: $comparePixels) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("检查重复保存的照片")
+                    Text("对同尺寸静态照片逐像素复核，扫描稍慢。文件不同的结果需手动勾选。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .disabled(isScanning || isDeleting)
+
+            Toggle("允许下载 iCloud 原件", isOn: $includeICloudDownloads)
+                .disabled(isScanning || isDeleting)
+
+            Button {
+                AppHaptics.mediumAction()
+                if isScanning {
+                    scanTask?.cancel()
+                    isScanning = false
+                } else {
+                    startScan()
+                }
+            } label: {
+                HStack {
+                    Spacer()
+                    Label(
+                        isScanning ? "停止扫描" : (scanResult == nil ? "开始扫描" : "重新扫描"),
+                        systemImage: isScanning ? "stop.circle.fill" : "magnifyingglass"
+                    )
+                    .font(.headline)
+                    Spacer()
+                }
+            }
+            .foregroundStyle(isScanning ? .red : .accentColor)
+            .disabled(isDeleting)
+        } header: {
+            Text("扫描设置")
+        } footer: {
             Text("收藏、实况和连拍照片不会自动勾选。确认清理后，选中项会移入系统相册的「最近删除」。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
         }
     }
 
     private func scanningProgressSection(_ prog: DuplicateScanProgress) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            MediaSectionTitle("扫描进度")
-                .padding(.horizontal, 4)
-
+        Section {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Dumpling(mood: .working, size: 44, symbol: "magnifyingglass")
@@ -256,168 +219,140 @@ private struct AlbumDuplicateCleanerView: View {
                         .foregroundStyle(.orange)
                 }
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .mediaSurface(cornerRadius: MediaRadius.lg)
+            .padding(.vertical, 4)
+        } header: {
+            Text("扫描进度")
         }
     }
 
     private func resultSummarySection(_ result: DuplicateScanResult) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            MediaSectionTitle("扫描结果")
-                .padding(.horizontal, 4)
-
-            VStack(alignment: .leading, spacing: 10) {
-                if result.albumUnavailable {
-                    Label("所选相册已移除或无法访问，请重新选择。", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                } else if result.groups.isEmpty {
-                    VStack(spacing: 10) {
-                        Image(systemName: result.uncheckedCount > 0 ? "exclamationmark.circle" : "checkmark.seal.fill")
-                            .font(.system(size: 40))
-                            .foregroundStyle(result.uncheckedCount > 0 ? Color.orange : .green)
-                        Text("已核验的项目中未发现重复")
-                            .font(.headline)
-                        Text("扫描范围内共 \(result.totalAssetsScanned) 项")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                } else {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("发现 \(result.groups.count) 组重复媒体")
-                                    .font(.headline)
-                                Text("\(result.suggestedIDs.count) 项可智能勾选 · \(result.groups.filter(\.requiresReview).count) 组需手动核对")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
+        Section {
+            if result.albumUnavailable {
+                Label("所选相册已移除或无法访问，请重新选择。", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            } else if result.groups.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: result.uncheckedCount > 0 ? "exclamationmark.circle" : "checkmark.seal.fill")
+                        .font(.system(size: 40))
+                        .foregroundStyle(result.uncheckedCount > 0 ? Color.orange : .green)
+                    Text("已核验的项目中未发现重复")
+                        .font(.headline)
+                    Text("扫描范围内共 \(result.totalAssetsScanned) 项")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("发现 \(result.groups.count) 组重复媒体")
+                                .font(.headline)
+                            Text("\(result.suggestedIDs.count) 项可智能勾选 · \(result.groups.filter(\.requiresReview).count) 组需手动核对")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
                         }
-
-                        HStack(spacing: 10) {
-                            Button {
-                                AppHaptics.selection()
-                                selectSmartDuplicates(in: result)
-                            } label: {
-                                Text("智能选中副本")
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .foregroundStyle(.white)
-                                    .background(MediaTheme.action, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(result.suggestedIDs.isEmpty)
-
-                            Button {
-                                AppHaptics.selection()
-                                selectedDeleteIds.removeAll()
-                            } label: {
-                                Text("全部取消勾选")
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .foregroundStyle(.secondary)
-                                    .background(Color.secondary.opacity(0.14), in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
+                        Spacer()
                     }
-                    .disabled(isDeleting)
+
+                    HStack(spacing: 10) {
+                        Button {
+                            AppHaptics.selection()
+                            selectSmartDuplicates(in: result)
+                        } label: {
+                            Text("智能选中副本")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .foregroundStyle(.white)
+                                .background(MediaTheme.action, in: Capsule())
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(result.suggestedIDs.isEmpty)
+
+                        Button {
+                            AppHaptics.selection()
+                            selectedDeleteIds.removeAll()
+                        } label: {
+                            Text("全部取消勾选")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .foregroundStyle(.secondary)
+                                .background(Color.secondary.opacity(0.14), in: Capsule())
+                        }
+                        .buttonStyle(.borderless)
+                    }
+
                 }
-                if result.limitedAccess {
-                    Label("目前只能检查你允许访问的照片。可在系统设置中调整照片权限。", systemImage: "lock")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if result.uncheckedCount > 0 {
-                    Label(includeICloudDownloads
-                          ? "有 \(result.uncheckedCount) 项原件无法完整读取，请检查网络和相册权限后重试。"
-                          : "有 \(result.uncheckedCount) 项未能完整核验。若原件在云端，可开启「允许下载 iCloud 原件」再扫描。",
-                          systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(.orange)
-                }
+                .padding(.vertical, 4)
+                .disabled(isDeleting)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .mediaSurface(cornerRadius: MediaRadius.lg)
+            if result.limitedAccess {
+                Label("目前只能检查你允许访问的照片。可在系统设置中调整照片权限。", systemImage: "lock")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if result.uncheckedCount > 0 {
+                Label(includeICloudDownloads
+                      ? "有 \(result.uncheckedCount) 项原件无法完整读取，请检查网络和相册权限后重试。"
+                      : "有 \(result.uncheckedCount) 项未能完整核验。若原件在云端，可开启「允许下载 iCloud 原件」再扫描。",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+        } header: {
+            Text("扫描结果")
         }
     }
 
     private func duplicateGroupSection(index: Int, group: DuplicateGroup) -> some View {
         let allSelectedInGroup = group.items.allSatisfy { selectedDeleteIds.contains($0.id) }
-        return VStack(alignment: .leading, spacing: 6) {
+        return Section {
+            if group.requiresReview {
+                Label(group.differentFiles ? "画面像素相同，文件有差异。请核对信息后手动勾选。" : "含实况、连拍或多份资源，请预览后手动勾选。", systemImage: "eye")
+                    .font(.caption).foregroundStyle(MediaTheme.teal)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 10) {
+                    ForEach(Array(group.items.enumerated()), id: \.element.id) { itemIdx, item in
+                        let isMarkedDelete = selectedDeleteIds.contains(item.id)
+                        DuplicatePhotoCard(
+                            descriptor: item,
+                            isRecommendedKeep: itemIdx == 0,
+                            isMarkedForDeletion: isMarkedDelete,
+                            onToggle: {
+                                AppHaptics.selection()
+                                if isMarkedDelete {
+                                    selectedDeleteIds.remove(item.id)
+                                } else {
+                                    selectedDeleteIds.insert(item.id)
+                                }
+                            },
+                            onPreview: {
+                                AppHaptics.lightTap()
+                                previewAsset = .init(id: item.id)
+                            }
+                        )
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .disabled(isDeleting)
+            .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+
+            if allSelectedInGroup {
+                Label("注意：本组全部副本都被勾选了，请至少取消勾选 1 张以保留原件。", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        } header: {
             HStack {
                 Text("第 \(index + 1) 组 · \(group.differentFiles ? "画面相同" : "原件一致")")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(MediaTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Text("\(group.items.count) 份 · \(group.keepItem.resolutionText)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            .padding(.horizontal, 4)
-
-            VStack(alignment: .leading, spacing: 8) {
-                if group.requiresReview {
-                    Label(group.differentFiles ? "画面像素相同，文件有差异。请核对信息后手动勾选。" : "含实况、连拍或多份资源，请预览后手动勾选。", systemImage: "eye")
-                        .font(.caption).foregroundStyle(MediaTheme.teal)
-                }
-                // Outside UITableView/UICollectionView List cells so horizontal cards and their
-                // independent toggle/preview buttons receive taps reliably across iOS 16–26.
-                ScrollView(.horizontal, showsIndicators: false) {
-                    if group.items.count <= 12 {
-                        HStack(spacing: 10) {
-                            duplicateCards(for: group)
-                        }
-                        .padding(.vertical, 2)
-                    } else {
-                        LazyHStack(spacing: 10) {
-                            duplicateCards(for: group)
-                        }
-                        .padding(.vertical, 2)
-                    }
-                }
-                .disabled(isDeleting)
-
-                if allSelectedInGroup {
-                    Label("注意：本组全部副本都被勾选了，请至少取消勾选 1 张以保留原件。", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .mediaSurface(cornerRadius: MediaRadius.lg)
-        }
-    }
-
-    @ViewBuilder
-    private func duplicateCards(for group: DuplicateGroup) -> some View {
-        ForEach(Array(group.items.enumerated()), id: \.element.id) { itemIdx, item in
-            let isMarkedDelete = selectedDeleteIds.contains(item.id)
-            DuplicatePhotoCard(
-                descriptor: item,
-                isRecommendedKeep: itemIdx == 0,
-                isMarkedForDeletion: isMarkedDelete,
-                onToggle: {
-                    AppHaptics.selection()
-                    if isMarkedDelete {
-                        selectedDeleteIds.remove(item.id)
-                    } else {
-                        selectedDeleteIds.insert(item.id)
-                    }
-                },
-                onPreview: {
-                    AppHaptics.lightTap()
-                    previewAsset = .init(id: item.id)
-                }
-            )
         }
     }
 
@@ -573,9 +508,8 @@ private struct DuplicatePhotoCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10)
                     .strokeBorder(isMarkedForDeletion ? Color.red : Color.clear, lineWidth: 2))
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderless)
             .accessibilityLabel(descriptor.fileName)
             .accessibilityValue(isMarkedForDeletion ? "已选清理" : "保留")
             .accessibilityAddTraits(isMarkedForDeletion ? .isSelected : [])
@@ -604,7 +538,7 @@ private struct DuplicatePhotoCard: View {
                 .frame(width: 118, height: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderless)
             .accessibilityLabel("预览 \(descriptor.fileName)")
         }
         .task(id: descriptor.id) {

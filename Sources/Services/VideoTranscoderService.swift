@@ -197,7 +197,17 @@ enum VideoTranscoderService {
         // 3. Bulletproof fallback: `ffmpeg -hide_banner -i <file>` emits stream info through av_log.
         let dumpSession = FFmpegKit.executeWithArguments(["-hide_banner", "-i", url.path])
         let dumpLogs = dumpSession.getAllLogsAsString()
-        return parseFFmpegProbeLogs(dumpLogs)
+        if let parsed = parseFFmpegProbeLogs(dumpLogs) {
+            return parsed
+        }
+
+        let summary = [
+            "s1(rc=\(session.getReturnCode()?.getValue() ?? -1),out=\(session.getOutput().prefix(240)),log=\(session.getAllLogsAsString().prefix(240)))",
+            "s2(rc=\(fileSession.getReturnCode()?.getValue() ?? -1),log=\(fileSession.getAllLogsAsString().prefix(240)))",
+            "s3(rc=\(dumpSession.getReturnCode()?.getValue() ?? -1),log=\(dumpLogs.prefix(360)))"
+        ].joined(separator: " | ")
+        setLastProbeDiagnostics(summary)
+        return nil
     }
 
     private static func extractInfo(from info: MediaInformation) -> ProbedVideoInfo? {
@@ -708,11 +718,44 @@ enum VideoTranscoderService {
 
     private static let lastThumbnailDiagnosticsLock = NSLock()
     private static var _lastThumbnailDiagnostics: String?
+    private static var _lastProbeDiagnostics: String?
 
     internal static var lastThumbnailDiagnostics: String? {
         lastThumbnailDiagnosticsLock.lock()
         defer { lastThumbnailDiagnosticsLock.unlock() }
         return _lastThumbnailDiagnostics
+    }
+
+    internal static var lastProbeDiagnostics: String? {
+        lastThumbnailDiagnosticsLock.lock()
+        defer { lastThumbnailDiagnosticsLock.unlock() }
+        return _lastProbeDiagnostics
+    }
+
+    private static func setLastProbeDiagnostics(_ value: String) {
+        lastThumbnailDiagnosticsLock.lock()
+        _lastProbeDiagnostics = value
+        lastThumbnailDiagnosticsLock.unlock()
+    }
+
+    internal static func debugInspectFFmpegState(for url: URL, format: String) async -> String {
+        await ffmpegGate.withPermit {
+            await Task.detached(priority: .userInitiated) {
+                let history = FFmpegKitConfig.getSessions().suffix(4).map { session in
+                    "[\(session.getSessionId()) rc=\(session.getReturnCode()?.getValue() ?? -1) cmd=\(session.getCommand().prefix(160)) log=\(session.getAllLogsAsString().suffix(200))]"
+                }.joined(separator: " ; ")
+                let autoProbe = FFmpegKit.executeWithArguments(["-hide_banner", "-v", "debug", "-i", url.path])
+                let forcedProbe = FFmpegKit.executeWithArguments(["-hide_banner", "-v", "debug", "-f", format, "-i", url.path])
+                let exists = FileManager.default.fileExists(atPath: url.path)
+                let size = ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? -1
+                return [
+                    "file(exists=\(exists),size=\(size))",
+                    "history=\(history)",
+                    "auto(rc=\(autoProbe.getReturnCode()?.getValue() ?? -1),log=\(autoProbe.getAllLogsAsString().suffix(1200)))",
+                    "forced-\(format)(rc=\(forcedProbe.getReturnCode()?.getValue() ?? -1),log=\(forcedProbe.getAllLogsAsString().suffix(1200)))"
+                ].joined(separator: "\n")
+            }.value
+        }
     }
 
     internal static func runCustomCommand(arguments: [String]) async -> Bool {
