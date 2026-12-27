@@ -37,11 +37,12 @@ jobs:
                   for d in items:
                       if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
                           devices.append((runtime, d['udid'], d['name']))
-          # Prefer the Xcode 16.4 SDK runtime. The 18.6 simulator has
-          # failed to load libavcodec before launching the standalone UI.
-          pool = ([d for d in devices if 'iOS-18-5' in d[0]] or
-                  [d for d in devices if 'iOS-18-' in d[0]] or devices)
+          # Use the latest installed iOS 18 runtime on the arm64 runner.
+          # iOS 18.5 on this image failed to load libswiftWebKit at startup.
+          pool = [d for d in devices if 'iOS-18-' in d[0]] or devices
           pool.sort(key=lambda d: (d[0], d[2] in ('iPhone 16 Pro', 'iPhone 17 Pro'), d[2]), reverse=True)
+          if pool:
+              print('Selected simulator:', pool[0], file=sys.stderr)
           print(pool[0][1] if pool else '')
           ")
           if [ -n "$SIM_ID" ]; then
