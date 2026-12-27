@@ -34,32 +34,28 @@ enum MediaTheme {
         })
     }
 
-    // Calibrated Mist/Slate neutral surface layering (shadcn/ui OKLCH-inspired hierarchy)
-    static let canvas = adaptive(0xF6F7F9, 0x0E1114)
-    static let surface = adaptive(0xFFFFFF, 0x161B1F)
-    static let surfaceElevated = adaptive(0xFFFFFF, 0x1E242A)
-    static let secondary = adaptive(0xEFF2F5, 0x222930)
-
-    // Semantic foregrounds (WCAG AA+ on both canvas and surface)
-    static let ink = adaptive(0x11181C, 0xF3F6F8)
-    static let muted = adaptive(0x596570, 0x96A2AE)
-
-    // Hairline borders & interactive rings (dark mode uses translucent white hairlines)
-    static let border = adaptiveAlpha(0x11181C, 0.09, 0xFFFFFF, 0.11)
-    static let inputBorder = adaptiveAlpha(0x11181C, 0.14, 0xFFFFFF, 0.16)
+    static let canvas = adaptive(0xF1F5F6, 0x0C1216)
+    static let surface = adaptive(0xFFFFFF, 0x182126)
+    static let surfaceElevated = adaptive(0xFFFFFF, 0x223036)
+    static let secondary = adaptive(0xEAF0F2, 0x253238)
+    static let ink = adaptive(0x102C33, 0xF2F8F8)
+    static let muted = adaptive(0x536872, 0xA6BAC1)
+    static let border = adaptiveAlpha(0x123B47, 0.09, 0xFFFFFF, 0.12)
+    static let inputBorder = adaptiveAlpha(0x10343D, 0.22, 0xFFFFFF, 0.26)
     static let line = border
     static let topHighlight = adaptiveAlpha(0xFFFFFF, 0.85, 0xFFFFFF, 0.07)
-    static let shadow = adaptiveAlpha(0x0E151B, 0.055, 0x000000, 0.34)
+    static let shadow = adaptiveAlpha(0x123843, 0.07, 0x000000, 0.28)
 
-    // Disciplined accent & semantic colors
-    static let teal = adaptive(0x0A786D, 0x34D3B6)
-    static let blue = adaptive(0x1D5FD1, 0x6AB8FF)
+    static let teal = adaptive(0x006F64, 0x56E0C3)
+    static let blue = adaptive(0x205DC0, 0x80BFFF)
     static let violet = adaptive(0x6449C6, 0xB9A5FF)
-    static let orange = adaptive(0xC25216, 0xFFA870)
-    static let destructive = adaptive(0xD42A37, 0xF0525E)
+    static let orange = adaptive(0xAA4712, 0xFFB17B)
+    static let destructive = adaptive(0xBE233D, 0xFF8999)
+    static let destructiveFill = adaptive(0xBE233D, 0xBD2645)
     static let success = adaptive(0x15803D, 0x34D399)
-    static let action = adaptive(0x0A7469, 0x0E8A7C)
-    static let ring = adaptiveAlpha(0x0A786D, 0.28, 0x34D3B6, 0.34)
+    static let action = adaptive(0x006F64, 0x057568)
+    static let highlight = Color(rgb: 0xA4F3D9)
+    static let night = Color(rgb: 0x10343D)
     static let mint = Color(rgb: 0x5AE2C6)
 }
 
@@ -109,104 +105,119 @@ struct MediaShimmerText: View {
     }
 }
 
-/// One large, tappable destination card at the start of a task.
+/// The artwork stays at the trailing edge so the text always sits on dark ink.
+struct MediaCover: View {
+    let kind: MediaMotion
+
+    private var horizon: Color {
+        switch kind {
+        case .library, .player, .photos, .split: return Color(rgb: 0x3869AE)
+        case .download, .converter, .scramble, .duplicates, .diagnostics: return Color(rgb: 0x6957A5)
+        case .recent, .dates, .live, .gif: return Color(rgb: 0xAD5740)
+        default: return Color(rgb: 0x008F85)
+        }
+    }
+
+    var body: some View {
+        LinearGradient(stops: [
+            .init(color: MediaTheme.night, location: 0),
+            .init(color: Color(rgb: 0x173B49), location: 0.46),
+            .init(color: horizon, location: 1)
+        ], startPoint: .leading, endPoint: .trailing)
+        .overlay(alignment: .trailing) {
+            // Fine contour lines, drawn once. Only the task illustration moves.
+            ZStack {
+                ForEach(0..<6, id: \.self) { i in
+                    Ellipse()
+                        .stroke(.white.opacity(0.16), lineWidth: 0.8)
+                        .frame(width: 126 + CGFloat(i) * 22, height: 184 + CGFloat(i) * 16)
+                        .rotationEffect(.degrees(35))
+                        .offset(x: CGFloat(i) * 3)
+                }
+                Image(systemName: "sparkle").font(.system(size: 11)).offset(x: -61, y: -35)
+                Image(systemName: "sparkle").font(.system(size: 8)).offset(x: 57, y: 28)
+            }
+            .foregroundStyle(.white.opacity(0.8))
+            .frame(width: 140)
+        }
+        .overlay {
+            LinearGradient(colors: [MediaTheme.night.opacity(0.22), .clear],
+                           startPoint: .leading, endPoint: .trailing)
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 struct MediaBanner: View {
     let kind: MediaMotion
     let title: String
     let detail: String
     let action: String
     var running = false
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.verticalSizeClass) private var height
-    @ScaledMetric(relativeTo: .body) private var artSize: CGFloat = 94
 
     var body: some View {
         let narrow = type >= .xxLarge || height == .compact
-        let iconDimension = narrow ? 64 : min(104, artSize)
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(title)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(MediaTheme.ink)
+                    .font(.title2.bold())
+                    .minimumScaleFactor(0.88)
                     .lineLimit(type.isAccessibilitySize ? nil : 2)
                     .truncationMode(.middle)
                 Text(detail)
                     .font(.subheadline)
-                    .foregroundStyle(MediaTheme.muted)
+                    .foregroundStyle(.white.opacity(0.88))
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Text(action)
-                        .font(.subheadline.weight(.semibold))
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.bold))
+                    Image(systemName: "arrow.right").font(.caption.bold())
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .foregroundStyle(.white)
-                .background(
-                    Capsule()
-                        .fill(MediaTheme.action)
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(Color.white.opacity(0.20), lineWidth: 0.75)
-                        )
-                )
-                .shadow(color: MediaTheme.action.opacity(scheme == .dark ? 0.30 : 0.18), radius: 6, y: 2)
-                .padding(.top, 6)
+                .font(.subheadline.bold())
+                .foregroundStyle(MediaTheme.night)
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(Color.white, in: Capsule())
+                .padding(.top, 8)
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-
             if !type.isAccessibilitySize {
-                ZStack {
-                    RoundedRectangle(cornerRadius: MediaRadius.lg, style: .continuous)
-                        .fill(kind.color.opacity(scheme == .dark ? 0.14 : 0.08))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: MediaRadius.lg, style: .continuous)
-                                .strokeBorder(kind.color.opacity(scheme == .dark ? 0.24 : 0.14), lineWidth: 0.75)
-                        )
-                    MotionIcon(kind: kind, size: iconDimension, running: running)
-                }
-                .frame(width: iconDimension + 16, height: iconDimension + 16)
+                MotionIcon(kind: kind, size: narrow ? 68 : 102, running: running)
+                    .shadow(color: .black.opacity(0.19), radius: 8, y: 6)
             }
         }
+        .foregroundStyle(.white)
         .padding(.horizontal, 18)
         .padding(.vertical, narrow ? 14 : 18)
-        .background {
-            ZStack {
-                MediaTheme.surface
-                LinearGradient(
-                    colors: [
-                        kind.color.opacity(scheme == .dark ? 0.12 : 0.06),
-                        Color.clear
-                    ],
-                    startPoint: .topTrailing,
-                    endPoint: .bottomLeading
-                )
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: MediaRadius.xl, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: MediaRadius.xl, style: .continuous)
-                .strokeBorder(MediaTheme.border, lineWidth: 0.75)
-                .allowsHitTesting(false)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: MediaRadius.xl, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [MediaTheme.topHighlight, .clear],
-                        startPoint: .top,
-                        endPoint: .center
-                    ),
-                    lineWidth: 0.75
-                )
-                .allowsHitTesting(false)
-        )
-        .shadow(color: MediaTheme.shadow, radius: scheme == .dark ? 10 : 8, y: 2)
+        .background(MediaCover(kind: kind))
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(.white.opacity(0.15), lineWidth: 1))
+        .shadow(color: MediaTheme.shadow, radius: 9, y: 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A shared softly lit surface for feature cards, shortcuts and tool headings.
+struct MediaIllustrationSurface: ViewModifier {
+    let kind: MediaMotion
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: MediaRadius.xl, style: .continuous)
+        content
+            .background {
+                RadialGradient(colors: [kind.color.opacity(scheme == .dark ? 0.19 : 0.11), .clear],
+                               center: .topLeading, startRadius: 0, endRadius: 120)
+                    .background(MediaTheme.surface)
+                    .clipShape(shape)
+            }
+            .overlay(shape.strokeBorder(MediaTheme.border, lineWidth: 0.75).allowsHitTesting(false))
+            .shadow(color: MediaTheme.shadow, radius: 5, y: 2)
     }
 }
 
@@ -215,21 +226,13 @@ struct ToolIntroduction: View {
     let title: String
     let detail: String
     var running = false
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
-                    .fill(kind.color.opacity(scheme == .dark ? 0.14 : 0.09))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
-                            .strokeBorder(kind.color.opacity(scheme == .dark ? 0.22 : 0.14), lineWidth: 0.75)
-                    )
-                MotionIcon(kind: kind, size: 52, running: running)
+            if !type.isAccessibilitySize {
+                MotionIcon(kind: kind, size: 56, running: running)
             }
-            .frame(width: 62, height: 62)
-
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.headline)
@@ -242,23 +245,7 @@ struct ToolIntroduction: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background {
-            ZStack {
-                MediaTheme.surface
-                LinearGradient(
-                    colors: [kind.color.opacity(scheme == .dark ? 0.10 : 0.05), .clear],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: MediaRadius.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: MediaRadius.lg, style: .continuous)
-                .strokeBorder(MediaTheme.border, lineWidth: 0.75)
-                .allowsHitTesting(false)
-        )
-        .shadow(color: MediaTheme.shadow, radius: 5, y: 1.5)
+        .modifier(MediaIllustrationSurface(kind: kind))
         .accessibilityElement(children: .combine)
         .mediaFeatureRow()
     }
@@ -270,47 +257,46 @@ struct TransferMeter: View {
     let completed: Int
     let total: Int
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var type
+
+    static func progress(_ fraction: Double) -> Double {
+        fraction.isFinite ? min(max(fraction, 0), 1) : 0
+    }
 
     var body: some View {
-        let value = min(max(fraction, 0), 1)
-        HStack(spacing: 16) {
-            ZStack {
-                RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
-                    .fill(kind.color.opacity(0.10))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
-                            .strokeBorder(kind.color.opacity(0.18), lineWidth: 0.75)
-                    )
-                MotionIcon(kind: kind, size: 60, running: true)
+        let value = Self.progress(fraction)
+        let percent = Int(value * 100)
+        HStack(spacing: 14) {
+            if !type.isAccessibilitySize {
+                MotionIcon(kind: kind, size: 64, running: value < 1)
             }
-            .frame(width: 72, height: 72)
-
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("\(Int(value * 100))%")
+            VStack(alignment: .leading, spacing: 8) {
+                let layout = type >= .xxLarge
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
+                layout {
+                    Text("\(percent)%")
                         .font(.system(.title, design: .rounded).bold())
                         .foregroundStyle(MediaTheme.ink)
-                    Spacer()
-                    Text("\(completed) / \(total)")
+                    Text("已处理 \(completed) / \(total) 项")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(MediaTheme.muted)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(MediaTheme.secondary, in: Capsule())
+                        .frame(maxWidth: .infinity, alignment: type >= .xxLarge ? .leading : .trailing)
                 }
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(MediaTheme.secondary)
-                        Capsule()
-                            .fill(kind.color)
-                            .frame(width: max(6, proxy.size.width * value))
+                        MediaTheme.secondary
+                        Rectangle().fill(kind.color.gradient)
+                            .frame(width: proxy.size.width * CGFloat(value))
                             .animation(reduced ? nil : .easeOut(duration: 0.22), value: value)
                     }
+                    .mask {
+                        HStack(spacing: 2) {
+                            ForEach(0..<20) { _ in RoundedRectangle(cornerRadius: 2) }
+                        }
+                    }
                 }
-                .frame(height: 7)
-                Text("已处理 \(completed) / \(total) 项")
-                    .font(.caption)
-                    .foregroundStyle(MediaTheme.muted)
+                .frame(height: 9)
             }
             .monospacedDigit()
         }

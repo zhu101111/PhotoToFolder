@@ -390,7 +390,7 @@ struct BrokenMediaCleanerView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                 }
-                .buttonStyle(MediaActionStyle(tint: MediaTheme.destructive))
+                .buttonStyle(MediaActionStyle(tint: MediaTheme.destructiveFill))
                 .disabled(selectedItems.isEmpty || isDeleting)
             }
             .padding(.horizontal, 16)

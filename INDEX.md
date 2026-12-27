@@ -17,14 +17,17 @@ PhotoToFolder 是面向 iPhone 和 iPad 的 SwiftUI 媒体管理工具。主干�
 
 ## 界面与动效
 
-- [相册查重服务](Sources/Services/PhotoDuplicateScannerService.swift)按资源类型、完整内容及当前画面分组。[静态照片像素比对](Sources/Services/DuplicateImageFingerprint.swift)只对候选普通单帧图启用，限 2500 万像素以内的 8 位 RGB JPEG、PNG、HEIC 和 HEIF。超过限制或含辅助数据时只做原件核验。小图只用于筛选候选。[单元测试](Tests/AlbumDuplicateTests.swift)覆盖眼睛局部差异、重复保存、实况、编辑和清理保护。[模拟器样本](Sources/Services/SimulatorAlbumFixture.swift)仅在 Debug 模拟器中按测试参数写入独立相簿，构建流程检查真实 PhotoKit 扫描结果。
+- [导航](Sources/Views/RootTabView.swift)与[双选控件](Sources/Views/UIStyleComponents.swift)用 SwiftUI 共享选中背景的动画位置，按实际绑定切换。动效节奏参考夏夏的 AI 灵感的[导航](https://xiaxia-motion.github.io/xiaxia-motion-library/#item=16-geo-nav)、[按压反馈](https://xiaxia-motion.github.io/xiaxia-motion-library/#item=16-geo-button)、[分段选择](https://xiaxia-motion.github.io/xiaxia-motion-library/#item=17-ice-tabs)与[分段进度](https://xiaxia-motion.github.io/xiaxia-motion-library/#item=17-ice-progress)。应用使用自己的插画与原生控件，无网页运行依赖。
+- [工具箱](Sources/Views/ToolboxView.swift)依照已保存的顺序排列，紧凑宽度双栏、常规宽度三栏、大字单栏。末行单项占满整行。导入、导出及下载用同一操作栏，查重清理栏单独显示删除去向。
+
+- [相册查重服务](Sources/Services/PhotoDuplicateScannerService.swift)按资源类型、完整内容及当前画面分组。[静态照片像素比对](Sources/Services/DuplicateImageFingerprint.swift)只对候选普通单帧图启用，限 2500 万像素以内的 8 位 RGB JPEG、PNG、HEIC 和 HEIF。超过限制或含辅助数据时只做原件核验。小图只用于筛选候选。[单元测试](Tests/AlbumDuplicateTests.swift)覆盖眼睛局部差异、重复保存、实况、编辑和清理保护。[模拟器样本](Sources/Services/SimulatorAlbumFixture.swift)仅在 Debug 模拟器中按测试参数写入独立相簿，可在独立测试设备上设置 `CI_ALBUM_CHECK=1` 检查真实 PhotoKit 扫描结果。
 
 - [图片混淆](Sources/Views/ImageScramblerView.swift)在本机载入、预览和保存静态 PNG。[像素处理](Sources/Services/GilbertImage.swift)适配 [Jakub Červený 的 Gilbert 曲线](https://github.com/jakubcerveny/gilbert)，随包保留 [BSD-2-Clause 许可](Sources/Resources/Gilbert-LICENSE.txt)。[兼容性测试](Tests/GilbertImageTests.swift)使用网页实测像素顺序，并输出可供网页解混淆的 Gilbert-sample。[界面测试](Tests/UI/ImageScramblerUITests.swift)检查双向操作、预览、重置与保存入口。
 
 - [MediaTheme.swift](Sources/Views/MediaTheme.swift) 管理亮/暗中性层级、发丝边框、微阴影、`MediaShimmerText`、任务入口与进度展示。[UIStyleComponents.swift](Sources/Views/UIStyleComponents.swift) 提供主/轮廓操作按钮、触感、选择标记和大图预览。
 - [MediaMotion.swift](Sources/Views/MediaMotion.swift) 定义各功能的图形与时间轴。[DumplingFeedback.swift](Sources/Views/DumplingFeedback.swift) 负责任务结果与提示。动效需支持减弱动态效果。
 - [MediaMotionTests.swift](Tests/MediaMotionTests.swift) 验证静态帧和动态帧，并输出功能动画的预览帧。模拟器的页面截图与动画帧仅供检查，发布到文档前需确认没有个人内容。
-- 底部导航在 [RootTabView](Sources/Views/RootTabView.swift) 中独立占位。相册和文件夹共用[清理栏](Sources/Views/DuplicateCleanupBar.swift)。[选择保护测试](Tests/DuplicateCleanupTests.swift)检查每组保留项和容量统计，[界面测试](Tests/UI/DuplicateCleanupUITests.swift)在模拟器中打开临时图片、关闭预览并取消删除确认。构建产物 App-screens 包含查重、时间修正、转换、导入、导出及链接预览的操作状态截图。
+- 底部导航在 [RootTabView](Sources/Views/RootTabView.swift) 中独立占位。相册和文件夹共用[清理栏](Sources/Views/DuplicateCleanupBar.swift)。[选择保护测试](Tests/DuplicateCleanupTests.swift)检查每组保留项和容量统计，[界面测试](Tests/UI/DuplicateCleanupUITests.swift)在模拟器中打开临时图片、关闭预览并取消删除确认。构建产物 `App-screens` 中的 `Controls-*` 是单元测试渲染的组件图。模拟器能独立启动时，另有全屏示例截图和独立的界面检查步骤。检查该步骤的日志确认是否通过。
 - [最近保存](Sources/Views/RecentlySavedPickerView.swift)、相册查重和导入详情共用 PhotoLibraryPreview。[文件夹浏览](Sources/Views/FolderMediaBrowserView.swift)将多选和预览分开，界面测试会验证预览返回后仍可导入已选项。
 
 ## 构建与测试

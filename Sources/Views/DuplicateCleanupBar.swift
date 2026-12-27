@@ -73,16 +73,19 @@ struct DuplicateCleanupSelection {
 struct DuplicateCleanupBar: View {
     let selection: DuplicateCleanupSelection
     let isDeleting: Bool
+    var permanent = false
     let requestCleanup: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize
+        let layout = typeSize >= .xxLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(spacing: 10))
         layout {
             VStack(alignment: .leading, spacing: 3) {
-                Text("已选 \(selection.count) 项").font(.subheadline.weight(.semibold))
+                Label("已选 \(selection.count) 项", systemImage: selection.canClean ? "checkmark.circle.fill" : "circle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(MediaTheme.ink)
                 if let number = selection.blockedGroup {
                     Text("第 \(number) 组须保留一份").foregroundStyle(.red)
                 } else if !selection.isCurrent {
@@ -90,8 +93,9 @@ struct DuplicateCleanupBar: View {
                 } else if selection.count == 0 {
                     Text("请勾选要清理的副本").foregroundStyle(.secondary)
                 } else {
-                    Text("预计释放 \(ByteCountFormatter.string(fromByteCount: selection.bytes, countStyle: .file))")
-                        .foregroundStyle(.secondary)
+                    let size = ByteCountFormatter.string(fromByteCount: selection.bytes, countStyle: .file)
+                    Text(permanent ? "永久删除 · \(size)" : "移至最近删除 · \(size)")
+                        .foregroundStyle(permanent ? MediaTheme.orange : MediaTheme.muted)
                 }
             }
             .font(.caption).monospacedDigit()
@@ -103,8 +107,9 @@ struct DuplicateCleanupBar: View {
                 Label(isDeleting ? "清理中…" : "清理选中项", systemImage: "trash")
                     .font(.headline)
                     .padding(.horizontal, 14).padding(.vertical, 8)
+                    .frame(maxWidth: typeSize >= .xxLarge ? .infinity : nil)
             }
-            .buttonStyle(MediaActionStyle(tint: MediaTheme.destructive))
+            .buttonStyle(MediaActionStyle(tint: MediaTheme.destructiveFill))
             .disabled(!selection.canClean || isDeleting)
             .accessibilityIdentifier("duplicates.cleanup")
         }

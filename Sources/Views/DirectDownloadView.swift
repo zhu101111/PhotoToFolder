@@ -25,7 +25,7 @@ struct DirectDownloadView: View {
         case customCookie
     }
 
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
     @StateObject private var viewModel = DirectDownloadViewModel()
     @FocusState private var focusedField: InputField?
@@ -237,29 +237,22 @@ struct DirectDownloadView: View {
 
     private var linkInputSection: some View {
         Section {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
-                            .fill(MediaTheme.violet.opacity(scheme == .dark ? 0.14 : 0.09))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
-                                    .strokeBorder(MediaTheme.violet.opacity(scheme == .dark ? 0.24 : 0.14), lineWidth: 0.75)
-                            )
-                        MotionIcon(kind: .download, size: 48, running: viewModel.isDownloading)
-                    }
-                    .frame(width: 58, height: 58)
-
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("粘贴链接")
-                            .font(.title3.weight(.bold))
-                            .foregroundStyle(MediaTheme.ink)
-                        Text(viewModel.parsedURLs.isEmpty ? "可一次粘贴多条，预览后再保存" : recognizedSummaryText)
+                        Text("粘贴链接").font(.title2.bold())
+                        Text(viewModel.parsedURLs.isEmpty ? "支持多条链接，预览后再保存" : recognizedSummaryText)
                             .font(.subheadline)
-                            .foregroundStyle(viewModel.parsedURLs.isEmpty ? MediaTheme.muted : MediaTheme.teal)
+                            .foregroundStyle(.white.opacity(0.9))
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if !type.isAccessibilitySize {
+                        MotionIcon(kind: .download, size: 68, running: viewModel.isDownloading)
+                    }
                 }
+                .foregroundStyle(.white)
+                .padding(.top, 3)
 
                 let editorShape = RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
                 let isFocused = focusedField == .linkInput
@@ -283,121 +276,73 @@ struct DirectDownloadView: View {
                         .autocorrectionDisabled(true)
                         .accessibilityLabel("链接或分享内容")
                 }
-                .background(MediaTheme.secondary.opacity(scheme == .dark ? 0.72 : 0.58), in: editorShape)
+                .background(MediaTheme.surfaceElevated, in: editorShape)
                 .overlay(
                     editorShape
-                        .strokeBorder(isFocused ? MediaTheme.teal : MediaTheme.inputBorder, lineWidth: isFocused ? 1.25 : 0.85)
+                        .strokeBorder(isFocused ? MediaTheme.mint : MediaTheme.inputBorder, lineWidth: isFocused ? 1.25 : 0.85)
                         .allowsHitTesting(false)
                 )
                 .overlay(
                     editorShape
-                        .stroke(isFocused ? MediaTheme.ring : .clear, lineWidth: 3)
+                        .stroke(isFocused ? MediaTheme.mint.opacity(0.32) : .clear, lineWidth: 3)
                         .allowsHitTesting(false)
                 )
-                .animation(.easeOut(duration: 0.16), value: isFocused)
+                .animation(reduced ? nil : .easeOut(duration: 0.16), value: isFocused)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                let column = type >= .xxLarge || (viewModel.inputText.isEmpty && focusedField == nil)
+                    ? GridItem(.flexible())
+                    : GridItem(.adaptive(minimum: 98), spacing: 8)
+                LazyVGrid(columns: [column], spacing: 8) {
+                    Button {
+                        AppHaptics.lightTap()
+                        viewModel.pasteFromClipboard()
+                        dismissKeyboard()
+                    } label: {
+                        Label("粘贴", systemImage: "doc.on.clipboard")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundStyle(MediaTheme.night)
+                            .background(MediaTheme.highlight, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(SubtlePressButtonStyle())
+                    if !viewModel.parsedBrowserRequiredURLs.isEmpty || !viewModel.parsedResolvablePostURLs.isEmpty {
                         Button {
                             AppHaptics.lightTap()
-                            viewModel.pasteFromClipboard()
+                            dismissKeyboard()
+                            viewModel.openFirstPastedLinkInBrowser()
+                        } label: {
+                            Label("浏览器", systemImage: "safari.fill").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(MediaOutlineButtonStyle())
+                        .disabled(viewModel.isResolvingXPosts)
+                    }
+                    if !viewModel.inputText.isEmpty {
+                        Button {
+                            AppHaptics.lightTap()
+                            dismissKeyboard()
+                            viewModel.clearInput()
+                        } label: {
+                            Label("清空", systemImage: "xmark.circle.fill").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(MediaOutlineButtonStyle(foreground: MediaTheme.destructive))
+                        .accessibilityLabel("清空输入")
+                    }
+                    if focusedField != nil {
+                        Button {
+                            AppHaptics.lightTap()
                             dismissKeyboard()
                         } label: {
-                            Label("粘贴", systemImage: "doc.on.clipboard")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 17)
+                            Label("收起", systemImage: "keyboard.chevron.compact.down").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(MediaActionStyle())
-
-                        if !viewModel.parsedBrowserRequiredURLs.isEmpty || !viewModel.parsedResolvablePostURLs.isEmpty {
-                            Button {
-                                AppHaptics.lightTap()
-                                dismissKeyboard()
-                                viewModel.openFirstPastedLinkInBrowser()
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "safari.fill")
-                                    Text("浏览器")
-                                }
-                                .font(.subheadline.weight(.medium))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 13)
-                                .padding(.vertical, 8)
-                                .foregroundStyle(MediaTheme.ink)
-                                .background(MediaTheme.secondary, in: Capsule())
-                                .overlay(Capsule().strokeBorder(MediaTheme.border, lineWidth: 0.75))
-                            }
-                            .buttonStyle(SubtlePressButtonStyle())
-                            .disabled(viewModel.isResolvingXPosts)
-                        }
-
-                        if !viewModel.inputText.isEmpty {
-                            Button {
-                                AppHaptics.lightTap()
-                                dismissKeyboard()
-                                withAnimation(.easeOut(duration: 0.16)) {
-                                    viewModel.clearInput()
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "xmark.circle.fill")
-                                    Text("清空")
-                                }
-                                .font(.subheadline.weight(.medium))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .foregroundStyle(MediaTheme.destructive)
-                                .background(MediaTheme.destructive.opacity(0.10), in: Capsule())
-                                .overlay(Capsule().strokeBorder(MediaTheme.destructive.opacity(0.20), lineWidth: 0.75))
-                            }
-                            .buttonStyle(SubtlePressButtonStyle())
-                            .accessibilityLabel("清空输入")
-                        }
-
-                        if focusedField != nil {
-                            Button {
-                                AppHaptics.lightTap()
-                                dismissKeyboard()
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "keyboard.chevron.compact.down")
-                                    Text("收起")
-                                }
-                                .font(.subheadline.weight(.medium))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .foregroundStyle(MediaTheme.muted)
-                                .background(MediaTheme.secondary, in: Capsule())
-                                .overlay(Capsule().strokeBorder(MediaTheme.border, lineWidth: 0.75))
-                            }
-                            .buttonStyle(SubtlePressButtonStyle())
-                            .accessibilityLabel("收起键盘")
-                        }
+                        .buttonStyle(MediaOutlineButtonStyle())
+                        .accessibilityLabel("收起键盘")
                     }
                 }
+                .font(.subheadline.weight(.semibold))
+                .labelStyle(.titleAndIcon)
             }
             .padding(16)
-            .background {
-                ZStack {
-                    MediaTheme.surface
-                    LinearGradient(
-                        colors: [MediaTheme.violet.opacity(scheme == .dark ? 0.10 : 0.055), .clear],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                }
-                .clipShape(RoundedRectangle(cornerRadius: MediaRadius.xl, style: .continuous))
-            }
-            .overlay(
-                RoundedRectangle(cornerRadius: MediaRadius.xl, style: .continuous)
-                    .strokeBorder(MediaTheme.border, lineWidth: 0.75)
-                    .allowsHitTesting(false)
-            )
+            .background(MediaCover(kind: .download))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .shadow(color: MediaTheme.shadow, radius: 8, y: 2)
             .mediaFeatureRow()
 
@@ -700,7 +645,7 @@ struct DirectDownloadView: View {
             .tint(copiedRecordId == record.id ? .green : Color.accentColor)
             .controlSize(.mini)
             .padding(.top, 2)
-            .animation(.easeOut(duration: 0.16), value: copiedRecordId == record.id)
+            .animation(reduced ? nil : .easeOut(duration: 0.16), value: copiedRecordId == record.id)
         }
         .padding(.vertical, 4)
         .contextMenu {
@@ -929,128 +874,120 @@ struct DirectDownloadView: View {
     }
 
     private var bottomBar: some View {
-        VStack(spacing: 0) {
-            MediaHairlineDivider()
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    if viewModel.isResolvingXPosts {
-                        Text("正在读取作品…")
-                            .font(.subheadline.weight(.semibold))
-                        Text(viewModel.extraction == nil ? "正在重试" : "完成后自动打开预览")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if viewModel.isCheckingDuplicates {
-                        Text("正在检查是否重复下载…")
-                            .font(.subheadline.weight(.semibold))
-                        Text("核对下载记录与当前保存位置")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if viewModel.isDownloading {
-                        if !viewModel.parsedURLs.isEmpty {
-                            Text("预览 \(recognizedSummaryText)")
-                                .font(.subheadline.weight(.semibold))
-                                .monospacedDigit()
-                                .lineLimit(1)
-                            Text("当前进行中 \(viewModel.activeDownloadCount) · 排队 \(viewModel.queuedDownloadCount)")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text(
-                                viewModel.queuedDownloadCount > 0
-                                    ? "进行中 \(viewModel.activeDownloadCount) · 排队 \(viewModel.queuedDownloadCount)"
-                                    : "正在下载 \(viewModel.activeDownloadCount) 项"
-                            )
+        MediaActionRow {
+            VStack(alignment: .leading, spacing: 2) {
+                if viewModel.isResolvingXPosts {
+                    Text("正在读取作品…")
+                        .font(.subheadline.weight(.semibold))
+                    Text(viewModel.extraction == nil ? "正在重试" : "完成后自动打开预览")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if viewModel.isCheckingDuplicates {
+                    Text("正在检查是否重复下载…")
+                        .font(.subheadline.weight(.semibold))
+                    Text("核对下载记录与当前保存位置")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if viewModel.isDownloading {
+                    if !viewModel.parsedURLs.isEmpty {
+                        Text("预览 \(recognizedSummaryText)")
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
-                            Text("可继续粘贴链接预览")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                            .lineLimit(1)
+                        Text("当前进行中 \(viewModel.activeDownloadCount) · 排队 \(viewModel.queuedDownloadCount)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
                     } else {
-                        let count = viewModel.parsedURLs.count
-                        Text(count > 0 ? "准备处理 \(recognizedSummaryText)" : "未识别到网址")
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                        Text("\(viewModel.options.saveTarget.displayName)")
+                        Text(
+                            viewModel.queuedDownloadCount > 0
+                                ? "进行中 \(viewModel.activeDownloadCount) · 排队 \(viewModel.queuedDownloadCount)"
+                                : "正在下载 \(viewModel.activeDownloadCount) 项"
+                        )
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        Text("可继续粘贴链接预览")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                    }
-                }
-
-                Spacer()
-
-                if viewModel.isDownloading {
-                    HStack(spacing: 8) {
-                        Button(role: .destructive) {
-                            AppHaptics.lightTap()
-                            confirmStop = true
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "stop.fill")
-                                    .font(.caption.weight(.bold))
-                                if viewModel.parsedURLs.isEmpty {
-                                    Text("全部停止")
-                                        .font(.headline)
-                                }
-                            }
-                            .padding(.horizontal, viewModel.parsedURLs.isEmpty ? 16 : 12)
-                            .padding(.vertical, 10)
-                        }
-                        .buttonStyle(MediaActionStyle(tint: MediaTheme.destructive))
-                        .accessibilityLabel("全部停止")
-                        .confirmationDialog("停止所有下载？", isPresented: $confirmStop, titleVisibility: .visible) {
-                            Button("全部停止", role: .destructive) { viewModel.cancelAllDownloads() }
-                            Button("继续下载", role: .cancel) {}
-                        } message: {
-                            Text("正在下载和排队的任务都会停止。")
-                        }
-
-                        if !viewModel.parsedURLs.isEmpty {
-                            Button {
-                                AppHaptics.mediumAction()
-                                dismissKeyboard()
-                                viewModel.previewXPostsFromInput()
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: viewModel.isBrowserOnlyInput ? "safari.fill" : "plus.circle.fill")
-                                        .font(.subheadline.weight(.semibold))
-                                    Text(viewModel.isBrowserOnlyInput ? "打开网页" : "预览内容")
-                                        .font(.headline)
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 10)
-                            }
-                            .buttonStyle(MediaActionStyle())
-                            .disabled(!viewModel.canPreview)
-                        }
                     }
                 } else {
-                    Button {
-                        AppHaptics.mediumAction()
-                        dismissKeyboard()
-                        viewModel.previewXPostsFromInput()
-                    } label: {
-                        HStack(spacing: 6) {
-                            if viewModel.isResolvingXPosts {
-                                ProgressView().controlSize(.small).tint(MediaTheme.teal)
-                            } else {
-                                Image(systemName: viewModel.isBrowserOnlyInput ? "safari.fill" : "arrow.down.circle.fill")
-                                    .font(.subheadline.weight(.semibold))
-                            }
-                            Text(viewModel.isResolvingXPosts ? "提取中" : (viewModel.isBrowserOnlyInput ? "打开网页" : "预览内容"))
-                                .font(.headline)
-                        }
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 10)
-                    }
-                    .buttonStyle(MediaActionStyle())
-                    .disabled(!viewModel.canPreview)
+                    let count = viewModel.parsedURLs.count
+                    Text(count > 0 ? "准备处理 \(recognizedSummaryText)" : "未识别到网址")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                    Text("\(viewModel.options.saveTarget.displayName)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+        } actions: {
+            if viewModel.isDownloading {
+                HStack(spacing: 8) {
+                    Button(role: .destructive) {
+                        AppHaptics.lightTap()
+                        confirmStop = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "stop.fill")
+                                .font(.caption.weight(.bold))
+                            if viewModel.parsedURLs.isEmpty {
+                                Text("全部停止")
+                                    .font(.headline)
+                            }
+                        }
+                        .padding(.horizontal, viewModel.parsedURLs.isEmpty ? 16 : 12)
+                        .padding(.vertical, 10)
+                    }
+                    .buttonStyle(MediaActionStyle(tint: MediaTheme.destructiveFill))
+                    .accessibilityLabel("全部停止")
+                    .confirmationDialog("停止所有下载？", isPresented: $confirmStop, titleVisibility: .visible) {
+                        Button("全部停止", role: .destructive) { viewModel.cancelAllDownloads() }
+                        Button("继续下载", role: .cancel) {}
+                    } message: {
+                        Text("正在下载和排队的任务都会停止。")
+                    }
+
+                    if !viewModel.parsedURLs.isEmpty {
+                        Button {
+                            AppHaptics.mediumAction()
+                            dismissKeyboard()
+                            viewModel.previewXPostsFromInput()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: viewModel.isBrowserOnlyInput ? "safari.fill" : "plus.circle.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                Text(viewModel.isBrowserOnlyInput ? "打开网页" : "预览内容")
+                                    .font(.headline)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                        }
+                        .buttonStyle(MediaActionStyle())
+                        .disabled(!viewModel.canPreview)
+                    }
+                }
+            } else {
+                Button {
+                    AppHaptics.mediumAction()
+                    dismissKeyboard()
+                    viewModel.previewXPostsFromInput()
+                } label: {
+                    HStack(spacing: 6) {
+                        if viewModel.isResolvingXPosts {
+                            ProgressView().controlSize(.small).tint(MediaTheme.teal)
+                        } else {
+                            Image(systemName: viewModel.isBrowserOnlyInput ? "safari.fill" : "arrow.down.circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        Text(viewModel.isResolvingXPosts ? "提取中" : (viewModel.isBrowserOnlyInput ? "打开网页" : "预览内容"))
+                            .font(.headline)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                }
+                .buttonStyle(MediaActionStyle())
+                .disabled(!viewModel.canPreview)
+            }
         }
-        .actionBarSurface()
     }
 
     // MARK: - Helpers

@@ -56,7 +56,9 @@ struct FolderDuplicateCleanerView: View {
                     startScan()
                 } label: {
                     Label(scan == nil ? "扫描重复文件" : "重新扫描", systemImage: "magnifyingglass")
+                        .font(.headline).frame(maxWidth: .infinity)
                 }
+                .buttonStyle(MediaActionStyle())
                 .disabled(folder == nil || isDeleting)
             }
         } header: {
@@ -101,7 +103,7 @@ struct FolderDuplicateCleanerView: View {
             resultsList
             if let scan, !scan.groups.isEmpty {
                 DuplicateCleanupBar(selection: DuplicateCleanupSelection(scan, selected: selected),
-                                    isDeleting: isDeleting) {
+                                    isDeleting: isDeleting, permanent: true) {
                     confirmCleanup = true
                 }
             }

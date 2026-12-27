@@ -74,7 +74,6 @@ struct RootTabView: View {
     @State private var tab = 0
     #endif
     @State private var authStatus: PHAuthorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var heightClass
     @State private var keyboardVisible = false
@@ -144,54 +143,64 @@ struct RootTabView: View {
     }
 
     private var navigationStrip: some View {
-        HStack(spacing: 4) {
-            ForEach(mediaTabs.indices, id: \.self) { index in
-                let page = mediaTabs[index]
-                let active = tab == index
-                Button {
-                    tab = index
-                } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: page.symbol)
-                            .symbolVariant(active ? .fill : .none)
-                            .font(.system(size: 19, weight: active ? .semibold : .regular))
-                            .frame(width: 52, height: 30)
-                            .background(
-                                Capsule()
-                                    .fill(active ? MediaTheme.teal.opacity(0.14) : .clear)
-                                    .overlay(
-                                        Capsule()
-                                            .strokeBorder(active ? MediaTheme.teal.opacity(0.24) : .clear, lineWidth: 0.75)
-                                    )
-                            )
-                            .scaleEffect(active && !reduceMotion ? 1.03 : 1)
-                        Text(page.title)
-                            .font(.caption2.weight(active ? .semibold : .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                    }
-                    .foregroundStyle(active ? MediaTheme.teal : MediaTheme.muted)
-                    .frame(maxWidth: .infinity, minHeight: 54)
-                    .contentShape(Rectangle())
-                    .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.78), value: active)
-                }
-                .buttonStyle(SubtlePressButtonStyle(pressedScale: 0.96, pressedOpacity: 0.88))
-                .accessibilityLabel(page.title)
-                .accessibilityAddTraits(active ? .isSelected : [])
-            }
-        }
-        .frame(maxWidth: 640)
-        .padding(.vertical, 6)
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity)
-        .actionBarSurface()
-        .overlay(alignment: .top) { MediaHairlineDivider() }
+        MediaTabStrip(selection: $tab)
+            .frame(maxWidth: 640)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .background(MediaTheme.canvas.ignoresSafeArea(edges: .bottom))
     }
 
     private func requestPermission() {
         Task { @MainActor in
             authStatus = await photoService.requestAuthorization()
         }
+    }
+}
+
+struct MediaTabStrip: View {
+    @Binding var selection: Int
+    @Namespace private var indicator
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(mediaTabs.indices, id: \.self) { index in
+                let page = mediaTabs[index]
+                let active = selection == index
+                Button {
+                    selection = index
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: page.symbol)
+                            .symbolVariant(active ? .fill : .none)
+                            .font(.system(size: 18, weight: .medium))
+                            .frame(height: 21)
+                        Text(page.title)
+                            .font(.caption2.weight(.semibold))
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    .foregroundStyle(active ? MediaTheme.night : Color.white.opacity(0.88))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background {
+                        if active {
+                            Capsule()
+                                .fill(MediaTheme.highlight)
+                                .matchedGeometryEffect(id: "page", in: indicator)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(SubtlePressButtonStyle(pressedOpacity: 0.92))
+                .accessibilityLabel(page.title)
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+        .animation(reduced ? nil : .spring(response: 0.31, dampingFraction: 0.86), value: selection)
+        .padding(5)
+        .background(MediaTheme.night, in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.13), lineWidth: 1).allowsHitTesting(false))
+        .shadow(color: MediaTheme.shadow, radius: 6, y: 3)
     }
 }
 

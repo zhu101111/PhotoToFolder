@@ -17,15 +17,12 @@ struct DuplicatePhotosCleanerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("扫描来源", selection: $source) {
-                ForEach(Source.allCases, id: \.self) { source in
-                    Text(source.rawValue).tag(source)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-            .disabled(isDeleting)
+            MediaModePicker(title: "扫描来源", options: Source.allCases,
+                            selection: $source, name: \.rawValue,
+                            symbol: { $0 == .album ? "photo.on.rectangle" : "folder" })
+                .padding(.horizontal)
+                .padding(.vertical, 4)
+                .disabled(isDeleting)
 
             switch source {
             case .album:
@@ -42,6 +39,7 @@ struct DuplicatePhotosCleanerView: View {
 }
 
 private struct AlbumDuplicateCleanerView: View {
+    @Environment(\.dynamicTypeSize) private var type
     @State private var albums: [AlbumItem] = []
     @State private var selectedAlbumId: String = "__all__"
     @State private var mediaScope: DuplicateMediaScope = .photosOnly
@@ -188,7 +186,7 @@ private struct AlbumDuplicateCleanerView: View {
                     Spacer()
                 }
             }
-            .foregroundStyle(isScanning ? .red : .accentColor)
+            .buttonStyle(MediaActionStyle(tint: isScanning ? MediaTheme.destructiveFill : MediaTheme.action))
             .disabled(isDeleting)
         } header: {
             Text("扫描设置")
@@ -246,46 +244,39 @@ private struct AlbumDuplicateCleanerView: View {
                 .padding(.vertical, 12)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("发现 \(result.groups.count) 组重复媒体")
-                                .font(.headline)
-                            Text("\(result.suggestedIDs.count) 项可智能勾选 · \(result.groups.filter(\.requiresReview).count) 组需手动核对")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
+                    let review = result.groups.filter(\.requiresReview).count
+                    Label("发现 \(result.groups.count) 组重复媒体", systemImage: "square.on.square")
+                        .font(.headline).foregroundStyle(MediaTheme.ink)
+                    if review > 0 {
+                        Label("\(review) 组需手动核对，请先预览再勾选", systemImage: "eye")
+                            .font(.subheadline.weight(.medium)).foregroundStyle(MediaTheme.orange)
                     }
+                    Text("\(result.suggestedIDs.count) 项可智能勾选 · 每组至少保留一份")
+                        .font(.caption.monospacedDigit()).foregroundStyle(MediaTheme.muted)
 
-                    HStack(spacing: 10) {
+                    let layout = type >= .xxLarge
+                        ? AnyLayout(VStackLayout(spacing: 8))
+                        : AnyLayout(HStackLayout(spacing: 8))
+                    layout {
                         Button {
                             AppHaptics.selection()
                             selectSmartDuplicates(in: result)
                         } label: {
-                            Text("智能选中副本")
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .foregroundStyle(.white)
-                                .background(MediaTheme.action, in: Capsule())
+                            Text("智能选中副本").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(MediaActionStyle())
                         .disabled(result.suggestedIDs.isEmpty)
 
                         Button {
                             AppHaptics.selection()
                             selectedDeleteIds.removeAll()
                         } label: {
-                            Text("全部取消勾选")
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .foregroundStyle(.secondary)
-                                .background(Color.secondary.opacity(0.14), in: Capsule())
+                            Text("全部取消勾选").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(MediaOutlineButtonStyle())
+                        .disabled(selectedDeleteIds.isEmpty)
                     }
-
+                    .font(.subheadline.weight(.semibold))
                 }
                 .padding(.vertical, 4)
                 .disabled(isDeleting)
@@ -466,6 +457,8 @@ private struct DuplicatePhotoCard: View {
     let onPreview: () -> Void
 
     @State private var thumbnail: UIImage?
+    @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = 124
+    private var side: CGFloat { min(max(cardWidth, 118), 208) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -474,7 +467,7 @@ private struct DuplicatePhotoCard: View {
                     Color(.tertiarySystemFill)
                     if let thumbnail {
                         Image(uiImage: thumbnail).resizable().scaledToFill()
-                            .frame(width: 118, height: 118).clipped()
+                            .frame(width: side, height: side).clipped()
                     } else {
                         Image(systemName: descriptor.isVideo ? "video.fill" : "photo")
                             .foregroundStyle(.secondary)
@@ -482,10 +475,11 @@ private struct DuplicatePhotoCard: View {
                     VStack {
                         HStack {
                             Text(isMarkedForDeletion ? "待清理" : isRecommendedKeep ? "建议保留" : "保留")
+                                .lineLimit(1).minimumScaleFactor(0.75)
                                 .font(.caption2.weight(.bold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 6).padding(.vertical, 3)
-                                .background(isMarkedForDeletion ? Color.red : MediaTheme.action, in: Capsule())
+                                .background(isMarkedForDeletion ? MediaTheme.destructiveFill : MediaTheme.action, in: Capsule())
                             Spacer()
                             if descriptor.isFavorite {
                                 Image(systemName: "heart.fill").foregroundStyle(.pink)
@@ -499,17 +493,17 @@ private struct DuplicatePhotoCard: View {
                                     .padding(5).background(.black.opacity(0.55), in: Circle())
                             }
                             Spacer()
-                            MediaSelectionMark(selected: isMarkedForDeletion, onThumbnail: true)
+                            MediaSelectionMark(selected: isMarkedForDeletion, onThumbnail: true, tint: MediaTheme.destructiveFill)
                         }
                     }
                     .padding(6)
                 }
-                .frame(width: 118, height: 118)
+                .frame(width: side, height: side)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(isMarkedForDeletion ? Color.red : Color.clear, lineWidth: 2))
+                    .strokeBorder(isMarkedForDeletion ? MediaTheme.destructiveFill : Color.clear, lineWidth: 2))
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(SubtlePressButtonStyle())
             .accessibilityLabel(descriptor.fileName)
             .accessibilityValue(isMarkedForDeletion ? "已选清理" : "保留")
             .accessibilityAddTraits(isMarkedForDeletion ? .isSelected : [])
@@ -519,13 +513,13 @@ private struct DuplicatePhotoCard: View {
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(width: 118, alignment: .leading)
+                .frame(width: side, alignment: .leading)
 
             Text(formattedDate(descriptor.creationDate))
                 .font(.system(size: 10).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .frame(width: 118, alignment: .leading)
+                .frame(width: side, alignment: .leading)
             Text(ByteCountFormatter.string(fromByteCount: descriptor.fileSize, countStyle: .file))
                 .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             Button(action: onPreview) {
@@ -535,10 +529,12 @@ private struct DuplicatePhotoCard: View {
                 }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(MediaTheme.teal)
-                .frame(width: 118, height: 44)
+                .frame(width: side)
+                .frame(minHeight: 44)
+                .background(MediaTheme.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(SubtlePressButtonStyle())
             .accessibilityLabel("预览 \(descriptor.fileName)")
         }
         .task(id: descriptor.id) {

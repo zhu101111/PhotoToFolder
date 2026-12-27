@@ -40,13 +40,13 @@ enum AppHaptics {
 struct SubtlePressButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var pressedScale: CGFloat = 0.965
-    var pressedOpacity: Double = 0.86
+    var pressedOpacity: Double = 0.92
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(!reduceMotion && configuration.isPressed ? pressedScale : 1.0)
             .opacity(configuration.isPressed ? pressedOpacity : 1.0)
-            .animation(reduceMotion ? nil : .spring(response: configuration.isPressed ? 0.18 : 0.35, dampingFraction: 0.68), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .spring(response: configuration.isPressed ? 0.16 : 0.30, dampingFraction: 0.79), value: configuration.isPressed)
     }
 }
 
@@ -57,7 +57,31 @@ struct SubtleRowButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(!reduceMotion && configuration.isPressed ? 0.986 : 1.0)
             .opacity(configuration.isPressed ? 0.82 : 1.0)
-            .animation(reduceMotion ? nil : .spring(response: configuration.isPressed ? 0.18 : 0.35, dampingFraction: 0.68), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .spring(response: configuration.isPressed ? 0.16 : 0.30, dampingFraction: 0.79), value: configuration.isPressed)
+    }
+}
+
+/// Reserve space for the action, then wrap the summary. At large sizes stack
+/// both, so a long destination or a large count cannot push the button offscreen.
+struct MediaActionRow<Summary: View, Actions: View>: View {
+    @ViewBuilder let summary: () -> Summary
+    @ViewBuilder let actions: () -> Actions
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        let stacked = type >= .xxLarge
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 10))
+        layout {
+            summary().frame(maxWidth: .infinity, alignment: .leading)
+            actions().layoutPriority(1)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .fixedSize(horizontal: false, vertical: true)
+        .actionBarSurface()
+        .overlay(alignment: .top) { MediaHairlineDivider() }
     }
 }
 
@@ -69,11 +93,20 @@ struct MediaActionStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let fill = tint ?? MediaTheme.action
+        let pressed = configuration.isPressed && isEnabled
         let shape = RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
         return configuration.label
             .frame(minWidth: 44, minHeight: 46)
             .foregroundStyle(isEnabled ? .white : MediaTheme.muted)
-            .background(isEnabled ? fill : MediaTheme.secondary, in: shape)
+            .background {
+                shape.fill(isEnabled ? fill : MediaTheme.secondary)
+                    .overlay {
+                        if isEnabled {
+                            shape.fill(LinearGradient(colors: [.white.opacity(pressed ? 0 : 0.08), .clear],
+                                                      startPoint: .top, endPoint: .bottom))
+                        }
+                    }
+            }
             .overlay(
                 shape.strokeBorder(
                     isEnabled ? Color.white.opacity(0.18) : MediaTheme.border,
@@ -85,9 +118,11 @@ struct MediaActionStyle: ButtonStyle {
                 radius: configuration.isPressed ? 2 : 6,
                 y: configuration.isPressed ? 1 : 2
             )
-            .brightness(configuration.isPressed && isEnabled ? -0.06 : 0)
-            .scaleEffect(!reduceMotion && configuration.isPressed && isEnabled ? 0.97 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
+            .brightness(pressed ? -0.06 : 0)
+            .offset(y: !reduceMotion && pressed ? 1.5 : 0)
+            .scaleEffect(!reduceMotion && pressed ? 0.965 : 1)
+            .animation(reduceMotion ? nil : .spring(response: pressed ? 0.14 : 0.30, dampingFraction: 0.78),
+                       value: pressed)
     }
 }
 
@@ -99,7 +134,7 @@ struct MediaOutlineButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
         return configuration.label
-            .frame(minWidth: 44, minHeight: 40)
+            .frame(minWidth: 44, minHeight: 44)
             .foregroundStyle(isEnabled ? foreground : MediaTheme.muted)
             .background(
                 configuration.isPressed ? MediaTheme.secondary : MediaTheme.surface,
@@ -398,7 +433,7 @@ struct MediaSectionTitle: View {
 
     var body: some View {
         Text(title)
-            .font(.subheadline.weight(.semibold))
+            .font(.headline)
             .foregroundStyle(MediaTheme.ink)
             .textCase(nil)
             .padding(.bottom, 3)
@@ -406,47 +441,108 @@ struct MediaSectionTitle: View {
     }
 }
 
+/// Shared by shortcuts and the toolbox. The last odd tool spans both columns.
 struct MediaShortcut: View {
     let kind: MediaMotion
     let title: String
     let detail: String
-    @Environment(\.colorScheme) private var scheme
+    var wide = false
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
-                        .fill(kind.color.opacity(scheme == .dark ? 0.14 : 0.09))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
-                                .strokeBorder(kind.color.opacity(scheme == .dark ? 0.22 : 0.14), lineWidth: 0.65)
-                        )
-                    MotionIcon(kind: kind, size: 38)
+        let row = wide || type >= .xxLarge
+        let layout = row
+            ? AnyLayout(HStackLayout(spacing: 12))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+        layout {
+            HStack {
+                MotionIcon(kind: kind, size: 46)
+                if !row {
+                    Spacer(minLength: 0)
+                    arrow
                 }
-                .frame(width: 46, height: 46)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(MediaTheme.muted.opacity(0.75))
-                    .padding(.top, 4)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(MediaTheme.ink)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(MediaTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(title).font(.headline).foregroundStyle(MediaTheme.ink)
+                Text(detail).font(.caption).foregroundStyle(MediaTheme.muted)
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if row { arrow }
         }
         .multilineTextAlignment(.leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
+        .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .mediaSurface(cornerRadius: MediaRadius.lg)
+        .modifier(MediaIllustrationSurface(kind: kind))
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var arrow: some View {
+        Image(systemName: "arrow.up.right")
+            .font(.system(size: 11, weight: .bold))
+            .frame(width: 25, height: 25)
+            .foregroundStyle(kind.color)
+            .background(kind.color.opacity(0.09), in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+/// The selected background follows the binding, even for programmatic changes.
+/// Keep the two buttons independent inside List rows and when using VoiceOver.
+struct MediaModePicker<Option: Hashable>: View {
+    let title: String
+    let options: [Option]
+    @Binding var selection: Option
+    let name: (Option) -> String
+    let symbol: (Option) -> String
+    @Namespace private var indicator
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        let layout = type >= .xxLarge
+            ? AnyLayout(VStackLayout(spacing: 3))
+            : AnyLayout(HStackLayout(spacing: 3))
+        layout {
+            ForEach(options, id: \.self) { option in
+                let active = option == selection
+                Button {
+                    guard !active else { return }
+                    AppHaptics.selection()
+                    selection = option
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: symbol(option))
+                            .symbolVariant(active ? .fill : .none)
+                        Text(name(option)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(active ? MediaTheme.teal : MediaTheme.muted)
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background {
+                        if active {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(MediaTheme.surfaceElevated)
+                                .shadow(color: MediaTheme.shadow, radius: 3, y: 1)
+                                .matchedGeometryEffect(id: "option", in: indicator)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(SubtlePressButtonStyle())
+                .accessibilityLabel(name(option))
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(MediaTheme.secondary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .animation(reduced ? nil : .spring(response: 0.29, dampingFraction: 0.88), value: selection)
+        .opacity(enabled ? 1 : 0.65)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
     }
 }
 
@@ -482,12 +578,13 @@ struct MediaPreviewButton: View {
 struct MediaSelectionMark: View {
     let selected: Bool
     var onThumbnail = false
+    var tint = MediaTheme.action
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
             Circle().fill(onThumbnail ? Color.black.opacity(0.28) : (selected ? .clear : MediaTheme.surface))
-            Circle().fill(MediaTheme.action)
+            Circle().fill(tint)
                 .overlay(Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Color.white))
                 .scaleEffect(reduceMotion || selected ? 1 : 0.45)
@@ -496,7 +593,7 @@ struct MediaSelectionMark: View {
         .frame(width: 24, height: 24)
         .overlay(
             Circle().strokeBorder(
-                onThumbnail ? Color.white.opacity(0.92) : (selected ? MediaTheme.action : MediaTheme.inputBorder),
+                onThumbnail ? Color.white.opacity(0.92) : (selected ? tint : MediaTheme.inputBorder),
                 lineWidth: 1.4
             )
         )

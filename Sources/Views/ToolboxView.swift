@@ -13,6 +13,14 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
         return items
     }
 
+    /// Every tool after the featured one must have a destination, even on an incomplete row.
+    static func rows(afterFirst items: [Self], columns: Int) -> [[Self]] {
+        let width = max(columns, 1)
+        return stride(from: 1, to: items.count, by: width).map { start in
+            Array(items[start..<min(start + width, items.count)])
+        }
+    }
+
     var name: String {
         switch self {
         case .player: return "本地播放器"
@@ -28,10 +36,10 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .player: return "浏览文件夹，接着上次的进度播放"
-        case .cleanup: return "对比重复照片和视频"
-        case .brokenMedia: return "清理打不开或残缺的图/视频"
-        case .organize: return "按各自年份与月份归档"
+        case .player: return "打开文件夹，继续上次播放"
+        case .cleanup: return "对比相册或文件夹里的副本"
+        case .brokenMedia: return "检查打不开的照片与视频"
+        case .organize: return "按年、月归档文件"
         case .dates: return "从文件名还原日期"
         case .converter: return "将视频转为 MP4"
         case .live: return "合成、拆分与 GIF"
@@ -85,7 +93,7 @@ enum ToolboxItem: String, CaseIterable, Identifiable {
 
 struct ToolboxView: View {
     @AppStorage("toolbox.order.v1") private var saved = ""
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editing = false
     @State private var didSave = false
@@ -103,21 +111,27 @@ struct ToolboxView: View {
         let items = ToolboxItem.ordered(saved)
         NavigationStack(path: $path) {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 15) {
+                VStack(alignment: .leading, spacing: 12) {
                     if let first = items.first { tile(first, featured: true) }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
-                                             count: typeSize >= .xxLarge ? 1 : 2), spacing: 12) {
-                        ForEach(Array(items.dropFirst())) { item in
-                            tile(item, featured: false)
-                                .contextMenu {
-                                    Button {
-                                        AppHaptics.mediumAction()
-                                        saved = item.pinned(in: items)
-                                        savedFeedback = UUID()
-                                    } label: { Label("置顶为大卡片", systemImage: "pin") }
+                    let columns = typeSize >= .xxLarge ? 1 : (widthClass == .regular ? 3 : 2)
+                    Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+                        ForEach(ToolboxItem.rows(afterFirst: items, columns: columns), id: \.self) { row in
+                            GridRow {
+                                ForEach(row) { item in
+                                    tile(item, featured: false, wide: row.count == 1)
+                                        .gridCellColumns(row.count == 1 ? columns : 1)
+                                        .contextMenu {
+                                            Button {
+                                                AppHaptics.mediumAction()
+                                                saved = item.pinned(in: items)
+                                                savedFeedback = UUID()
+                                            } label: { Label("置顶为大卡片", systemImage: "pin") }
+                                        }
                                 }
+                            }
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     MediaSectionTitle("记录与维护").padding(.top, 10)
                     VStack(spacing: 0) {
                         NavigationLink { ImportHistoryView() } label: {
@@ -131,7 +145,7 @@ struct ToolboxView: View {
                 }
                 .buttonStyle(SubtleRowButtonStyle())
                 .frame(maxWidth: 660)
-                .padding(.horizontal, 20).padding(.vertical, 18)
+                .padding(.horizontal, 16).padding(.vertical, 12)
                 .frame(maxWidth: .infinity)
                 .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: saved)
             }
@@ -199,7 +213,7 @@ struct ToolboxView: View {
         }
     }
 
-    private func tile(_ item: ToolboxItem, featured: Bool) -> some View {
+    private func tile(_ item: ToolboxItem, featured: Bool, wide: Bool = false) -> some View {
         Button {
             AppHaptics.lightTap()
             path.append(item)
@@ -208,53 +222,16 @@ struct ToolboxView: View {
                 MediaBanner(kind: item.motion, title: item.name, detail: item.subtitle,
                             action: item == .player ? "打开媒体库" : "打开工具")
             } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
-                                .fill(item.motion.color.opacity(scheme == .dark ? 0.14 : 0.09))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
-                                        .strokeBorder(item.motion.color.opacity(scheme == .dark ? 0.22 : 0.14), lineWidth: 0.65)
-                                )
-                            MotionIcon(kind: item.motion, size: 46)
-                        }
-                        .frame(width: 56, height: 56)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(MediaTheme.muted.opacity(0.70))
-                            .padding(.top, 4)
-                    }
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(item.name)
-                            .font(.headline)
-                            .foregroundStyle(MediaTheme.ink)
-                        Text(item.subtitle)
-                            .font(.caption)
-                            .foregroundStyle(MediaTheme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                .padding(.horizontal, 15)
-                .padding(.vertical, 14)
-                .frame(maxWidth: .infinity, minHeight: 142, alignment: .topLeading)
-                .mediaSurface(cornerRadius: MediaRadius.lg)
-                .contentShape(Rectangle())
+                MediaShortcut(kind: item.motion, title: item.name, detail: item.subtitle, wide: wide)
             }
         }
         .buttonStyle(SubtlePressButtonStyle())
+        .accessibilityIdentifier("tool.\(item.rawValue)")
     }
 
     private func utility(_ title: String, kind: MediaMotion) -> some View {
         HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(kind.color.opacity(scheme == .dark ? 0.14 : 0.09))
-                MotionIcon(kind: kind, size: 32)
-            }
-            .frame(width: 40, height: 40)
+            MotionIcon(kind: kind, size: 36)
             Text(title)
                 .font(.body.weight(.medium))
                 .foregroundStyle(MediaTheme.ink)

@@ -171,13 +171,10 @@ struct FolderImportView: View {
 
     private var destinationModeSection: some View {
         Section {
-            Picker("导入目标", selection: $viewModel.options.destinationMode) {
-                ForEach(ImportDestinationMode.allCases) { mode in
-                    Text(mode.displayName).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.vertical, 2)
+            MediaModePicker(title: "导入目标", options: ImportDestinationMode.allCases,
+                            selection: $viewModel.options.destinationMode, name: \.displayName,
+                            symbol: { $0 == .photoLibrary ? "photo.on.rectangle" : "folder" })
+                .mediaFeatureRow()
 
             if viewModel.isFolderSyncMode {
                 Button {
@@ -551,8 +548,11 @@ struct FolderImportView: View {
                             .foregroundStyle(MediaTheme.teal)
                             .background(MediaTheme.teal.opacity(0.10), in: Capsule())
                             .overlay(Capsule().strokeBorder(MediaTheme.teal.opacity(0.22), lineWidth: 0.65))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(SubtlePressButtonStyle())
+                    .layoutPriority(1)
                 }
                 .padding(.vertical, 2)
             }
@@ -602,89 +602,81 @@ struct FolderImportView: View {
     }
 
     private var bottomBar: some View {
-        VStack(spacing: 0) {
-            MediaHairlineDivider()
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    let selectedCount = viewModel.selectedFilesForImport.count
-                    let pendingCount = viewModel.selectedPendingCount
-                    let relocateCount = viewModel.selectedRelocateCount
-                    let skippedCount = viewModel.selectedAlreadyImportedCount
+        MediaActionRow {
+            VStack(alignment: .leading, spacing: 2) {
+                let selectedCount = viewModel.selectedFilesForImport.count
+                let pendingCount = viewModel.selectedPendingCount
+                let relocateCount = viewModel.selectedRelocateCount
+                let skippedCount = viewModel.selectedAlreadyImportedCount
 
-                    if viewModel.isFolderSyncMode && viewModel.destinationFolderURL == nil {
-                        Text("尚未选择目标文件夹")
+                if viewModel.isFolderSyncMode && viewModel.destinationFolderURL == nil {
+                    Text("尚未选择目标文件夹")
+                        .font(.subheadline.weight(.semibold))
+                    Text("请在「保存位置」中选择文件夹")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if viewModel.isScanning {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text("正在扫描文件夹…").font(.subheadline)
+                    }
+                } else if viewModel.scanResult != nil {
+                    if viewModel.options.incrementalSkip && (skippedCount > 0 || relocateCount > 0) {
+                        Text(
+                            relocateCount > 0
+                                ? "新增 \(pendingCount) · 移动 \(relocateCount) · 跳过 \(skippedCount)"
+                                : "新增 \(pendingCount) 项 · 跳过 \(skippedCount) 项"
+                        )
                             .font(.subheadline.weight(.semibold))
-                        Text("请在「保存位置」中选择文件夹")
+                            .monospacedDigit()
+                        Text(pendingCount > 0
+                             ? "需要空间 \(formattedBytes(viewModel.selectedPendingBytes))"
+                             : (relocateCount > 0
+                                ? "只移动已有文件"
+                                : "所选文件均已存在于目标中"))
+                            .font(.caption)
+                            .foregroundStyle((pendingCount > 0 || relocateCount > 0) ? Color.secondary : Color.green)
+                            .monospacedDigit()
+                    } else {
+                        Text("已选 \(viewModel.selectedGroupIds.count) 组 · \(selectedCount) 个文件")
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                        Text("预计体积 \(formattedBytes(viewModel.selectedTotalBytes))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                    } else if viewModel.isScanning {
-                        HStack {
-                            ProgressView().controlSize(.small)
-                            Text("正在扫描文件夹…").font(.subheadline)
-                        }
-                    } else if viewModel.scanResult != nil {
-                        if viewModel.options.incrementalSkip && (skippedCount > 0 || relocateCount > 0) {
-                            Text(
-                                relocateCount > 0
-                                    ? "新增 \(pendingCount) · 移动 \(relocateCount) · 跳过 \(skippedCount)"
-                                    : "新增 \(pendingCount) 项 · 跳过 \(skippedCount) 项"
-                            )
-                                .font(.subheadline.weight(.semibold))
-                                .monospacedDigit()
-                            Text(pendingCount > 0
-                                 ? "需要空间 \(formattedBytes(viewModel.selectedPendingBytes))"
-                                 : (relocateCount > 0
-                                    ? "只移动已有文件"
-                                    : "所选文件均已存在于目标中"))
-                                .font(.caption)
-                                .foregroundStyle((pendingCount > 0 || relocateCount > 0) ? Color.secondary : Color.green)
-                                .monospacedDigit()
-                        } else {
-                            Text("已选 \(viewModel.selectedGroupIds.count) 组 · \(selectedCount) 个文件")
-                                .font(.subheadline.weight(.semibold))
-                                .monospacedDigit()
-                            Text("预计体积 \(formattedBytes(viewModel.selectedTotalBytes))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                    } else {
-                        Text("等待扫描结果")
-                            .font(.subheadline.weight(.semibold))
-                        Text("正在读取文件夹信息…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
                     }
+                } else {
+                    Text("等待扫描结果")
+                        .font(.subheadline.weight(.semibold))
+                    Text("正在读取文件夹信息…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-
-                Spacer()
-
-                Button {
-                    AppHaptics.mediumAction()
-                    if viewModel.isFolderSyncMode && viewModel.destinationFolderURL == nil {
-                        activePicker = .destination
-                    } else if let reminder = viewModel.livePhotoReminderForSelectedGroups() {
-                        pendingLivePhotoReminder = reminder
-                    } else {
-                        viewModel.startImport()
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: viewModel.isFolderSyncMode ? (viewModel.selectedRelocateCount > 0 ? "arrow.triangle.2.circlepath" : "doc.on.doc") : "square.and.arrow.down")
-                            .font(.subheadline.weight(.semibold))
-                        Text(primaryActionTitle)
-                            .font(.headline)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                }
-                .buttonStyle(MediaActionStyle())
-                .disabled(!viewModel.canStartImport && viewModel.sourceFolderURL != nil && (!viewModel.isFolderSyncMode || viewModel.destinationFolderURL != nil))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+        } actions: {
+            Button {
+                AppHaptics.mediumAction()
+                if viewModel.isFolderSyncMode && viewModel.destinationFolderURL == nil {
+                    activePicker = .destination
+                } else if let reminder = viewModel.livePhotoReminderForSelectedGroups() {
+                    pendingLivePhotoReminder = reminder
+                } else {
+                    viewModel.startImport()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: viewModel.isFolderSyncMode ? (viewModel.selectedRelocateCount > 0 ? "arrow.triangle.2.circlepath" : "doc.on.doc") : "square.and.arrow.down")
+                        .font(.subheadline.weight(.semibold))
+                    Text(primaryActionTitle)
+                        .font(.headline)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+            }
+            .buttonStyle(MediaActionStyle())
+            .disabled(!viewModel.canStartImport && viewModel.sourceFolderURL != nil && (!viewModel.isFolderSyncMode || viewModel.destinationFolderURL != nil))
         }
-        .actionBarSurface()
     }
 
     private func groupSubtitle(_ group: ImportFolderGroup) -> String {

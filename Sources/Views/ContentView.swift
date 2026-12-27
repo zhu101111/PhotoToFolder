@@ -342,7 +342,7 @@ struct ContentView: View {
                     if viewModel.destinationURL == nil { requestedShortcut = .library; showFolderPicker = true }
                     else { showAssetPicker = true }
                 } label: {
-                    MediaShortcut(kind: .photos, title: "从图库挑选", detail: "自由选择照片和视频")
+                    MediaShortcut(kind: .photos, title: "从图库挑选", detail: "自选照片与视频")
                 }
             }
             .buttonStyle(SubtlePressButtonStyle())
@@ -380,60 +380,52 @@ struct ContentView: View {
     }
 
     private var bottomActionBar: some View {
-        VStack(spacing: 0) {
-            MediaHairlineDivider()
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("已选 \(viewModel.selectedAlbumIds.count) 个相簿")
-                        .font(.subheadline.weight(.semibold))
-                    if viewModel.isEstimatingPreflight {
-                        HStack {
-                            ProgressView().controlSize(.mini)
-                            Text("正在核对已导出项目").font(.caption).foregroundStyle(.secondary)
-                        }
-                    } else if let estimate = viewModel.preflightEstimate {
-                        if estimate.pendingAssets == 0 && estimate.alreadyExportedAssets > 0 {
-                            Text("所选 \(estimate.alreadyExportedAssets) 项均已存在于目标中")
-                                .font(.caption)
-                                .foregroundStyle(MediaTheme.success)
-                                .monospacedDigit()
-                        } else {
-                            Text("待新增 \(estimate.pendingAssets) 项 · 跳过 \(estimate.alreadyExportedAssets) 项")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
+        MediaActionRow {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("已选 \(viewModel.selectedAlbumIds.count) 个相簿")
+                    .font(.subheadline.weight(.semibold))
+                if viewModel.isEstimatingPreflight {
+                    HStack {
+                        ProgressView().controlSize(.mini)
+                        Text("正在核对已导出项目").font(.caption).foregroundStyle(.secondary)
+                    }
+                } else if let estimate = viewModel.preflightEstimate {
+                    if estimate.pendingAssets == 0 && estimate.alreadyExportedAssets > 0 {
+                        Text("所选 \(estimate.alreadyExportedAssets) 项均已存在于目标中")
+                            .font(.caption)
+                            .foregroundStyle(MediaTheme.success)
+                            .monospacedDigit()
                     } else {
-                        Text(viewModel.destinationURL == nil ? "请先选择保存位置" : "共 \(viewModel.selectedAssetCount) 项")
+                        Text("待新增 \(estimate.pendingAssets) 项 · 跳过 \(estimate.alreadyExportedAssets) 项")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
+                } else {
+                    Text(viewModel.destinationURL == nil ? "请先选择保存位置" : "共 \(viewModel.selectedAssetCount) 项")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
                 }
-
-                Spacer()
-
-                Button {
-                    AppHaptics.mediumAction()
-                    if viewModel.destinationURL == nil { showFolderPicker = true }
-                    else { viewModel.startAlbumExport() }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.subheadline.weight(.semibold))
-                        Text(viewModel.destinationURL == nil ? "选保存位置" : "导出相簿")
-                            .font(.headline)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                }
-                .buttonStyle(MediaActionStyle())
-                .disabled(viewModel.destinationURL != nil && !viewModel.canStartExport)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+        } actions: {
+            Button {
+                AppHaptics.mediumAction()
+                if viewModel.destinationURL == nil { showFolderPicker = true }
+                else { viewModel.startAlbumExport() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.subheadline.weight(.semibold))
+                    Text(viewModel.destinationURL == nil ? "选保存位置" : "导出相簿")
+                        .font(.headline)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+            }
+            .buttonStyle(MediaActionStyle())
+            .disabled(viewModel.destinationURL != nil && !viewModel.canStartExport)
         }
-        .actionBarSurface()
     }
 
     private var optionsSheet: some View {

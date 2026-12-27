@@ -56,6 +56,32 @@ final class DuplicateCleanupUITests: XCTestCase {
         XCTAssertTrue(app.buttons["IMG_1202.JPG"].isSelected)
     }
 
+    func testSwitchSourcesAndReturnThroughToolbox() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--media-preview-3", "--screen-cleanup-album", "--test-controls",
+                               "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        defer { app.terminate() }
+        let cleanup = app.buttons["duplicates.cleanup"]
+        XCTAssertTrue(cleanup.waitForExistence(timeout: 30))
+        app.buttons["文件夹"].tap()
+        XCTAssertTrue(app.buttons["扫描重复文件"].waitForExistence(timeout: 8))
+        app.buttons["相册"].tap()
+        XCTAssertTrue(cleanup.waitForExistence(timeout: 8))
+        XCTAssertTrue(cleanup.isHittable)
+        app.buttons["文件夹导入"].tap()
+        XCTAssertTrue(app.buttons["另一文件夹"].waitForExistence(timeout: 8))
+        app.buttons["另一文件夹"].tap()
+        app.buttons["苹果相册"].tap()
+        app.buttons["工具箱"].tap()
+        XCTAssertTrue(cleanup.waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["tool.cleanup"].waitForExistence(timeout: 8))
+        app.buttons["tool.cleanup"].tap()
+        XCTAssertTrue(cleanup.waitForExistence(timeout: 8))
+    }
+
     func testFolderImportCanPreviewWithoutLosingSelection() {
         continueAfterFailure = false
         let app = XCUIApplication()

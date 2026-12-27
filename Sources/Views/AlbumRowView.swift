@@ -8,10 +8,11 @@ struct AlbumRowView: View {
     let onToggle: () -> Void
     var onPreview: (() -> Void)? = nil
 
+    @Environment(\.dynamicTypeSize) private var type
     @State private var thumbnail: UIImage?
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             Button {
                 AppHaptics.selection()
                 onToggle()
@@ -31,7 +32,7 @@ struct AlbumRowView: View {
                                 .foregroundStyle(MediaTheme.muted)
                         }
                     }
-                    .frame(width: 50, height: 50)
+                    .frame(width: 46, height: 46)
                     .clipShape(RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: MediaRadius.md, style: .continuous)
@@ -45,7 +46,8 @@ struct AlbumRowView: View {
                         Text(album.title)
                             .font(.body.weight(.medium))
                             .foregroundStyle(MediaTheme.ink)
-                            .lineLimit(1)
+                            .lineLimit(type.isAccessibilitySize ? nil : 2)
+                            .truncationMode(.middle)
                         Text("\(album.assetCount) 个项目")
                             .font(.footnote)
                             .foregroundStyle(MediaTheme.muted)
@@ -57,7 +59,7 @@ struct AlbumRowView: View {
                 .padding(.vertical, 3)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(SubtleRowButtonStyle())
             .accessibilityAddTraits(isSelected ? .isSelected : [])
 
             if let onPreview {
@@ -67,7 +69,7 @@ struct AlbumRowView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "eye")
-                        Text("预览")
+                        if type < .xxLarge { Text("预览") }
                     }
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
@@ -75,10 +77,11 @@ struct AlbumRowView: View {
                     .foregroundStyle(MediaTheme.teal)
                     .background(MediaTheme.teal.opacity(0.10), in: Capsule())
                     .overlay(Capsule().strokeBorder(MediaTheme.teal.opacity(0.22), lineWidth: 0.65))
-                    .frame(minHeight: 40)
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(SubtlePressButtonStyle())
+                .layoutPriority(1)
                 .accessibilityLabel("预览 \(album.title)")
             }
 
@@ -87,7 +90,7 @@ struct AlbumRowView: View {
                 onToggle()
             } label: {
                 MediaSelectionMark(selected: isSelected)
-                    .frame(width: 32, height: 40)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
