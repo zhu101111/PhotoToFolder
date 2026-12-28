@@ -46,7 +46,7 @@ struct SubtlePressButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(!reduceMotion && configuration.isPressed ? pressedScale : 1.0)
             .opacity(configuration.isPressed ? pressedOpacity : 1.0)
-            .animation(reduceMotion ? nil : .spring(response: configuration.isPressed ? 0.16 : 0.30, dampingFraction: 0.79), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .easeOut(duration: configuration.isPressed ? 0.12 : 0.20), value: configuration.isPressed)
     }
 }
 
@@ -57,7 +57,7 @@ struct SubtleRowButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(!reduceMotion && configuration.isPressed ? 0.986 : 1.0)
             .opacity(configuration.isPressed ? 0.82 : 1.0)
-            .animation(reduceMotion ? nil : .spring(response: configuration.isPressed ? 0.16 : 0.30, dampingFraction: 0.79), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .easeOut(duration: configuration.isPressed ? 0.12 : 0.20), value: configuration.isPressed)
     }
 }
 
@@ -121,8 +121,7 @@ struct MediaActionStyle: ButtonStyle {
             .brightness(pressed ? -0.06 : 0)
             .offset(y: !reduceMotion && pressed ? 1.5 : 0)
             .scaleEffect(!reduceMotion && pressed ? 0.965 : 1)
-            .animation(reduceMotion ? nil : .spring(response: pressed ? 0.14 : 0.30, dampingFraction: 0.78),
-                       value: pressed)
+            .animation(reduceMotion ? nil : .easeOut(duration: pressed ? 0.12 : 0.20), value: pressed)
     }
 }
 

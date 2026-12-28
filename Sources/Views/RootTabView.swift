@@ -146,9 +146,10 @@ struct RootTabView: View {
         MediaTabStrip(selection: $tab)
             .frame(maxWidth: 640)
             .padding(.horizontal, 14)
-            .padding(.vertical, 6)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
-            .background(MediaTheme.canvas.ignoresSafeArea(edges: .bottom))
+            .background(.ultraThinMaterial)
+            .overlay(alignment: .top) { MediaHairlineDivider() }
     }
 
     private func requestPermission() {
@@ -160,7 +161,6 @@ struct RootTabView: View {
 
 struct MediaTabStrip: View {
     @Binding var selection: Int
-    @Namespace private var indicator
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
@@ -169,7 +169,15 @@ struct MediaTabStrip: View {
                 let page = mediaTabs[index]
                 let active = selection == index
                 Button {
-                    selection = index
+                    guard selection != index else { return }
+                    AppHaptics.selection()
+                    if reduced {
+                        selection = index
+                    } else {
+                        withAnimation(.easeOut(duration: 0.22)) {
+                            selection = index
+                        }
+                    }
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: page.symbol)
@@ -183,24 +191,27 @@ struct MediaTabStrip: View {
                     .foregroundStyle(active ? MediaTheme.night : Color.white.opacity(0.88))
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .background {
-                        if active {
-                            Capsule()
-                                .fill(MediaTheme.highlight)
-                                .matchedGeometryEffect(id: "page", in: indicator)
-                        }
+                        Capsule()
+                            .fill(MediaTheme.highlight)
+                            .opacity(active ? 1 : 0)
+                            .scaleEffect(active ? 1 : 0.92)
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(SubtlePressButtonStyle(pressedOpacity: 0.92))
+                .buttonStyle(SubtlePressButtonStyle(pressedOpacity: 0.94))
                 .accessibilityLabel(page.title)
                 .accessibilityAddTraits(active ? .isSelected : [])
+                .animation(reduced ? nil : .easeOut(duration: 0.22), value: active)
             }
         }
-        .animation(reduced ? nil : .spring(response: 0.31, dampingFraction: 0.86), value: selection)
-        .padding(5)
-        .background(MediaTheme.night, in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.13), lineWidth: 1).allowsHitTesting(false))
-        .shadow(color: MediaTheme.shadow, radius: 6, y: 3)
+        .padding(4)
+        .background {
+            Capsule()
+                .fill(.ultraThinMaterial)
+                .overlay(Capsule().fill(MediaTheme.night.opacity(0.86)))
+        }
+        .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.75).allowsHitTesting(false))
+        .shadow(color: MediaTheme.shadow.opacity(0.72), radius: 4, y: 2)
     }
 }
 

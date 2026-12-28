@@ -197,6 +197,7 @@ struct MediaBanner: View {
         .clipShape(shape)
         .overlay(shape.strokeBorder(.white.opacity(0.15), lineWidth: 1))
         .shadow(color: MediaTheme.shadow, radius: 9, y: 4)
+        .compositingGroup()
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
