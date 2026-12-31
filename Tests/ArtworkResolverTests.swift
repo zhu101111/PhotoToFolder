@@ -132,6 +132,19 @@ final class ArtworkResolverTests: XCTestCase {
         model.showXPreviewSheet = false
     }
 
+    func testPreviewAndDownloadUseConsistentArtworkHeaders() throws {
+        let url = try XCTUnwrap(URL(string: "https://i.pximg.net/img-original/42_p1.jpg"))
+        let ref = SupportedWebPlatform.pixiv.defaultReferer
+        let preview = DirectMediaDownloadService.mediaRequest(url: url, referer: ref, timeout: 15)
+        let options = DownloadOptions(customReferer: "https://example.com/", customCookie: "test=1")
+        let download = DirectMediaDownloadService().buildRequest(url: url, options: options, overrideReferer: nil)
+        XCTAssertEqual(download.value(forHTTPHeaderField: "Referer"), ref)
+        XCTAssertEqual(preview.value(forHTTPHeaderField: "Referer"), ref)
+        XCTAssertNotNil(preview.value(forHTTPHeaderField: "User-Agent"))
+        XCTAssertEqual(preview.value(forHTTPHeaderField: "User-Agent"), download.value(forHTTPHeaderField: "User-Agent"))
+        XCTAssertNil(download.value(forHTTPHeaderField: "Cookie"))
+    }
+
     func testArtworkDirectLinkAndFolder() throws {
         let url = try XCTUnwrap(URL(string: "https://i.pximg.net/img-original/42_p1.png"))
         XCTAssertFalse(DirectLinkParser.requiresEmbeddedBrowser(url))

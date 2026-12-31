@@ -32,8 +32,7 @@ struct MediaPreviewImage<Content: View>: View {
     }
 
     nonisolated private static func load(_ url: URL, referer: String, size: Int) async -> UIImage? {
-        var request = URLRequest(url: url, timeoutInterval: 15)
-        request.setValue(referer, forHTTPHeaderField: "Referer")
+        let request = DirectMediaDownloadService.mediaRequest(url: url, referer: referer, timeout: 15)
         do {
             let (file, response) = try await URLSession.shared.download(for: request)
             defer { try? FileManager.default.removeItem(at: file) }

@@ -391,20 +391,30 @@ final class DirectMediaDownloadService: @unchecked Sendable {
         )
     }
 
-    private func buildRequest(
+    static func mediaRequest(url: URL, referer: String?, timeout: TimeInterval) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+            forHTTPHeaderField: "User-Agent"
+        )
+        request.setValue(referer, forHTTPHeaderField: "Referer")
+        return request
+    }
+
+    func buildRequest(
         url: URL,
         options: DownloadOptions,
         overrideReferer: String?,
         overrideCookie: String? = nil,
         suppressReferer: Bool = false
     ) -> URLRequest {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)
-        request.setValue(
-            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-            forHTTPHeaderField: "User-Agent"
-        )
+        // The four image CDNs do not require account cookies or unrelated saved header overrides.
+        let site = ArtworkLink.mediaSite(url)
+        var request = Self.mediaRequest(url: url, referer: suppressReferer ? nil : site?.defaultReferer, timeout: 45)
         request.setValue("*/*", forHTTPHeaderField: "Accept")
         request.setValue("zh-CN,zh-Hans;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+
+        if site != nil { return request }
 
         if !suppressReferer {
             let customRef = options.customReferer.trimmingCharacters(in: .whitespacesAndNewlines)
