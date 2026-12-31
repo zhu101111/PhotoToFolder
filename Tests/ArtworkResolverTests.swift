@@ -52,6 +52,16 @@ final class ArtworkResolverTests: XCTestCase {
         XCTAssertTrue(post.mediaItems.allSatisfy { $0.overrideReferer == "https://www.pixiv.net/" && !$0.isVideo })
     }
 
+    func testBrowserAndPastedPixivLinksReturnSameOriginals() throws {
+        let browser = try PixivStudio.capturedPages(id: "42", data: pages)
+        let post = try ArtworkResolver.pixiv(id: "42", pages: pages)
+        XCTAssertEqual(browser.map(\.primaryURL), post.mediaItems.map(\.mediaURL))
+        XCTAssertEqual(browser.map(\.suggestedFileName), post.mediaItems.map(\.suggestedFileName))
+        XCTAssertTrue(browser.allSatisfy { $0.sourcePageURL == post.originalURL && $0.platform == .pixiv })
+        XCTAssertEqual(browser.last?.title, "Pixiv 42 · 第 2 页")
+        XCTAssertThrowsError(try PixivStudio.capturedPages(id: "42", data: Data("null".utf8)))
+    }
+
     func testPixivRejectsErrorsAnimationAndUntrustedURLs() {
         for invalid in [#"{"error":true,"body":[]}"#, #"<html>login</html>"#,
                         #"{"error":false,"body":[{"urls":{"original":"https://badpximg.net/img-original/42_p0.jpg"}}]}"#,

@@ -1,13 +1,23 @@
-import SwiftUI
-import PhotosUI
 import WebKit
-import AVFoundation
-import ImageIO
+
+extension PixivStudio {
+    static func capturedPages(id: String, data: Data) throws -> [CapturedMediaItem] {
+        let post = try ArtworkResolver.pixiv(id: id, pages: data)
+        return post.mediaItems.enumerated().map { index, media in
+            CapturedMediaItem(id: media.id, platform: .pixiv, kind: .image,
+                title: "Pixiv \(id) · 第 \(index + 1) 页", author: nil, primaryURL: media.mediaURL,
+                pairedVideoURL: nil, thumbnailURL: media.thumbnailURL, qualityOptions: [],
+                suggestedFileName: media.suggestedFileName, referer: media.overrideReferer,
+                sourcePageURL: post.originalURL, capturedAt: Date())
+        }
+    }
+}
 
 extension WebBrowserController {
     func loadPixivOriginals() async {
-        guard let page = webView.url, let id = PixivStudio.artwork(page) else {
-            statusBanner = "请先打开 Pixiv 作品详情页"; return
+        guard let id = PixivStudio.artwork(webView.url) else {
+            statusBanner = "请先打开 Pixiv 作品详情页"
+            return
         }
         guard originalRequest == nil else { return }
         let request = UUID()
@@ -16,35 +26,28 @@ extension WebBrowserController {
         defer {
             if originalRequest == request { originalRequest = nil }
         }
-        do {
-            let result = try await webView.callAsyncJavaScript("""
-            if(location.origin !== 'https://www.pixiv.net') return [];
-            const r = await fetch('/ajax/illust/' + work + '/pages', {credentials:'same-origin'});
-            if(!r.ok) return [];
-            const j = await r.json();
-            if(j.error || !Array.isArray(j.body)) return [];
-            return j.body.map(p => [p.urls.original, p.urls.small || p.urls.regular || p.urls.original]);
-            """, arguments: ["work":id], in: nil, in: .defaultClient)
-            guard originalRequest == request, !Task.isCancelled, PixivStudio.artwork(webView.url) == id else { return }
-            let rows = result as? [[String]] ?? []
-            var pages: [CapturedMediaItem] = []
-            for (i,row) in rows.enumerated() where row.count == 2 {
-                guard let u = PixivStudio.original(row[0]) else { continue }
-                let key = "pixiv_\(id)_p\(i)"
-                pages.append(CapturedMediaItem(id: key, platform: .pixiv, kind: .image,
-                    title: "Pixiv \(id) · 第 \(i+1) 页", author: nil, primaryURL: u, pairedVideoURL: nil,
-                    thumbnailURL: PixivStudio.original(row[1]), qualityOptions: [],
-                    suggestedFileName: key + "." + u.pathExtension, referer: SupportedWebPlatform.pixiv.defaultReferer,
-                    sourcePageURL: page, capturedAt: Date()))
+
+        // Explicitly receive the completion result. The overload with a default nil handler returns Void.
+        let payload: String? = await withCheckedContinuation { continuation in
+            webView.callAsyncJavaScript("""
+            if (location.origin !== 'https://www.pixiv.net') return null;
+            const response = await fetch('/ajax/illust/' + work + '/pages', {credentials:'same-origin'});
+            return response.ok ? await response.text() : null;
+            """, arguments: ["work": id], in: nil, in: .defaultClient) { result in
+                continuation.resume(returning: (try? result.get()) as? String)
             }
-            guard !pages.isEmpty else { statusBanner = "无可用原图，请检查作品权限或登录状态"; bannerMood = .failure; return }
+        }
+        guard originalRequest == request, !Task.isCancelled, PixivStudio.artwork(webView.url) == id else { return }
+        do {
+            guard let payload else { throw ArtworkError.unavailable(.pixiv) }
+            let pages = try PixivStudio.capturedPages(id: id, data: Data(payload.utf8))
             let keys = Set(pages.map(\.id))
-            capturedItems = pages + capturedItems.filter { !keys.contains($0.id) }
+            let originals = Set(pages.map(\.primaryURL))
+            capturedItems = pages + capturedItems.filter { !keys.contains($0.id) && !originals.contains($0.primaryURL) }
             statusBanner = "已提取 \(pages.count) 张原图，请在素材列表勾选所需页"
             bannerMood = .success
         } catch {
-            guard originalRequest == request, !Task.isCancelled else { return }
-            statusBanner = "读取失败，请打开可访问的作品后重试"
+            statusBanner = error.localizedDescription
             bannerMood = .failure
         }
     }

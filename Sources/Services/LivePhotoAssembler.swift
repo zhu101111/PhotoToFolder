@@ -1,4 +1,5 @@
-import AVFoundation
+// Each reader output and writer input is confined to its own serial queue until the group finishes.
+@preconcurrency import AVFoundation
 import CoreMedia
 import Foundation
 import ImageIO

@@ -89,7 +89,11 @@ struct StudioLoginView: View {
             defer { busy = false; input = "" }
             let jar = WKWebsiteDataStore.default().httpCookieStore
             if clear {
-                for c in await jar.allCookies() where StudioLogin.matches(c.domain, site: site) { await jar.delete(c) }
+                for c in await jar.allCookies() where StudioLogin.matches(c.domain, site: site) {
+                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                        jar.delete(c) { continuation.resume() }
+                    }
+                }
                 status = "已清除本站 Cookie"
             } else {
                 let list = StudioLogin.parse(input, site: site)

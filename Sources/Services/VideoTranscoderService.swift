@@ -709,9 +709,9 @@ enum VideoTranscoderService {
             return (img, duration)
         }
 
-        lastThumbnailDiagnosticsLock.lock()
-        _lastThumbnailDiagnostics = "jpg=\(result.errorTail ?? "ok-nodata") | png=\(pngResult.errorTail ?? "ok-nodata") | bmp=\(bmpResult.errorTail ?? "ok-nodata")"
-        lastThumbnailDiagnosticsLock.unlock()
+        lastThumbnailDiagnosticsLock.withLock {
+            _lastThumbnailDiagnostics = "jpg=\(result.errorTail ?? "ok-nodata") | png=\(pngResult.errorTail ?? "ok-nodata") | bmp=\(bmpResult.errorTail ?? "ok-nodata")"
+        }
 
         return (nil, duration)
     }

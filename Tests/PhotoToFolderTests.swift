@@ -6,6 +6,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import XCTest
 import SwiftUI
+import os
 @testable import PhotoToFolder
 
 final class PhotoToFolderTests: XCTestCase {
@@ -3490,14 +3491,11 @@ final class PhotoToFolderTests: XCTestCase {
         XCTAssertFalse(annotated[0].needsAppleTranscode)
         XCTAssertTrue(annotated[1].needsAppleTranscode)
 
-        let collectedLock = NSLock()
-        var collectedPhases: [VideoTranscodePhase] = []
+        let collectedPhases = OSAllocatedUnfairLock(initialState: [VideoTranscodePhase]())
         let converted = try await VideoTranscoderService.makeAppleCompatibleMP4IfNeeded(
             sourceURL: mkvURL,
             onProgress: { tp in
-                collectedLock.lock()
-                collectedPhases.append(tp.phase)
-                collectedLock.unlock()
+                collectedPhases.withLock { $0.append(tp.phase) }
                 XCTAssertFalse(tp.formattedSummary.isEmpty)
             }
         )
@@ -3507,9 +3505,7 @@ final class PhotoToFolderTests: XCTestCase {
         }
         defer { try? FileManager.default.removeItem(at: converted) }
 
-        collectedLock.lock()
-        let phasesSnapshot = collectedPhases
-        collectedLock.unlock()
+        let phasesSnapshot = collectedPhases.withLock { $0 }
         XCTAssertTrue(phasesSnapshot.contains(.probing))
         XCTAssertTrue(phasesSnapshot.contains(.losslessRemux))
     }
@@ -3536,8 +3532,7 @@ final class PhotoToFolderTests: XCTestCase {
         let scan = await syncService.annotateIncompatibleVideos(in: rawScan, sourceURL: srcDir)
         XCTAssertEqual(scan.incompatibleVideoCount, 1)
 
-        let progressLock = NSLock()
-        var sawOperationDetail = false
+        let sawOperationDetail = OSAllocatedUnfairLock(initialState: false)
         let summary = try await syncService.syncFiles(
             scan.files,
             from: srcDir,
@@ -3546,18 +3541,13 @@ final class PhotoToFolderTests: XCTestCase {
             control: ExportControlHandle()
         ) { prog in
             if let detail = prog.currentOperationDetail, !detail.isEmpty {
-                progressLock.lock()
-                sawOperationDetail = true
-                progressLock.unlock()
+                sawOperationDetail.withLock { $0 = true }
             }
         }
 
         XCTAssertEqual(summary.importedFiles, 1)
         XCTAssertEqual(summary.failedFiles, 0)
-        progressLock.lock()
-        let hadDetail = sawOperationDetail
-        progressLock.unlock()
-        XCTAssertTrue(hadDetail)
+        XCTAssertTrue(sawOperationDetail.withLock { $0 })
 
         let outMP4 = dstDir.appendingPathComponent("movie.mp4")
         XCTAssertTrue(FileManager.default.fileExists(atPath: outMP4.path))
@@ -4133,18 +4123,18 @@ final class PhotoToFolderTests: XCTestCase {
         let folderSyncManager = BackgroundExecutionManager(coordinator: coordinator)
         let standardManager = BackgroundExecutionManager(coordinator: coordinator)
 
-        var downloadExpiredCount = 0
-        var folderExpiredCount = 0
-        var standardExpiredCount = 0
+        let downloadExpiredCount = OSAllocatedUnfairLock(initialState: 0)
+        let folderExpiredCount = OSAllocatedUnfairLock(initialState: 0)
+        let standardExpiredCount = OSAllocatedUnfairLock(initialState: 0)
 
         downloadManager.beginExportSession(experimentalKeepAlive: true) {
-            downloadExpiredCount += 1
+            downloadExpiredCount.withLock { $0 += 1 }
         }
         folderSyncManager.beginExportSession(experimentalKeepAlive: true) {
-            folderExpiredCount += 1
+            folderExpiredCount.withLock { $0 += 1 }
         }
         standardManager.beginExportSession(experimentalKeepAlive: false) {
-            standardExpiredCount += 1
+            standardExpiredCount.withLock { $0 += 1 }
         }
 
         XCTAssertTrue(coordinator.isKeepAliveAudioActive)
@@ -4153,9 +4143,9 @@ final class PhotoToFolderTests: XCTestCase {
         // When iOS's 30s beginBackgroundTask expires while keep-alive audio IS active:
         // ONLY the non-keep-alive session cancels; download & folder transfer keep running!
         coordinator.handleBackgroundTaskExpired(simulatedAudioStillActive: true)
-        XCTAssertEqual(downloadExpiredCount, 0)
-        XCTAssertEqual(folderExpiredCount, 0)
-        XCTAssertEqual(standardExpiredCount, 1)
+        XCTAssertEqual(downloadExpiredCount.withLock { $0 }, 0)
+        XCTAssertEqual(folderExpiredCount.withLock { $0 }, 0)
+        XCTAssertEqual(standardExpiredCount.withLock { $0 }, 1)
 
         // Ending download tab must NOT tear down keep-alive while folder transfer is still active!
         standardManager.endExportSession()
@@ -4165,7 +4155,7 @@ final class PhotoToFolderTests: XCTestCase {
 
         // If audio genuinely fails and cannot recover, folder sync safely receives expiration callback.
         coordinator.handleBackgroundTaskExpired(simulatedAudioStillActive: false)
-        XCTAssertEqual(folderExpiredCount, 1)
+        XCTAssertEqual(folderExpiredCount.withLock { $0 }, 1)
 
         // Ending the last session completely tears down keep-alive.
         folderSyncManager.endExportSession()
