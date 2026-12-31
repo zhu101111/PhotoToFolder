@@ -139,40 +139,23 @@ final class DirectDownloadViewModel: ObservableObject {
         DirectLinkParser.extractURLs(from: inputText)
     }
 
-    var parsedXPostURLs: [URL] {
-        parsedURLs.filter { XPostResolver.isXPostURL($0) }
-    }
-
-    var parsedXhsNoteURLs: [URL] {
-        parsedURLs.filter { XiaohongshuPostResolver.isXiaohongshuNoteURL($0) }
-    }
-
-    var parsedDouyinPostURLs: [URL] {
-        parsedURLs.filter { DouyinPostResolver.isDouyinPostURL($0) }
-    }
-
     var parsedResolvablePostURLs: [URL] {
-        parsedURLs.filter {
-            XPostResolver.isXPostURL($0)
-                || XiaohongshuPostResolver.isXiaohongshuNoteURL($0)
-                || DouyinPostResolver.isDouyinPostURL($0)
+        var seen = Set<URL>()
+        return parsedURLs.filter { url in
+            guard DirectLinkParser.isResolvablePost(url) else { return false }
+            return seen.insert(ArtworkLink(url)?.page ?? url).inserted
         }
     }
 
     var parsedBrowserRequiredURLs: [URL] {
         parsedURLs.filter {
-            DirectLinkParser.requiresEmbeddedBrowser($0)
-                && !XiaohongshuPostResolver.isXiaohongshuNoteURL($0)
-                && !DouyinPostResolver.isDouyinPostURL($0)
+            DirectLinkParser.requiresEmbeddedBrowser($0) && !DirectLinkParser.isResolvablePost($0)
         }
     }
 
     var parsedDirectURLs: [URL] {
         parsedURLs.filter {
-            !XPostResolver.isXPostURL($0)
-                && !XiaohongshuPostResolver.isXiaohongshuNoteURL($0)
-                && !DouyinPostResolver.isDouyinPostURL($0)
-                && !DirectLinkParser.requiresEmbeddedBrowser($0)
+            !DirectLinkParser.isResolvablePost($0) && !DirectLinkParser.requiresEmbeddedBrowser($0)
         }
     }
 
@@ -220,7 +203,7 @@ final class DirectDownloadViewModel: ObservableObject {
 
     func pasteFromClipboard() {
         guard let text = UIPasteboard.general.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            errorMessage = "剪贴板为空，请先复制媒体直链或 X / 抖音 / 小红书链接。"
+            errorMessage = "剪贴板为空，请先复制作品链接或媒体直链。"
             return
         }
         let existing = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -244,7 +227,7 @@ final class DirectDownloadViewModel: ObservableObject {
         }
     }
 
-    // MARK: - X, Douyin & Xiaohongshu Post Preview & Selective Download
+    // MARK: - Post Preview & Selective Download
 
     func cancelExtraction() {
         guard previewID != nil else { return }
@@ -278,6 +261,7 @@ final class DirectDownloadViewModel: ObservableObject {
         previewLinks = safe.map { url in
             let image = MediaFileClassifier.classifyForFolderSync(fileURL: url) == .image
             return XResolvedMediaItem(id: "direct:" + url.absoluteString, mediaURL: url,
+                overrideReferer: ArtworkLink.mediaSite(url)?.defaultReferer,
                 thumbnailURL: image ? url : nil, isVideo: !image, width: nil, height: nil,
                 durationSeconds: nil, suggestedFileName: url.lastPathComponent, qualityOptions: [])
         }
@@ -325,6 +309,9 @@ final class DirectDownloadViewModel: ObservableObject {
     private func loadPreview(_ url: URL) async throws -> DouyinPostResolver.Preview {
         if let cached = previewCache.value(for: url) { return cached }
         if let previewLoader { return try await previewLoader(url) }
+        if let artwork = ArtworkLink(url) {
+            return .init(post: try await ArtworkResolver.resolve(artwork))
+        }
         if DouyinPostResolver.isDouyinPostURL(url) {
             return try await douyinResolver.resolvePreview(url: url)
         }
@@ -407,7 +394,10 @@ final class DirectDownloadViewModel: ObservableObject {
         }
         let runBatchId = UUID().uuidString
         let newTasks = items.map { media -> DownloadTaskItem in
-            if media.id.hasPrefix("direct:") { return DownloadTaskItem(url: media.mediaURL, status: .queued) }
+            if media.id.hasPrefix("direct:") {
+                return DownloadTaskItem(url: media.mediaURL, platform: ArtworkLink.mediaSite(media.mediaURL),
+                                        overrideReferer: media.overrideReferer, status: .queued)
+            }
             let ownerPost = resolvedXPosts.first { post in
                 post.mediaItems.contains { $0.id == media.id }
             }
@@ -432,7 +422,7 @@ final class DirectDownloadViewModel: ObservableObject {
         prepareAndEnqueueTasks(newTasks, clearInputTo: remainingLinks == 0 && inputText == previewInput ? previewRemainder : nil)
     }
 
-    // MARK: - Embedded Persistent Browser (X / Douyin / Xiaohongshu)
+    // MARK: - Embedded Persistent Browser
 
     func openEmbeddedBrowser(for platform: SupportedWebPlatform) {
         previewCache = DouyinPreviewCache()
@@ -453,12 +443,8 @@ final class DirectDownloadViewModel: ObservableObject {
     func openFirstPastedLinkInBrowser() {
         if let firstBrowserURL = parsedBrowserRequiredURLs.first {
             openEmbeddedBrowser(url: firstBrowserURL)
-        } else if let firstDyURL = parsedDouyinPostURLs.first {
-            openEmbeddedBrowser(url: firstDyURL, platform: .douyin)
-        } else if let firstXhsURL = parsedXhsNoteURLs.first {
-            openEmbeddedBrowser(url: firstXhsURL, platform: .xiaohongshu)
-        } else if let firstXURL = parsedXPostURLs.first {
-            openEmbeddedBrowser(url: firstXURL, platform: .x)
+        } else if let post = parsedResolvablePostURLs.first {
+            openEmbeddedBrowser(url: ArtworkLink(post)?.page ?? post)
         } else if let firstAny = parsedURLs.first {
             openEmbeddedBrowser(url: firstAny)
         } else {
@@ -497,7 +483,7 @@ final class DirectDownloadViewModel: ObservableObject {
         prepareAndEnqueueTasks(newTasks, clearInputTo: nil)
     }
 
-    // MARK: - One-Tap Download (Auto-expands X & Xiaohongshu Posts + Direct Links)
+    // MARK: - Retry / Expand Posts and Direct Links
 
     private func resolveAndEnqueuePosts(
         _ resolvablePostURLs: [URL],
@@ -522,7 +508,9 @@ final class DirectDownloadViewModel: ObservableObject {
             for postURL in resolvablePostURLs {
                 do {
                     let post: XResolvedPost
-                    if XPostResolver.isXPostURL(postURL) {
+                    if let artwork = ArtworkLink(postURL) {
+                        post = try await ArtworkResolver.resolve(artwork)
+                    } else if XPostResolver.isXPostURL(postURL) {
                         post = try await xPostResolver.resolve(url: postURL)
                     } else if DouyinPostResolver.isDouyinPostURL(postURL) {
                         post = try await dyPostResolver.resolve(url: postURL)
@@ -575,9 +563,7 @@ final class DirectDownloadViewModel: ObservableObject {
     }
 
     func retryTask(_ item: DownloadTaskItem) {
-        if XPostResolver.isXPostURL(item.url)
-            || XiaohongshuPostResolver.isXiaohongshuNoteURL(item.url)
-            || DouyinPostResolver.isDouyinPostURL(item.url) {
+        if DirectLinkParser.isResolvablePost(item.url) {
             guard !isResolvingXPosts else { return }
             tasks.removeAll { $0.id == item.id }
             resolveAndEnqueuePosts([item.url], directURLs: [], preBlockedTasks: [], clearInputTo: nil)
@@ -601,10 +587,7 @@ final class DirectDownloadViewModel: ObservableObject {
         var retriedItems: [DownloadTaskItem] = []
         var keptTasks: [DownloadTaskItem] = []
         for task in tasks {
-            if task.status.isFailed
-                && !XPostResolver.isXPostURL(task.url)
-                && !XiaohongshuPostResolver.isXiaohongshuNoteURL(task.url)
-                && !DouyinPostResolver.isDouyinPostURL(task.url) {
+            if task.status.isFailed && !DirectLinkParser.isResolvablePost(task.url) {
                 var updated = task
                 updated.status = .queued
                 if updated.saveOptionsSnapshot == nil {

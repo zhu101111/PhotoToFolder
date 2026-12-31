@@ -332,7 +332,7 @@ struct WebBrowserExtractorView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 platformAndAddressHeader
-                if controller.urlInput.contains("pixiv.net") || initialURL.host == "www.pixiv.net" {
+                if PixivStudio.artwork(URL(string: controller.urlInput)) != nil {
                     Button("提取当前 Pixiv 作品原图（含多页）") {
                         Task { await controller.loadPixivOriginals() }
                     }.buttonStyle(.bordered)
@@ -406,10 +406,12 @@ struct WebBrowserExtractorView: View {
                         Button { showSiteLogin = true } label: {
                             Label("七站登录配置 · Cookie", systemImage: "lock.shield")
                         }
-                        Button {
-                            showCookieImportSheet = true
-                        } label: {
-                            Label("导入登录态（Cookie）", systemImage: "key.fill")
+                        if controller.activePlatform?.isArtworkSite != true {
+                            Button {
+                                showCookieImportSheet = true
+                            } label: {
+                                Label("导入登录态（Cookie）", systemImage: "key.fill")
+                            }
                         }
 
                         Divider()
@@ -499,25 +501,38 @@ struct WebBrowserExtractorView: View {
     private var platformAndAddressHeader: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                ForEach(SupportedWebPlatform.allCases) { platform in
-                    let isActive = controller.activePlatform == platform
-                    Button {
-                        controller.switchPlatform(platform)
-                    } label: {
-                        HStack(spacing: 4) {
-                            AppPlatformBadge(platform: platform, size: 20)
-                            Text(platform.shortName)
-                                .font(.caption.weight(.semibold))
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(SupportedWebPlatform.allCases) { platform in
+                                let isActive = controller.activePlatform == platform
+                                Button {
+                                    controller.switchPlatform(platform)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        AppPlatformBadge(platform: platform, size: 20)
+                                        Text(platform.shortName)
+                                            .font(.caption.weight(.semibold))
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .foregroundStyle(isActive ? Color.white : Color.primary)
+                                    .background(
+                                        isActive ? MediaTheme.action : Color(.tertiarySystemFill),
+                                        in: Capsule()
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .id(platform)
+                            }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .foregroundStyle(isActive ? Color.white : Color.primary)
-                        .background(
-                            isActive ? MediaTheme.action : Color(.tertiarySystemFill),
-                            in: Capsule()
-                        )
                     }
-                    .buttonStyle(.plain)
+                    .onAppear {
+                        if let site = controller.activePlatform { proxy.scrollTo(site, anchor: .center) }
+                    }
+                    .onChange(of: controller.activePlatform) { site in
+                        if let site { proxy.scrollTo(site, anchor: .center) }
+                    }
                 }
 
                 Spacer()

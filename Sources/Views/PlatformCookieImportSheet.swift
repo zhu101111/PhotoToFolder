@@ -20,6 +20,8 @@ struct PlatformCookieImportSheet: View {
         self._selectedPlatform = State(initialValue: initialPlatform)
     }
 
+    private static let platforms: [SupportedWebPlatform] = [.x, .douyin, .xiaohongshu]
+
     private var parsedPairs: [(name: String, value: String)] {
         BrowserMediaSniffer.parseCookiePairs(from: inputText, for: selectedPlatform)
     }
@@ -29,7 +31,7 @@ struct PlatformCookieImportSheet: View {
             List {
                 Section {
                     Picker("目标平台", selection: $selectedPlatform) {
-                        ForEach(SupportedWebPlatform.allCases) { platform in
+                        ForEach(Self.platforms) { platform in
                             Text(platform.shortName).tag(platform)
                         }
                     }
@@ -160,6 +162,7 @@ struct PlatformCookieImportSheet: View {
 
     private func placeholderText(for platform: SupportedWebPlatform) -> String {
         switch platform {
+        case .pixiv, .bilibili, .pinterest, .wallhaven: return "请在内置浏览器中登录。"
         case .x:
             return "支持粘贴：\n1. auth_token（40 位字符串）\n2. Cookie: auth_token=...; ct0=...\n3. Cookie-Editor 导出的 JSON 数组"
         case .douyin:
@@ -171,6 +174,7 @@ struct PlatformCookieImportSheet: View {
 
     private func guideText(for platform: SupportedWebPlatform) -> String {
         switch platform {
+        case .pixiv, .bilibili, .pinterest, .wallhaven: return "请在内置浏览器中登录。"
         case .x:
             return "获取方式（电脑浏览器登录 x.com 后）：按 F12 → Application（应用）→ Cookies → https://x.com，复制 auth_token 的值（或整段 Cookie / Cookie-Editor JSON）发到手机粘贴即可免验证直接登录。"
         case .douyin:

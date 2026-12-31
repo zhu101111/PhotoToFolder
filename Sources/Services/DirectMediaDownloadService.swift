@@ -117,6 +117,7 @@ final class DirectMediaDownloadService: @unchecked Sendable {
 
     static func defaultRefererFor403Retry(url: URL) -> String? {
         guard let host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        if let site = ArtworkLink.mediaSite(url) { return site.defaultReferer }
         if host.hasSuffix("twimg.com") || host.hasSuffix("twitter.com") || host.hasSuffix("x.com") {
             return "https://x.com/"
         }
@@ -159,7 +160,7 @@ final class DirectMediaDownloadService: @unchecked Sendable {
         return false
     }
 
-    /// Resolves the platform subfolder name (`X` / `抖音` / `小红书`) when auto-organizing downloads by platform.
+    /// Resolves the platform subfolder name when auto-organizing downloads.
     /// Returns nil when the platform is unknown or when the chosen root folder is already named after the same platform.
     static func resolvePlatformSubfolderName(
         mediaURL: URL,
@@ -175,6 +176,7 @@ final class DirectMediaDownloadService: @unchecked Sendable {
             if let p = DirectLinkParser.detectPlatform(for: mediaURL) {
                 return p
             }
+            if let site = ArtworkLink.mediaSite(mediaURL) { return site }
             guard let host = mediaURL.host?.lowercased() else { return nil }
             if host.hasSuffix("twimg.com") || host.hasSuffix("twitter.com") || host.hasSuffix("x.com") {
                 return .x
@@ -286,9 +288,9 @@ final class DirectMediaDownloadService: @unchecked Sendable {
         }
         let resolvedCreationDate = embeddedDate ?? preferredCreationDate ?? Date()
 
-        // Convert non-Live-Photo static images (excluding animated GIFs) to lossless PNG for saving.
+        // Preserve artwork bytes and avoid decoding very large illustrations just to re-encode as PNG.
         let convertedPNGURL: URL?
-        if !staged.isVideo && stagedPairedVideo == nil {
+        if !staged.isVideo && stagedPairedVideo == nil && platform?.isArtworkSite != true && ArtworkLink.mediaSite(url) == nil {
             convertedPNGURL = try? LivePhotoAssembler.convertStillImageToPNGIfNeeded(
                 sourceURL: staged.stagedURL,
                 fallbackCreationDate: resolvedCreationDate,

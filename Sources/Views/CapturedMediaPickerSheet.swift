@@ -59,11 +59,12 @@ struct CapturedMediaPickerSheet: View {
             guard let url = item.thumbnailURL ?? (item.isVideo ? nil : item.primaryURL) else { return nil }
             return RemotePreviewItem(
                 id: item.id,
-                imageURL: url,
+                imageURL: item.platform?.isArtworkSite == true && !item.isVideo ? item.primaryURL : url,
                 title: item.title,
                 badgeText: badgeText(for: item.kind),
                 isLivePhoto: item.isLivePhoto,
-                isVideo: item.isVideo
+                isVideo: item.isVideo,
+                referer: item.platform?.isArtworkSite == true ? item.platform?.defaultReferer : nil
             )
         }
     }
@@ -189,10 +190,9 @@ struct CapturedMediaPickerSheet: View {
                 Color(.tertiarySystemFill)
                     .aspectRatio(1, contentMode: .fit)
                     .overlay {
-                        if let thumb = item.thumbnailURL, PixivStudio.original(thumb.absoluteString) != nil {
-                            PixivThumbnail(url: thumb)
-                        } else if let thumb = item.thumbnailURL {
-                            AsyncImage(url: thumb) { phase in
+                        if let thumb = item.thumbnailURL {
+                            MediaPreviewImage(url: thumb, referer: ArtworkLink.mediaSite(thumb)?.defaultReferer,
+                                              maxPixels: 512, fallback: item.isVideo ? nil : item.primaryURL) { phase in
                                 switch phase {
                                 case .success(let image):
                                     image
@@ -363,27 +363,5 @@ struct CapturedMediaPickerSheet: View {
 
     private func shortQualityLabel(_ fullLabel: String) -> String {
         fullLabel.components(separatedBy: " · ").first ?? fullLabel
-    }
-}
-
-private struct PixivThumbnail: View {
-    let url: URL
-    @State private var preview: UIImage?
-    @State private var failed = false
-    var body: some View {
-        Group {
-            if let preview { Image(uiImage: preview).resizable().scaledToFill() }
-            else if failed { Image(systemName: "photo") }
-            else { ProgressView() }
-        }.task(id: url) {
-            var request = URLRequest(url: url)
-            request.setValue("https://www.pixiv.net/", forHTTPHeaderField: "Referer")
-            do {
-                let (file,_) = try await URLSession.shared.download(for: request)
-                defer { try? FileManager.default.removeItem(at: file) }
-                preview = StudioItem.image(file, size: 320)
-                failed = preview == nil
-            } catch { failed = true }
-        }
     }
 }

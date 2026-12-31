@@ -4,19 +4,6 @@ import WebKit
 import AVFoundation
 import ImageIO
 
-enum PixivStudio {
-    static func artwork(_ url: URL?) -> String? {
-        guard let url, url.scheme == "https", url.host == "www.pixiv.net",
-              url.pathComponents.dropLast().last == "artworks",
-              url.lastPathComponent.range(of: "^[0-9]{1,16}$", options: .regularExpression) != nil else { return nil }
-        return url.lastPathComponent
-    }
-    static func original(_ raw: String) -> URL? {
-        guard let u = StudioItem.web(raw), u.host?.hasSuffix(".pximg.net") == true else { return nil }
-        return u
-    }
-}
-
 extension WebBrowserController {
     func loadPixivOriginals() async {
         guard let page = webView.url, let id = PixivStudio.artwork(page) else {
@@ -44,10 +31,10 @@ extension WebBrowserController {
             for (i,row) in rows.enumerated() where row.count == 2 {
                 guard let u = PixivStudio.original(row[0]) else { continue }
                 let key = "pixiv_\(id)_p\(i)"
-                pages.append(CapturedMediaItem(id: key, platform: nil, kind: .image,
+                pages.append(CapturedMediaItem(id: key, platform: .pixiv, kind: .image,
                     title: "Pixiv \(id) · 第 \(i+1) 页", author: nil, primaryURL: u, pairedVideoURL: nil,
                     thumbnailURL: PixivStudio.original(row[1]), qualityOptions: [],
-                    suggestedFileName: key + "." + u.pathExtension, referer: "https://www.pixiv.net/",
+                    suggestedFileName: key + "." + u.pathExtension, referer: SupportedWebPlatform.pixiv.defaultReferer,
                     sourcePageURL: page, capturedAt: Date()))
             }
             guard !pages.isEmpty else { statusBanner = "无可用原图，请检查作品权限或登录状态"; bannerMood = .failure; return }

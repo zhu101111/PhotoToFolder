@@ -15,6 +15,13 @@ PhotoToFolder 是面向 iPhone 和 iPad 的 SwiftUI 媒体管理工具。主干�
 | 媒体处理 | [工具箱](Sources/Views/ToolboxView.swift)、[播放器](Sources/Views/FolderVideoPlayerView.swift)、[相册查重](Sources/Views/DuplicatePhotosCleanerView.swift)、[文件夹查重](Sources/Views/FolderDuplicateCleanerView.swift)、[损坏媒体清理](Sources/Views/BrokenMediaCleanerView.swift)、[按时间整理](Sources/Views/FolderTimeOrganizerView.swift)、[时间修正](Sources/Views/AlbumDateRepairView.swift)、[视频转换](Sources/Views/VideoConverterView.swift)、[实况工坊](Sources/Views/LivePhotoStudioView.swift) | [视频转码](Sources/Services/VideoTranscoderService.swift)、[实况处理](Sources/Services/LivePhotoStudioService.swift)、[文件夹查重](Sources/Services/FolderDuplicateScanner.swift)、[损坏检测](Sources/Services/BrokenMediaCleanerService.swift)、[按时间归档](Sources/Services/FolderTimeOrganizerService.swift) |
 | 实时活动 | [锁屏和灵动岛](Widget/MediaTransferWidget.swift) | [共享数据](Sources/Models/TransferActivity.swift) |
 
+## 作品链接下载
+
+- [作品链接](Sources/Services/ArtworkLink.swift) 规范化 Pixiv、哔哩哔哩、Pinterest 和 Wallhaven 的作品地址。主页、搜索页等交给内置浏览器。解析时只接受对应站点的 HTTPS 图片地址，Pixiv 登录信息仅用于本站作品接口。
+- [作品提取](Sources/Services/ArtworkResolver.swift) 使用 Pixiv 多页数据、B站图文中的相册和正文图片、Pinterest 主图以及 Wallhaven 单图接口。预览、队列、按平台分目录和下载记录沿用已有流程，新增站点的静态图保留下载格式。[预览组件](Sources/Views/MediaPreviewImage.swift) 按需带上来源地址并对大图降采样。
+- Pinterest 的页面解析使用 [SwiftSoup 2.15.1](https://github.com/scinfu/SwiftSoup/tree/2.15.1)，包内随附 [MIT 许可](Sources/Resources/SwiftSoup-LICENSE.txt)。[离线解析测试](Tests/ArtworkResolverTests.swift) 覆盖混合输入、异常响应、页序及图片域名。
+- 本地 build 目录下的各版界面截图和无签名安装包都是可重新构建的产物。新增版本通过 GitHub Actions 生成。
+
 ## 界面与动效
 
 - [导航](Sources/Views/RootTabView.swift)与[双选控件](Sources/Views/UIStyleComponents.swift)用 SwiftUI 共享选中背景的动画位置，按实际绑定切换。动效节奏参考夏夏的 AI 灵感的[导航](https://xiaxia-motion.github.io/xiaxia-motion-library/#item=16-geo-nav)、[按压反馈](https://xiaxia-motion.github.io/xiaxia-motion-library/#item=16-geo-button)、[分段选择](https://xiaxia-motion.github.io/xiaxia-motion-library/#item=17-ice-tabs)与[分段进度](https://xiaxia-motion.github.io/xiaxia-motion-library/#item=17-ice-progress)。应用使用自己的插画与原生控件，无网页运行依赖。
@@ -33,7 +40,7 @@ PhotoToFolder 是面向 iPhone 和 iPad 的 SwiftUI 媒体管理工具。主干�
 ## 构建与测试
 
 1. 在安装了 Xcode 和 XcodeGen 的 macOS 上，从仓库根目录运行 `xcodegen generate`。打开 `PhotoToFolder.xcodeproj`，选择 `PhotoToFolder` 方案和 iPhone 模拟器。
-2. 等待 Swift Package Manager 解析 [FFmpegKit](https://github.com/jaywcjlove/ffmpeg-kit)，按 ⌘U 运行 [Tests](Tests) 下的单元测试。部署目标、软件版本和包依赖以 [project.yml](project.yml) 为准。
+2. 等待 Swift Package Manager 解析 [FFmpegKit](https://github.com/jaywcjlove/ffmpeg-kit) 和 [SwiftSoup](https://github.com/scinfu/SwiftSoup)，按 ⌘U 运行 [Tests](Tests) 下的单元测试。部署目标、软件版本和包依赖以 [project.yml](project.yml) 为准。
 3. [GitHub Actions](https://github.com/zhu101111/PhotoToFolder/actions/workflows/build-ipa.yml) 在主干代码推送后运行测试、编译设备版、校验权限声明、扩展和动态库依赖，再打包未签名 IPA。
 
 ## 文件边界

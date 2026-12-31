@@ -45,8 +45,15 @@ enum DirectLinkParser {
         return results
     }
 
-    /// Detects whether a URL belongs to a supported social web platform (X, Douyin, Xiaohongshu).
+    static func isResolvablePost(_ url: URL) -> Bool {
+        ArtworkLink(url) != nil || XPostResolver.isXPostURL(url)
+            || XiaohongshuPostResolver.isXiaohongshuNoteURL(url)
+            || DouyinPostResolver.isDouyinPostURL(url)
+    }
+
+    /// Artwork CDNs are direct downloads, distinct from their parent sites.
     static func detectPlatform(for url: URL) -> SupportedWebPlatform? {
+        if let site = ArtworkLink.site(url) { return site }
         if XPostResolver.isXPostURL(url) {
             return .x
         }
@@ -72,6 +79,7 @@ enum DirectLinkParser {
 
     static func requiresEmbeddedBrowser(_ url: URL) -> Bool {
         guard let platform = detectPlatform(for: url) else { return false }
+        if platform.isArtworkSite { return ArtworkLink(url) == nil }
         return platform == .douyin || platform == .xiaohongshu
     }
 

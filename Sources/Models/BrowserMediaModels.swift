@@ -4,15 +4,22 @@ enum SupportedWebPlatform: String, CaseIterable, Identifiable, Codable {
     case x
     case douyin
     case xiaohongshu
+    case pixiv
+    case bilibili
+    case pinterest
+    case wallhaven
+
+    var isArtworkSite: Bool {
+        switch self {
+        case .pixiv, .bilibili, .pinterest, .wallhaven: return true
+        case .x, .douyin, .xiaohongshu: return false
+        }
+    }
 
     var id: String { rawValue }
 
     var displayName: String {
-        switch self {
-        case .x: return "X (Twitter)"
-        case .douyin: return "抖音"
-        case .xiaohongshu: return "小红书"
-        }
+        self == .x ? "X (Twitter)" : (self == .bilibili ? "哔哩哔哩" : shortName)
     }
 
     var shortName: String {
@@ -20,23 +27,23 @@ enum SupportedWebPlatform: String, CaseIterable, Identifiable, Codable {
         case .x: return "X"
         case .douyin: return "抖音"
         case .xiaohongshu: return "小红书"
+        case .pixiv: return "Pixiv"
+        case .bilibili: return "B站"
+        case .pinterest: return "Pinterest"
+        case .wallhaven: return "Wallhaven"
         }
     }
 
     var homeURL: URL {
         switch self {
         case .x: return URL(string: "https://x.com/home")!
-        case .douyin: return URL(string: "https://www.douyin.com/")!
         case .xiaohongshu: return URL(string: "https://www.xiaohongshu.com/explore")!
+        default: return URL(string: defaultReferer)!
         }
     }
 
     var prefersDesktopMode: Bool {
-        switch self {
-        case .x: return false
-        case .douyin: return true
-        case .xiaohongshu: return true
-        }
+        self == .douyin || self == .xiaohongshu || self == .bilibili
     }
 
     var defaultReferer: String {
@@ -44,11 +51,19 @@ enum SupportedWebPlatform: String, CaseIterable, Identifiable, Codable {
         case .x: return "https://x.com/"
         case .douyin: return "https://www.douyin.com/"
         case .xiaohongshu: return "https://www.xiaohongshu.com/"
+        case .pixiv: return "https://www.pixiv.net/"
+        case .bilibili: return "https://www.bilibili.com/"
+        case .pinterest: return "https://www.pinterest.com/"
+        case .wallhaven: return "https://wallhaven.cc/"
         }
     }
 
     var cookieDomainSuffixes: [String] {
         switch self {
+        case .pixiv: return ["pixiv.net"]
+        case .bilibili: return ["bilibili.com"]
+        case .pinterest: return ["pinterest.com"]
+        case .wallhaven: return ["wallhaven.cc"]
         case .x: return ["x.com", "twitter.com", "twimg.com"]
         case .douyin: return ["douyin.com", "iesdouyin.com", "douyinvod.com", "bytedance.com", "byteimg.com"]
         case .xiaohongshu: return ["xiaohongshu.com", "xhscdn.com", "xhslink.com", "xhslink.cn", "xhs.cn"]
@@ -60,6 +75,10 @@ enum SupportedWebPlatform: String, CaseIterable, Identifiable, Codable {
         case .x: return "bird.fill"
         case .douyin: return "music.note"
         case .xiaohongshu: return "book.closed.fill"
+        case .pixiv: return "paintbrush.pointed.fill"
+        case .bilibili: return "tv.fill"
+        case .pinterest: return "pin.fill"
+        case .wallhaven: return "mountain.2.fill"
         }
     }
 }

@@ -50,8 +50,9 @@ struct DirectDownloadView: View {
                 List {
                     linkInputSection
                     if !viewModel.tasks.isEmpty { tasksSection }
+                    if viewModel.inputText.isEmpty { embeddedBrowserSection }
                     saveTargetSection
-                    embeddedBrowserSection
+                    if !viewModel.inputText.isEmpty { embeddedBrowserSection }
 
                     if !viewModel.historyRecords.isEmpty {
                         historySection
@@ -145,7 +146,7 @@ struct DirectDownloadView: View {
         .onAppear {
             #if DEBUG && targetEnvironment(simulator)
             if SimulatorGallery.shows("download-ready") {
-                viewModel.inputText = "https://example.org/trip.mp4"
+                viewModel.inputText = "https://www.pixiv.net/artworks/153850005\nhttps://www.bilibili.com/opus/977981688469520405"
                 return
             }
             #endif
@@ -206,33 +207,45 @@ struct DirectDownloadView: View {
 
     private var embeddedBrowserSection: some View {
         Section {
-            let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
-            layout {
-                ForEach(SupportedWebPlatform.allCases) { platform in
-                    Button {
-                        AppHaptics.lightTap()
-                        dismissKeyboard()
-                        viewModel.openEmbeddedBrowser(for: platform)
-                    } label: {
-                        VStack(spacing: 6) {
-                            AppPlatformBadge(platform: platform, size: 36)
-                            Text(platform.shortName).font(.subheadline.weight(.medium))
-                                .foregroundStyle(.primary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .mediaSurface()
-                        .contentShape(Rectangle())
+            VStack(spacing: 8) {
+                siteButton(.pixiv, detail: "插画与多页漫画")
+                let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: type >= .xxLarge ? 1 : 2)
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(SupportedWebPlatform.allCases.filter { $0 != .pixiv }) { platform in
+                        siteButton(platform)
                     }
-                    .buttonStyle(SubtlePressButtonStyle())
                 }
             }
             .mediaFeatureRow()
         } header: {
-            MediaSectionTitle("从网页提取")
+            MediaSectionTitle("支持的网站")
         } footer: {
-            Text("需要登录时，在内置浏览器里打开作品，再点「提取并预览」。")
+            Text("粘贴作品链接可直接预览。点上方网站可浏览或登录。B站支持动态和专栏配图，Pinterest 支持单个 Pin 的主图。")
         }
+    }
+
+    private func siteButton(_ platform: SupportedWebPlatform, detail: String? = nil) -> some View {
+        Button {
+            AppHaptics.lightTap()
+            dismissKeyboard()
+            viewModel.openEmbeddedBrowser(for: platform)
+        } label: {
+            HStack(spacing: 9) {
+                AppPlatformBadge(platform: platform, size: 30)
+                Text(platform.shortName).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                if let detail {
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .mediaSurface()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SubtlePressButtonStyle())
     }
 
     private var linkInputSection: some View {
@@ -419,7 +432,7 @@ struct DirectDownloadView: View {
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             Text(viewModel.options.organizeByPlatformSubfolder
-                                 ? "自动按 X / 抖音 / 小红书 在此目录下建子文件夹"
+                                 ? "按来源网站创建子文件夹"
                                  : "直接保存到这里")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -439,7 +452,7 @@ struct DirectDownloadView: View {
                 }
                 .buttonStyle(SubtleRowButtonStyle())
 
-                Toggle("按平台自动分文件夹（X / 抖音 / 小红书）", isOn: $viewModel.options.organizeByPlatformSubfolder)
+                Toggle("按平台自动分文件夹", isOn: $viewModel.options.organizeByPlatformSubfolder)
                     .font(.subheadline)
             }
 
@@ -486,7 +499,7 @@ struct DirectDownloadView: View {
         } header: {
             MediaSectionTitle("保存设置")
         } footer: {
-            Text("\(viewModel.options.saveTarget.shortDescription)。静态图片保存为 PNG。")
+            Text("\(viewModel.options.saveTarget.shortDescription)。Pixiv、B站、Pinterest 和 Wallhaven 图片保留原格式，其他静态图片保存为 PNG。")
         }
     }
 
@@ -999,20 +1012,16 @@ struct DirectDownloadView: View {
 
     private var recognizedSummaryText: String {
         var parts: [String] = []
-        let xCount = viewModel.parsedXPostURLs.count
-        let dyCount = viewModel.parsedDouyinPostURLs.count
-        let xhsCount = viewModel.parsedXhsNoteURLs.count
+        let counts = Dictionary(grouping: viewModel.parsedResolvablePostURLs.compactMap {
+            DirectLinkParser.detectPlatform(for: $0)
+        }, by: { $0 })
+        for platform in SupportedWebPlatform.allCases {
+            if let count = counts[platform]?.count {
+                parts.append("\(count) 条 \(platform.shortName)")
+            }
+        }
         let browserCount = viewModel.parsedBrowserRequiredURLs.count
         let directCount = viewModel.parsedDirectURLs.count
-        if xCount > 0 {
-            parts.append("\(xCount) 条 X")
-        }
-        if dyCount > 0 {
-            parts.append("\(dyCount) 条抖音")
-        }
-        if xhsCount > 0 {
-            parts.append("\(xhsCount) 条小红书")
-        }
         if browserCount > 0 {
             parts.append("\(browserCount) 条网页")
         }

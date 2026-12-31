@@ -1214,6 +1214,8 @@ enum BrowserMediaSniffer {
             return [".douyin.com", ".iesdouyin.com"]
         case .xiaohongshu:
             return [".xiaohongshu.com"]
+        case .pixiv, .pinterest, .bilibili, .wallhaven:
+            return [] // These sites use the built-in browser for sign-in.
         }
     }
 

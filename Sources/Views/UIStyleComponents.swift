@@ -177,11 +177,22 @@ struct AppPlatformBadge: View {
     let platform: SupportedWebPlatform
     var size: CGFloat = 34
 
+    private var badgeColor: Color {
+        switch platform {
+        case .xiaohongshu: return Color(rgb: 0xE12D4F)
+        case .pixiv: return Color(rgb: 0x0089DC)
+        case .pinterest: return Color(rgb: 0xC81737)
+        case .bilibili: return Color(rgb: 0xE45888)
+        case .wallhaven: return Color(rgb: 0x167A70)
+        case .x, .douyin: return Color(rgb: 0x161B22)
+        }
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
         ZStack {
             shape
-                .fill(platform == .xiaohongshu ? Color(rgb: 0xE12D4F) : Color(rgb: 0x161B22))
+                .fill(badgeColor)
                 .overlay(shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
             switch platform {
             case .x:
@@ -194,8 +205,8 @@ struct AppPlatformBadge: View {
                     .shadow(color: .pink, radius: 0, x: 1.4, y: 0.8)
                     .font(.system(size: size * 0.48, weight: .bold))
                     .foregroundStyle(.white)
-            case .xiaohongshu:
-                Image(systemName: "book.closed.fill")
+            case .xiaohongshu, .pixiv, .pinterest, .bilibili, .wallhaven:
+                Image(systemName: platform.iconSystemName)
                     .font(.system(size: size * 0.46, weight: .semibold))
                     .foregroundStyle(.white)
             }
@@ -234,6 +245,7 @@ struct RemotePreviewItem: Identifiable, Equatable {
     let badgeText: String
     let isLivePhoto: Bool
     let isVideo: Bool
+    var referer: String? = nil
 }
 
 struct RemoteImageQuickLookSheet: View {
@@ -367,7 +379,7 @@ private struct RemoteZoomableImagePage: View {
 
     var body: some View {
         ZStack {
-            AsyncImage(url: item.imageURL) { phase in
+            MediaPreviewImage(url: item.imageURL, referer: item.referer, maxPixels: 3200) { phase in
                 switch phase {
                 case .success(let image):
                     image

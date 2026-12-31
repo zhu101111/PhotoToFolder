@@ -47,7 +47,8 @@ struct XPostPreviewSheet: View {
                 title: ownerTitle.isEmpty ? media.suggestedFileName : ownerTitle,
                 badgeText: badgeLabel(for: media),
                 isLivePhoto: media.isLivePhoto,
-                isVideo: media.isVideo
+                isVideo: media.isVideo,
+                referer: media.overrideReferer
             )
         }
     }
@@ -55,14 +56,8 @@ struct XPostPreviewSheet: View {
     private var sheetTitle: String {
         if !links.isEmpty { return "媒体预览" }
         let platforms = Set(posts.map(\.platform))
-        if platforms == [.xiaohongshu] {
-            return "小红书媒体预览"
-        }
-        if platforms == [.douyin] {
-            return "抖音媒体预览"
-        }
-        if platforms == [.x] {
-            return "X 推文媒体预览"
+        if platforms.count == 1, let site = platforms.first {
+            return site == .x ? "X 推文媒体预览" : "\(site.shortName)媒体预览"
         }
         return "帖子媒体预览"
     }
@@ -139,7 +134,11 @@ struct XPostPreviewSheet: View {
                         } header: {
                             Text(sectionHeaderTitle(for: post))
                         } footer: {
-                            Text("解析来源：\(post.providerName)（默认选中最高画质，下方可单独切换每个视频或图片的画质）")
+                            if post.platform.isArtworkSite {
+                                Text("\(post.providerName) · 勾选需要的图片，按原格式保存")
+                            } else {
+                                Text("解析来源：\(post.providerName)（默认选中最高画质，下方可单独切换每个视频或图片的画质）")
+                            }
                         }
                     }
                 }
@@ -212,10 +211,9 @@ struct XPostPreviewSheet: View {
                 Color(.tertiarySystemFill)
                     .aspectRatio(1, contentMode: .fit)
                     .overlay {
-                        if !media.isVideo && media.id.hasPrefix("dy_") {
-                            DouyinGridImage(media: media)
-                        } else if let thumb = media.thumbnailURL {
-                            AsyncImage(url: thumb) { phase in
+                        if let thumb = media.thumbnailURL {
+                            MediaPreviewImage(url: thumb, referer: media.overrideReferer, maxPixels: 512,
+                                              fallback: media.isVideo ? nil : media.mediaURL) { phase in
                                 switch phase {
                                 case .success(let image):
                                     image
@@ -289,6 +287,10 @@ struct XPostPreviewSheet: View {
                 }
             }
 
+            if media.id.hasPrefix("pixiv_"), let suffix = media.id.split(separator: "_").last,
+               let page = Int(suffix.dropFirst()) {
+                Text("第 \(page + 1) 页").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            }
             if media.qualityOptions.count > 1, let activeQuality {
                 Menu {
                     ForEach(media.qualityOptions) { opt in
@@ -406,6 +408,10 @@ struct XPostPreviewSheet: View {
 
     private func authorSubtitle(for post: XResolvedPost) -> String {
         switch post.platform {
+        case .pixiv: return "Pixiv 插画与漫画"
+        case .bilibili: return "哔哩哔哩图文"
+        case .pinterest: return "Pin 主图"
+        case .wallhaven: return "壁纸"
         case .xiaohongshu: return "小红书笔记"
         case .douyin: return "抖音作品"
         case .x: return "@\(post.authorScreenName)"
@@ -414,6 +420,8 @@ struct XPostPreviewSheet: View {
 
     private func sectionHeaderTitle(for post: XResolvedPost) -> String {
         switch post.platform {
+        case .pixiv: return "Pixiv \(post.tweetId) · \(post.mediaItems.count) 页"
+        case .bilibili, .pinterest, .wallhaven: return "\(post.platform.shortName) · \(post.mediaItems.count) 张图片"
         case .xiaohongshu: return "笔记 \(post.tweetId) · \(post.mediaItems.count) 个媒体"
         case .douyin: return "作品 \(post.tweetId) · \(post.mediaItems.count) 个媒体"
         case .x: return "推文 \(post.tweetId) · \(post.mediaItems.count) 个媒体"
@@ -453,50 +461,5 @@ struct StreamPreviewButton: View {
                     .toolbar { Button("关闭") { showing = false } }
             }
         }
-    }
-}
-
-/// Only the grid is downsampled. Full-screen preview and saving keep the source URL.
-private struct DouyinGridImage: View {
-    let media: XResolvedMediaItem
-    @State private var image: UIImage?
-    @State private var failed = false
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else if failed {
-                Image(systemName: "photo").foregroundStyle(.secondary)
-            } else {
-                ProgressView()
-            }
-        }
-        .task(id: media.mediaURL) {
-            image = nil
-            failed = false
-            let result = await Self.load(media)
-            guard !Task.isCancelled else { return }
-            image = result
-            failed = result == nil
-        }
-    }
-
-    nonisolated private static func load(_ media: XResolvedMediaItem) async -> UIImage? {
-        var urls = [media.mediaURL]
-        if let thumb = media.thumbnailURL, thumb != media.mediaURL { urls.insert(thumb, at: 0) }
-        for url in urls {
-            guard !Task.isCancelled else { return nil }
-            var request = URLRequest(url: url, timeoutInterval: url == media.mediaURL ? 15 : 4)
-            request.setValue(media.overrideReferer, forHTTPHeaderField: "Referer")
-            do {
-                let (file, response) = try await URLSession.shared.download(for: request)
-                defer { try? FileManager.default.removeItem(at: file) }
-                guard !Task.isCancelled else { return nil }
-                if (response as? HTTPURLResponse)?.statusCode == 200,
-                   let image = StudioItem.image(file, size: 512) { return image }
-            } catch { continue }
-        }
-        return nil
     }
 }
